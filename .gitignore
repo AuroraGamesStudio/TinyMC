@@ -1,0 +1,11 @@
+# 构建产物（体积大，由 Release 提供）
+payload.bin
+payload.original.bin
+payload_pkg/
+payload_pkg.zip
+toy_pkg/
+toy_pkg.zip
+webmc-standalone.html
+soundpack/
+__pycache__/
+*.pyc
