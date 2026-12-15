@@ -515,3 +515,9 @@ class FollowGateScreen extends MenuScreen {
     this.back();
   }
 }
+// ---- 进游戏的入口（这一版没有任何门禁：没有登录、没有关注/三连校验、没有解锁）----
+// screens.js / p2p.js 里的「单人游戏」「多人游戏」按钮都走这两个函数
+async function singleGate(g, then) { return then(); }
+async function onlineGate(g, then) { return then(); }
+// ui.js 每帧用 typeof 判断后调用；这一版没有「刚解锁」的粒子，留个空实现
+class UnlockSparks { static draw() {} }
