@@ -1,107 +1,128 @@
-# TinyMC
+# TinyMC Online（开源版）
 
-网页上的 Minecraft 风格沙盒游戏：单页加载、完整音效、支持本地房间联机（房主设备提供世界，服务器只做信令）。
+网页上的 Minecraft 风格沙盒游戏：单页加载、完整音效、**离线账户**、可以上传自己的皮肤，联机和云存档都走自建服务器。
 
-- 在线试玩：<https://auroragamesstudio.github.io/TinyMC/>（首次加载约 46 MB，稍等）
-- B站 Toy 上传包：见仓库 Release 的 `payload_pkg.zip`
+这一版是从 [AuroraGamesStudio/TinyMC](https://github.com/AuroraGamesStudio/TinyMC) 二创而来，按 **GPL-3.0** 开源。
+
+## 和原版的区别
+
+| | 原版 | 这一版 |
+| --- | --- | --- |
+| 登录 | B站 Toy 账号 | **不需要登录**：在「皮肤和装饰」里填个玩家名就行（和原版 MC 的离线账户一样） |
+| 皮肤 | 预设皮肤 + 按名字查正版皮肤 | 上面这些 **+ 上传自己的皮肤**（PNG / JPG / WebP，64×64 或旧版 64×32，高清 128/256 也行，Steve 经典手臂 / Alex 纤细手臂都能选） |
+| 解锁 | 三连、关注 UP 主才能拿披风 / 联机 / 模组 | **没有解锁条件**，披风、帽子、宠物、前缀、联机全部直接可用 |
+| B站 SDK | 页面里加载 `toy-sdk.js` | **已移除**，游戏是纯网页版 |
+| 联机 | 信令走第三方 frp 地址 | **自建服务器** `wss://api.catmeowgo.top/tinymc`（`server.js`，WebRTC 直连 + 信令） |
+| 云存档 | 依赖 B站 账号 | **自建服务器**，按玩家名分区，换设备填同一个名字就能接着玩 |
+| 模组 | 匠魂、农夫乐事等 | 这些都在 **+ 7 个自带玩法模组**（见下） |
+
+### 自带的玩法模组（新增，全部可开关 / 直接生效）
+
+| 模组 | 类型 | 说明 |
+| --- | --- | --- |
+| 信息 HUD | 辅助 | `F9` 开关：坐标、朝向、时间、附近生物数 |
+| 常亮夜视 | 辅助 | `F10` 开关：不用火把也看得见 |
+| 水下呼吸 | 辅助 | 泡在水里自动续上水下呼吸 |
+| 吸血 | 玩法 | 每击杀一个生物回复 2 点生命 |
+| 幸运矿工 | 玩法 | 挖矿石有 20% 概率多掉一份材料 |
+| 精英掉落 | 玩法 | 打死生物有 8% 概率掉金锭或钻石 |
+| 缓降 | 玩法 | `F7`：8 秒缓降，冷却 30 秒 |
+
+游戏里输入 `/tmmods` 可以看到这张清单。模组全部走游戏自己的模组接口（`src/js/modapi.js` 的 `TinyMC.code`），出错只会记一条日志，不会影响游戏。
 
 ## 怎么玩
 
-**在线直接玩**：打开上面的网址即可，手机建议横屏。
+**在线玩**：打开 Pages 地址即可（首次加载约 46 MB，稍等）。
 
-**本地运行**（改了源码想看效果、或不想走线上）：
+**本地运行**：
 
 ```bash
-# 1. 构建（生成 payload.bin 与上传包）
-python3 build_payload.py
-python3 pack_for_toy.py
+# 1. 构建（需要仓库里的 payload.original.bin 模板）
+python3 build_payload.py     # 生成 payload.bin + toy_pkg/
+python3 pack_for_toy.py      # 生成 payload_pkg.zip（网页版上传包）
 
-# 2. 起一个本地静态服务（不能用 file:// 直接双击，浏览器会禁 fetch 和 Worker）
+# 2. 起本地静态服务（不能直接双击 file://）
 cd payload_pkg && python3 -m http.server 8000
 ```
 
-然后浏览器访问 <http://127.0.0.1:8000/>。
+然后访问 <http://127.0.0.1:8000/>。
 
-**上传到 B站 Toy 平台**：把 `pack_for_toy.py` 产出的 `payload_pkg.zip` 直接上传发布即可。
-包内是 `index.html`（加载器）、`payload.bin`（整页）和几个占位 JS，不含图片文件。
+## 服务器（联机 + 云存档）
 
-**本地房间联机**：开房前需要在 `src/js/netconfig.js` 里填好信令服务器地址：
+`server.js` 一个文件同时做两件事，只有一个依赖 `ws`：
+
+```bash
+npm i ws
+PORT=8780 HOST=127.0.0.1 node server.js
+```
+
+| 接口 | 用途 |
+| --- | --- |
+| `wss://<域名>/p2p` | 本地房间的信令（房主 / 客人配对，世界内容走 WebRTC 点对点） |
+| `GET /api/p2p/has?code=XXXX` | 邀请码是否存在 |
+| `GET /api/health` | 运行状态 |
+| `POST /api/cloud` | 云端存档列表 |
+| `POST /api/cloud/push` | 上传改动过的区块（二进制，`OMCC` 容器） |
+| `POST /api/cloud/<wid>` | 下载某个世界（`since` 之后的新区块） |
+| `POST /api/cloud/<wid>/delete`、`/touch` | 删除 / 记一次“最近打开” |
+
+云存档按**玩家名**分区（`off:<玩家名>`），每人默认 100 MB，7 天没打开自动清除；实际存在 `clouddata/` 下，可用 `CLOUD_DIR`、`CLOUD_QUOTA`、`CLOUD_EXPIRE_DAYS` 改。
+
+客户端地址都在 `src/js/netconfig.js`：
 
 ```js
 window.NET_CONFIG = {
-  rooms: 'https://xz.honghemc.cn:8443', // 账号/关注/三连等，保持默认
-  p2p:   'wss://你的域名',               // 联机信令（只放这一个）
+  rooms: 'https://xz.honghemc.cn:8443',        // 原来的房间服务（皮肤查询等，可留空）
+  p2p:   'wss://api.catmeowgo.top/tinymc',     // 联机信令
+  cloud: 'https://api.catmeowgo.top/tinymc',   // 云存档
   share: ''
 };
 ```
 
-命令行修改：
+换个服务器只改这两行；临时测试可以在页面地址后面加 `?cloud=...`。
 
-```bash
-python3 set_p2p.py wss://你的域名
-python3 build_payload.py && python3 pack_for_toy.py
-```
+生产部署：`systemd` 托管 `node server.js`（`Restart=always`），前面挂 Cloudflare Tunnel / Nginx / Caddy 做 HTTPS，把域名下的 `/p2p`、`/api/*` 指到 8780。
 
-联机用的是 WebRTC 直连（房主手机负责世界与区块，朋友之间点对点同步），信令服务器只需要很轻的转发：
+## 联机怎么用
 
-```bash
-# 在任意一台能公网访问的机器上
-npm i ws
-node server.js          # 默认监听 127.0.0.1:8780
-```
+1. 进单人世界，按 `Esc` →「开房间」，得到一个邀请码（世界由房主设备提供，朋友之间 P2P 同步）；
+2. 朋友在标题界面「多人游戏」里输入邀请码，或者在地址后面加 `?room=邀请码`；
+3. 跨网络打洞失败时，可以在 `server.js` 里配自己的 TURN（`ICE_SERVERS` / `RELAY_ONLY`）。
 
-`server.js` 提供：
+> 原版的“公开房间”走的是官方房间服务（要账号），这一版保留入口但提示改用本地房间；想自己搭公开房间，用 `server.js` 再加一层大厅即可。
 
-- `ws(s)://<域名>/p2p` — 房主与客人的信令通道
-- `GET https://<域名>/api/p2p/has?code=XXXX` — 邀请码是否存在
-- `GET https://<域名>/api/health` — 运行状态
+## 云存档怎么用
 
-生产部署建议用 systemd 托管、前面挂 Nginx/Caddy 做 HTTPS（页面是 HTTPS 时联机地址也必须是 `wss://`）。
-跨网络联机若打洞失败，需要在 `server.js` 顶部的 `iceServers` 里配置自己的 TURN 服务。
+1. 「皮肤和装饰」里填玩家名（云存档就是这个身份）；
+2. 玩单人世界，退出 / 每 10 分钟 / 关页面时自动上传；
+3. 换设备用同一个玩家名 → 存档列表 →「云存档」→ 下载。
 
-## 构建说明
-
-| 命令 | 产物 | 用途 |
-| --- | --- | --- |
-| `python3 build_payload.py` | `payload.bin`、`toy_pkg/`、`toy_pkg.zip` | 整页打包，`src/` 改动后必须重跑 |
-| `python3 pack_for_toy.py` | `payload_pkg.zip` | 上传 B站 Toy、部署 GitHub Pages |
-| `python3 pages/prepare.py` | `pages-dist/` | 组装 Pages 站点（自动先构建） |
-
-构建流程：
-
-1. `build_payload.py` 以 `payload.original.bin` 为外壳模板，把 `src/js/*.js`、`src/misc/*.js`
-   按页面里的分段标记塞回去，统一品牌名为 TinyMC，再生成 `payload.bin`；
-2. 同一次构建会把音效内联成一个脚本块插进页面（`soundpack/sfx/**` + `soundpack/sounds.json`，
-   共 1728 个事件、4299 个音频文件），整页因此从约 48 MB 增长到约 97 MB；
-3. `pack_for_toy.py` 把 `index.html` 加载器与 `payload.bin` 打成一个 zip；
-4. `pages/prepare.py` 把同一份 zip 解到 `pages-dist/`，供 GitHub Actions 发布。
-
-GitHub Actions（`.github/workflows/pages.yml`）在每次推送到 `main` 时自动构建并发布 Pages。
+两台设备都改过同一个世界时不会合并，会问你想保留哪一份。
 
 ## 目录
 
 ```
-src/js/            游戏主体脚本（97 个）：世界、渲染、方块物品数据、UI、联机、账号、AI 同伴等
+src/js/            游戏主体脚本（97 个）
 src/misc/          内联模组与辅助脚本（7 个）
-soundpack/sfx/     音效文件（m4a）
-soundpack/sounds.json  音效事件表
+soundpack/sfx/     音效（m4a），sounds.json 是事件表
 index.html         加载器：取 payload.bin → 解压 → 写入整页
-build_payload.py   主构建脚本
-pack_for_toy.py    打上传包
-set_p2p.py         设置联机服务器地址
-pages/prepare.py   Pages 站点组装
-server.js          联机信令服务器（Node，依赖 ws）
+build_payload.py   主构建脚本（外壳 + src/ → payload.bin）
+pack_for_toy.py    打网页上传包
+pages/prepare.py   组装 Pages 站点
+server.js          自建服务器（联机信令 + 云存档）
 payload.original.bin  构建用的页面外壳模板
 ```
 
 ## 环境要求
 
 - Python 3.9+（构建脚本只用标准库）
-- Node.js 18+（仅联机服务器需要，`npm i ws`）
-- 现代浏览器：需要 WebGL2 与 `DecompressionStream`（Chrome/Edge 80+、Firefox 113+、Safari 16.4+）
+- Node.js 18+（服务器需要 `npm i ws`）
+- 现代浏览器：WebGL2 + `DecompressionStream`（Chrome/Edge 80+、Firefox 113+、Safari 16.4+）
 
-## 说明
+## 许可
 
-- 游戏内的登录、关注、三连走 B站 Toy 官方 SDK；未在 Toy 容器里打开时会走本地模拟，用于测试。
-- 旧版存档与模组包兼容：模组包扩展名为 `.tinymc`，存储键为 `tinymc-usermods`，旧键里的模组会自动并入。
-- 音效、贴图等美术资源版权归各自权利方所有，本项目仅作学习与交流使用。
+GPL-3.0（见 `LICENSE`）。
+
+- 游戏代码、界面改动：本项目作者，GPL-3.0
+- 原始 TinyMC：AuroraGamesStudio（MIT → 本版按 GPL-3.0 发布）
+- Minecraft 的名称、商标和部分原版素材版权归 Mojang Studios / 微软所有，本项目是非官方粉丝作品，永久免费、不盈利；权利人要求下架会立即配合。

@@ -134,13 +134,13 @@ const CloudSave = (() => {
   }
   async function post(path, bytes) {
     let r;
-    // (no headers - account.js: "OPMCT" and the token go before the bytes)
-    const t = new TextEncoder().encode('OPMCT' + Account.token),
+    // (no headers - account.js: "OPMCT" + token + 换行 go before the bytes)
+    const t = new TextEncoder().encode('OPMCT' + Account.token + '\n'),
       all = new Uint8Array(t.length + bytes.length);
     all.set(t);
     all.set(bytes, t.length);
     try {
-      r = await fetch(RoomService.base() + path, {
+      r = await fetch(CloudService.base() + path, {
         method: 'POST',
         body: all
       });
@@ -173,7 +173,7 @@ const CloudSave = (() => {
     },
     // send what changed (opts.force: this device's copy wins - the whole world goes up again)
     async sync(meta, opts = {}) {
-      if (!Account.loggedIn || !meta || !RoomService.base()) return {
+      if (!Account.loggedIn || !meta || !CloudService.base()) return {
         skipped: true
       };
       if (busy) return {
@@ -265,7 +265,7 @@ const CloudSave = (() => {
     async download(wid, progress) {
       const local = await DB.getWorld(wid),
         since = local && local.cloud && !dirtyOf(wid).size ? local.cloud.rev || 0 : 0;
-      const r = await fetch(RoomService.base() + '/api/cloud/' + wid, {
+      const r = await fetch(CloudService.base() + '/api/cloud/' + wid, {
         method: 'POST',
         body: JSON.stringify({
           _t: Account.token,
@@ -320,7 +320,7 @@ const CloudSave = (() => {
       }
     },
     touch(wid) {
-      if (Account.loggedIn && RoomService.base()) Account.api('/api/cloud/' + wid + '/touch', {}).catch(() => {});
+      if (Account.loggedIn && CloudService.base()) Account.api('/api/cloud/' + wid + '/touch', {}).catch(() => {});
     }
   };
   return api;
@@ -575,7 +575,7 @@ class CloudConflictScreen extends MenuScreen {
 (() => {
   const load = Game.prototype.loadWorld;
   Game.prototype.loadWorld = async function (id, ...rest) {
-    if (Account.loggedIn && RoomService.base() && !this.cloudChecked) {
+    if (Account.loggedIn && CloudService.base() && !this.cloudChecked) {
       try {
         const meta = await DB.getWorld(id),
           list = await CloudSave.list(),
@@ -655,7 +655,7 @@ class CloudConflictScreen extends MenuScreen {
   const st = Game.prototype.startTitle;
   Game.prototype.startTitle = function (...a) {
     const r = st.apply(this, a);
-    if (Account.loggedIn && RoomService.base() && !this.cloudWarned) {
+    if (Account.loggedIn && CloudService.base() && !this.cloudWarned) {
       this.cloudWarned = true;
       CloudSave.list().then(l => {
         const soon = l.worlds.filter(w => w.expires - Date.now() < 2 * 86400e3);

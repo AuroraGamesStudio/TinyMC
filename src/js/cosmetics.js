@@ -74,12 +74,12 @@ const Cosmetics = (() => {
     const d = info(id);
     return d ? d.name : '';
   }; // ('' for one this game doesn't know yet)
-  // (a super administrator - the user's account - owns every decoration this game knows, also ones the room service
-  // doesn't list yet: a preview's new ones, 11-13)
+  // 这一版去掉了签到 / 三连这类解锁：所有装饰（帽子、宠物、前缀、披风）默认就都有
   const owned = () => {
-    if (typeof Account === 'undefined' || !Account.loggedIn || !Account.data) return [];
-    if (Account.data.super) return [...new Set([...LIST.map(d => d.id), ...(Account.data.owned || [])])];
-    return Array.isArray(Account.data.owned) ? Account.data.owned : [];
+    if (typeof Account === 'undefined' || !Account.data) return [];
+    const all = LIST.map(d => d.id);
+    const extra = Array.isArray(Account.data.owned) ? Account.data.owned : [];
+    return [...new Set([...all, ...extra])];
   };
   const has = id => owned().includes(id);
 

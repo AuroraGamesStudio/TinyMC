@@ -1147,3 +1147,188 @@ if (Mods.testing.length && typeof location !== 'undefined' && /^(localhost|127\.
     };
   });
 }
+// ---------------------------------------------------------------------------
+// 内置的「更多玩法」模组（这一版新增，开源版自带，不需要下载）
+//
+// 全部走游戏自己的模组接口（modapi.js 的 TinyMC.code），所以：
+//   - 只影响单人世界（联机房间仍是原版逻辑，和别处的模组一样）
+//   - 任何一个模组出错只会记一条日志 + 聊天里提示一次，游戏继续
+//   - 状态按世界存（api.store），换了世界不会串
+// 辅助类：信息 HUD（F9）、夜视（F10）、水下呼吸
+// 玩法类：吸血、幸运矿工、精英掉落、缓降（F7）
+// ---------------------------------------------------------------------------
+(function () {
+  if (typeof TinyMC === 'undefined' || !TinyMC.code) return;
+  const MODS = [];
+  const add = (id, name, desc) => MODS.push({ id, name, desc });
+  try {
+    // ---- 1) 信息 HUD（辅助）：F9 开关，显示坐标 / 朝向 / 时间 / 附近生物 ----
+    add('tm_info_hud', '信息 HUD', 'F9 开关：坐标、朝向、时间、附近生物数');
+    TinyMC.code('tm_info_hud', api => {
+      let on = false;
+      const dirs = ['南', '西南', '西', '西北', '北', '东北', '东', '东南'];
+      api.key('tm_hud', '信息 HUD（开关）', 'F9', () => {
+        on = !on;
+        api.store.hud = on;
+        api.message(on ? '信息 HUD：开' : '信息 HUD：关', '#55FF55');
+      });
+      api.on('worldLoad', () => {
+        on = !!api.store.hud;
+      });
+      api.on('hud', h => {
+        if (!on) return;
+        const p = api.player;
+        const d = dirs[(Math.round(((p.yaw % 360) + 360) % 360 / 45)) % 8];
+        const t = api.world.time;
+        const hh = ((Math.floor(t / 1000) + 6) % 24 + 24) % 24;
+        const mm = Math.floor((t % 1000) / 1000 * 60);
+        let mobs = 0;
+        try {
+          mobs = api.world.entities(p.x, p.y, p.z, 24).filter(e => e.type !== 'player').length;
+        } catch (e) {}
+        const lines = [
+          `XYZ ${p.x.toFixed(1)} / ${p.y.toFixed(1)} / ${p.z.toFixed(1)}`,
+          `朝向 ${d}　时间 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
+          `附近生物 ${mobs}　生命 ${Math.round(p.health)}/${Math.round(p.maxHealth)}`
+        ];
+        h.ctx.save();
+        h.ctx.globalAlpha = 0.85;
+        h.ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        h.ctx.fillRect(2, h.height - 46, 132, 44);
+        h.ctx.restore();
+        lines.forEach((s, i) => h.text(s, 6, h.height - 42 + i * 12, '#E6EDF3'));
+      });
+    });
+
+    // ---- 2) 夜视（辅助）：F10 开关，一直保持夜视效果 ----
+    add('tm_night_vision', '常亮夜视', 'F10 开关：不用火把也看得见');
+    TinyMC.code('tm_night_vision', api => {
+      let on = false;
+      api.on('worldLoad', () => {
+        on = !!api.store.nv;
+      });
+      api.key('tm_nv', '常亮夜视（开关）', 'F10', () => {
+        on = !on;
+        api.store.nv = on;
+        api.message(on ? '常亮夜视：开' : '常亮夜视：关', '#55FF55');
+        if (!on) {
+          try {
+            api.run('/effect clear @s night_vision');
+          } catch (e) {}
+        }
+      });
+      api.every(80, () => {
+        if (!on) return;
+        api.player.addEffect('night_vision', 12, 1);
+      });
+    });
+
+    // ---- 3) 水下呼吸（辅助）：在水里自动续上 ----
+    add('tm_water_breath', '水下呼吸', '泡在水里时自动补上水下呼吸');
+    TinyMC.code('tm_water_breath', api => {
+      let t = 0;
+      api.every(40, () => {
+        const p = api.player;
+        // 脚上方 1 格是水，基本就是整个人在水里
+        if (api.world.getBlock(p.x, p.y + 1, p.z) !== 'water') return;
+        api.player.addEffect('water_breathing', 8, 1);
+        if (++t % 15 === 0) api.message('水下呼吸已续上（模组：水下呼吸）', '#7FD4FF');
+      });
+    });
+
+    // ---- 4) 吸血（玩法）：击杀生物回血 ----
+    add('tm_lifesteal', '吸血', '每击杀一个生物回复 2 点生命');
+    TinyMC.code('tm_lifesteal', api => {
+      api.on('entityDeath', e => {
+        if (!e.byPlayer || !e.entity) return;
+        const p = api.player;
+        if (p.health <= 0) return;
+        p.health = Math.min(p.maxHealth, p.health + 2);
+        try {
+          api.world.particle('heart', p.x, p.y + 1, p.z, 4);
+        } catch (err) {}
+      });
+    });
+
+    // ---- 5) 幸运矿工（玩法）：挖矿石有概率多掉一份对应材料 ----
+    add('tm_lucky_ore', '幸运矿工', '挖矿石时有 20% 概率多掉一份材料');
+    TinyMC.code('tm_lucky_ore', api => {
+      // 矿石 -> 它掉的材料（引擎里没有的物品名会被跳过，不会报错）
+      const DROP = {
+        coal_ore: ['coal', 1],
+        deepslate_coal_ore: ['coal', 1],
+        iron_ore: ['raw_iron', 1],
+        deepslate_iron_ore: ['raw_iron', 1],
+        copper_ore: ['raw_copper', 1],
+        deepslate_copper_ore: ['raw_copper', 1],
+        gold_ore: ['raw_gold', 1],
+        deepslate_gold_ore: ['raw_gold', 1],
+        redstone_ore: ['redstone', 4],
+        deepslate_redstone_ore: ['redstone', 4],
+        lapis_ore: ['lapis_lazuli', 4],
+        deepslate_lapis_ore: ['lapis_lazuli', 4],
+        diamond_ore: ['diamond', 1],
+        deepslate_diamond_ore: ['diamond', 1],
+        emerald_ore: ['emerald', 1],
+        deepslate_emerald_ore: ['emerald', 1],
+        nether_quartz_ore: ['quartz', 1],
+        nether_gold_ore: ['gold_nugget', 3]
+      };
+      api.on('blockBroken', e => {
+        const d = DROP[e.block];
+        if (!d) return;
+        if (Math.random() > 0.2) return;
+        try {
+          api.world.dropItem(e.x + 0.5, e.y + 0.5, e.z + 0.5, d[0], d[1]);
+          api.world.particle('happy_villager', e.x + 0.5, e.y + 1, e.z + 0.5, 3);
+        } catch (err) {}
+      });
+    });
+
+    // ---- 6) 精英掉落（玩法）：打死生物有小概率掉好东西 ----
+    add('tm_elite_drop', '精英掉落', '打死生物有 8% 概率掉金锭或钻石');
+    TinyMC.code('tm_elite_drop', api => {
+      api.on('entityDeath', e => {
+        if (!e.byPlayer || !e.entity) return;
+        if (Math.random() > 0.08) return;
+        const pick = Math.random() < 0.75 ? ['gold_ingot', 1] : ['diamond', 1];
+        try {
+          api.world.dropItem(e.entity.x, e.entity.y + 0.5, e.entity.z, pick[0], pick[1]);
+          api.world.particle('crit', e.entity.x, e.entity.y + 0.6, e.entity.z, 6);
+        } catch (err) {}
+      });
+    });
+
+    // ---- 7) 缓降（玩法）：F7 给自己一段缓降，落地不摔伤 ----
+    add('tm_slow_fall', '缓降', 'F7：8 秒缓降（摔下来不会掉血）');
+    TinyMC.code('tm_slow_fall', api => {
+      let cd = 0;
+      api.key('tm_sf', '缓降（8 秒）', 'F7', () => {
+        const now = Date.now();
+        if (now < cd) {
+          api.message('缓降还在冷却（' + Math.ceil((cd - now) / 1000) + ' 秒）', '#FFAA00');
+          return;
+        }
+        cd = now + 30000;
+        api.player.addEffect('slow_falling', 8, 1);
+        api.message('缓降 8 秒（冷却 30 秒）', '#7FD4FF');
+      });
+    });
+
+    // ---- 一张清单：聊天里 /tmmods 看得到，也可以从模组界面打开 ----
+    TinyMC.code('tm_mods_help', api => {
+      api.command('tmmods', { description: '列出这一版自带的玩法模组', usage: '/tmmods' }, () => {
+        api.menu({
+          title: '自带的玩法模组',
+          lines: MODS.map(m => m.name + '：' + m.desc),
+          buttons: [{ label: '知道了', onClick: () => api.closeMenu() }]
+        });
+      });
+    });
+  } catch (e) {
+    // 模组接口没有（比如被裁剪过的包）：安静地跳过，不影响游戏
+    try {
+      console.warn('[内置模组] 没能装上：', e && e.message);
+    } catch (x) {}
+  }
+})();

@@ -1,0 +1,13 @@
+{
+  "name": "tinymc-online",
+  "version": "2.0.0",
+  "description": "TinyMC 开源版：离线账户、上传皮肤、自建联机与云存档（GPL-3.0）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "python3 build_payload.py && python3 pack_for_toy.py"
+  },
+  "keywords": ["minecraft", "webgl", "voxel", "game", "webrtc"],
+  "author": "",
+  "license": "GPL-3.0"
+}

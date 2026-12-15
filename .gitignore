@@ -9,3 +9,7 @@ __pycache__/
 *.pyc
 # GitHub Pages 构建产物（由 pages/prepare.py 生成）
 pages-dist/
+
+# 服务器运行时的云存档数据
+clouddata/
+server.js.bak*

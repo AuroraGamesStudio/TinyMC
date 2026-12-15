@@ -114,14 +114,24 @@ const p2pBytes = d => typeof d !== 'string' ? d.length : d.length * 3 <= 65536 ?
 // version doesn't have, is left out - an older (cached) or newer game sends what this one can't draw, and a player whose
 // drawing throws is skipped: not seen at all (hats, pets and prefixes are looked up safely, cosmetics.js hasKey)
 const p2pWord = v => typeof v === 'string' && /^[a-z]{3,16}$/.test(v) ? v : null;
-const p2pLook = l => l && typeof l === 'object' ? {
-  skin: typeof l.skin === 'string' && /^(p:[a-z_]{3,20}|m:[A-Za-z0-9_]{3,16})$/.test(l.skin) ? l.skin : null,
-  slim: !!l.slim,
-  cape: p2pWord(l.cape) && typeof Capes !== 'undefined' && Capes.info(l.cape) ? l.cape : null,
-  hat: p2pWord(l.hat),
-  pet: p2pWord(l.pet),
-  pre: p2pWord(l.pre)
-} : null;
+const p2pLook = l => {
+  if (!l || typeof l !== 'object') return null;
+  const skin = typeof l.skin === 'string' && /^(p:[a-z_]{3,20}|m:[A-Za-z0-9_]{3,16}|u:[a-z0-9]{4,16})$/.test(l.skin) ? l.skin : null;
+  const out = {
+    skin,
+    slim: !!l.slim,
+    cape: p2pWord(l.cape) && typeof Capes !== 'undefined' && Capes.info(l.cape) ? l.cape : null,
+    hat: p2pWord(l.hat),
+    pet: p2pWord(l.pet),
+    pre: p2pWord(l.pre)
+  };
+  // 自己上传的皮肤：连图一起带过来（只在 u: 编号下，且不超过 96 KB）
+  if (skin && skin.startsWith('u:') && typeof l.png === 'string' && l.png.length <= 96 * 1024 && l.png.startsWith('data:image/')) {
+    out.png = l.png;
+    if (typeof Skins !== 'undefined' && Skins.remember) Skins.remember(skin, l.png);
+  }
+  return out;
+};
 // a list (block changes) in as many messages as the connection takes, each one standing alone: a /fill of some 13,000
 // blocks is more than 256 KB, and the whole change was lost for the guests (measured with a 4 KB limit: 3,584 blocks,
 // 60,946 bytes, 'message too large')
@@ -1814,6 +1824,18 @@ class LocalRoomStatusScreen extends MenuScreen {
     lay2.call(this);
     if (this.fields.code) this.fields.code.max = 12;
     if (this.fields.code) this.fields.code.filter = v => v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
+  };
+  // 公开房间列表读不到时（官方服务器不接受这个页面 / 暂时不可用），直接告诉玩家用哪种方式联机：
+  // 这一版联机走自建服务器（NET_CONFIG.p2p），也就是「本地房间」
+  const ld = MultiplayerScreen.prototype.load;
+  MultiplayerScreen.prototype.load = async function () {
+    const r = await ld.call(this);
+    if (this.list && !this.list.length && this.note) {
+      this.note = '公开房间读不到（官方服务器）：这一版用自己的服务器联机——进世界后按 Esc →「开房间」，把邀请码发给朋友；朋友在下面输入邀请码就能进';
+      this.noteColor = '#FFFF55';
+      if (this.game.ui.screen === this) this.layout();
+    }
+    return r;
   };
 })();
 async function joinLocalRoom(g, code, parent) {

@@ -36,8 +36,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
 <title>TinyMC</title>
-<!-- B站 Toy JS SDK：加载后全局 window.toy（游戏内 js/toy.js 会优先用它） -->
-<script src="//s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>
+<!-- 这一版不再加载 B站 Toy SDK：游戏是纯网页版，不需要任何 B站 接口 -->
 <style>
   :root{
     --bg:#0b1220; --fg:#e6edf3; --dim:#8fa6bb; --line:#1b2b40;
@@ -246,10 +245,10 @@
     return out;
   }
 
-  // 进 Toy 容器时直接请求横屏 + 沉浸（和游戏里 mobile.js 做的一样），失败不影响加载
+  // 手机上尽量横屏（浏览器允许时）；不支持就保持竖屏，不影响加载
   try {
-    if (window.toy && toy.setContainerMode) {
-      toy.setContainerMode({ orientation: 'landscape', immersive: true }).catch(function () {});
+    if (!window.toy && screen.orientation && screen.orientation.lock) {
+      screen.orientation.lock('landscape').catch(function () {});
     }
   } catch (e) {}
 

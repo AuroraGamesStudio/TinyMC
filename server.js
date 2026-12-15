@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * TinyMC 联机服务器（只做“本地房间”的匹配和信令，世界由房主的手机经 WebRTC 直连发给朋友）
+ * TinyMC 自建服务器：联机信令（本地房间）+ 云存档
  *
- * 客户端实际会打的两个地址（见游戏内 js/p2p.js）：
- *   wss://<你的域名>/p2p            房主/客人的信令长连接
- *   GET  https://<你的域名>/api/p2p/has?code=XXXX   客人输入邀请码时先问有没有这个房间
+ * 客户端会打这些地址（见游戏内 js/netconfig.js、js/p2p.js、js/cloudsave.js）：
+ *   wss://<域名>/p2p                              房主/客人的 WebRTC 信令长连接
+ *   GET  https://<域名>/api/p2p/has?code=XXXX     客人输入邀请码时先问有没有这个房间
+ *   GET  https://<域名>/api/health                运行状态
+ *   POST https://<域名>/api/cloud                 （JSON）云端存档列表
+ *   POST https://<域名>/api/cloud/push            （二进制）上传改动过的区块
+ *   POST https://<域名>/api/cloud/<wid>           （JSON {since}）下载某个世界
+ *   POST https://<域名>/api/cloud/<wid>/delete    （JSON）删掉云端的一份
+ *   POST https://<域名>/api/cloud/<wid>/touch     （JSON）记一下“最近打开过”
  *
- * 服务器只做：
- *   - 房间号分配（房主请求时生成，客人用它加入）
- *   - 把房主的 WebRTC 信令（SDP / ICE candidate）转给对应的客人，反之亦然
- *   - 房间人数上限、房主断开时通知客人、心跳与超时清理
- * 世界数据（区块、方块、生物、聊天）全部走 WebRTC 点对点，不经过本服务器。
+ * 联机：服务器只做房间号分配和信令转发，世界内容走 WebRTC 点对点，不经过这里。
+ * 云存档：每个玩家名一个目录（离线账户用玩家名当身份），单个玩家最多 100 MB，7 天没打开就清掉。
  *
  * 依赖：node >= 18，只有一个 npm 包 ws
  * 运行：node server.js
@@ -19,14 +22,16 @@
 
 const http = require('node:http');
 const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
 const crypto = require('node:crypto');
 const { WebSocketServer } = require('ws');
 
 // ============================ 配置 ============================
 const CONFIG = {
-  // 监听端口（1Panel 里用「反向代理」把这个端口映射到 https 域名）
+  // 监听端口（云flare 隧道 / 反向代理把域名指到这个端口）
   port: Number(process.env.PORT || 8780),
-  // 只监听本机时用 127.0.0.1（推荐：前面挂 Nginx/Caddy）；直接暴露时改成 0.0.0.0
+  // 只监听本机时用 127.0.0.1（推荐：前面挂隧道或反向代理）；直接暴露时改成 0.0.0.0
   host: process.env.HOST || '127.0.0.1',
 
   // 每个房间最多几个人（游戏内本地房间是 4）
@@ -39,23 +44,28 @@ const CONFIG = {
   pingMs: 15000,
   pongTimeoutMs: 45000,
 
-  // 允许的页面来源（CORS）。* 表示都允许；如果只让自己的 Toy 页面用，改成具体域名更安全
+  // 允许的页面来源（CORS）。* 表示都允许
   allowOrigin: process.env.ALLOW_ORIGIN || '*',
 
   // ★ 重要：WebRTC 的 ICE 配置。房主和客人靠它 NAT 打洞。
-  //   只留空数组：同一个局域网（连同一个 WiFi）通常能连上；
-  //   跨网络（手机 4G ↔ 家宽）必须至少有一个 STUN，对称 NAT 下必须有自己的 TURN。
-  //   示例（把 turn 换成你自己搭的 coturn）：
-  //   iceServers: [
-  //     { urls: 'stun:stun.l.google.com:19302' },
-  //     { urls: 'turn:turn.example.com:3478', username: 'user', credential: 'pass' }
-  //   ]
+  //   只留 STUN：同一个局域网（连同一个 WiFi）通常能连上；跨网络（手机 4G ↔ 家宽）大多也能连上；
+  //   对称 NAT 下要自己的 TURN（把 turn 那条换成自建 coturn）。
   iceServers: (process.env.ICE_SERVERS ? JSON.parse(process.env.ICE_SERVERS) : [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.miwifi.com:3478' }
   ]),
   // true：强制所有连接走 TURN（双方都打不洞时用，流量全走你的服务器，注意带宽）
-  relayOnly: process.env.RELAY_ONLY === '1'
+  relayOnly: process.env.RELAY_ONLY === '1',
+
+  // ---- 云存档 ----
+  cloudDir: process.env.CLOUD_DIR || path.join(__dirname, 'clouddata'),
+  // 单个玩家的空间上限（字节）：100 MB
+  cloudQuota: Number(process.env.CLOUD_QUOTA || 100 * 1024 * 1024),
+  // 多少天没打开就从云端清掉
+  cloudExpireDays: Number(process.env.CLOUD_EXPIRE_DAYS || 7),
+  // 一次请求的体积极限（客户端一批最多 6 MB，留余量）
+  cloudMaxBody: 32 * 1024 * 1024
 };
 // ==============================================================
 
@@ -248,7 +258,294 @@ function onClose(ws) {
   }
 }
 
-// ============================ HTTP（/api/p2p/has 等） ============================
+// ============================ 云存档存储 ============================
+// 目录：clouddata/<身份哈希>/<世界号>/world.json + chunks/<维度>_<x>_<z>.bin
+// 每个区块文件的前 4 字节是它所属的修订号（rev），下载时按 since 过滤，只发新的那部分。
+const CLOUD = { ready: false };
+function cloudInit() {
+  try {
+    fs.mkdirSync(CONFIG.cloudDir, { recursive: true });
+    CLOUD.ready = true;
+  } catch (e) {
+    log('云存档目录建不起来：', e.message);
+  }
+}
+cloudInit();
+
+// 身份：客户端把 token 放在 JSON 的 _t 里，或者二进制体的开头 "OPMCT" + token
+// 离线账户的 token 是 "off:<玩家名>"，所以同一个名字在任何设备上都是同一份云存档
+function identityOf(token) {
+  const t = String(token || '').trim();
+  if (!t) return null;
+  let name = '';
+  const m = /^off:([A-Za-z0-9_]{3,16})$/.exec(t);
+  if (m) name = m[1];
+  if (!name) return null;
+  return {
+    id: crypto.createHash('sha1').update('tinymc:' + name.toLowerCase()).digest('hex').slice(0, 20),
+    name
+  };
+}
+
+function safeWid(w) {
+  return String(w || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+}
+
+function userDir(id) {
+  const p = path.join(CONFIG.cloudDir, id);
+  fs.mkdirSync(p, { recursive: true });
+  return p;
+}
+
+function worldDir(id, wid) {
+  const p = path.join(userDir(id), wid);
+  fs.mkdirSync(path.join(p, 'chunks'), { recursive: true });
+  return p;
+}
+
+function readJson(file, dflt) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    return dflt;
+  }
+}
+
+function writeJson(file, obj) {
+  fs.writeFileSync(file, JSON.stringify(obj));
+}
+
+function stateOf(id, wid) {
+  const dir = worldDir(id, wid);
+  const st = readJson(path.join(dir, 'world.json'), null);
+  return st || {
+    wid,
+    rev: 0,
+    meta: null,
+    device: '',
+    updated: 0,
+    name: '未命名世界',
+    chunks: {}
+  };
+}
+
+function sizeOf(st) {
+  let n = 0;
+  for (const k in st.chunks) n += (st.chunks[k] && st.chunks[k].size) || 0;
+  return n;
+}
+
+function usedOf(id) {
+  const dir = userDir(id);
+  let n = 0;
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch (e) {
+    return 0;
+  }
+  for (const w of names) {
+    try {
+      n += sizeOf(stateOf(id, w));
+    } catch (e) {}
+  }
+  return n;
+}
+
+// 过期的云端存档：7 天没打开的删掉
+function expireCloud(id) {
+  const dir = userDir(id);
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch (e) {
+    return;
+  }
+  const cut = Date.now() - CONFIG.cloudExpireDays * 86400e3;
+  for (const w of names) {
+    const st = readJson(path.join(dir, w, 'world.json'), null);
+    if (st && st.updated && st.updated < cut) {
+      try {
+        fs.rmSync(path.join(dir, w), { recursive: true, force: true });
+        log(`云存档过期清理：${id}/${w}`);
+      } catch (e) {}
+    }
+  }
+}
+
+function listCloud(id) {
+  const dir = userDir(id);
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch (e) {
+    return [];
+  }
+  const out = [];
+  for (const w of names) {
+    const st = readJson(path.join(dir, w, 'world.json'), null);
+    if (!st || !st.rev) continue;
+    const size = sizeOf(st);
+    out.push({
+      wid: st.wid || w,
+      name: st.name || '未命名世界',
+      rev: st.rev,
+      size,
+      updated: st.updated || 0,
+      expires: (st.updated || 0) + CONFIG.cloudExpireDays * 86400e3,
+      device: st.device || '',
+      played: (st.meta && st.meta.lastPlayed) || 0
+    });
+  }
+  out.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  return out;
+}
+
+// ---- 二进制格式（和客户端 cloudsave.js 的 pack / unpack 一致）----
+function parseOmcc(buf) {
+  if (buf.length < 12 || buf.toString('utf8', 0, 4) !== 'OMCC') throw new Error('bad omcc');
+  const hl = buf.readUInt32BE(4);
+  const head = JSON.parse(buf.toString('utf8', 8, 8 + hl));
+  let o = 8 + hl;
+  const n = buf.readUInt32BE(o);
+  o += 4;
+  const chunks = [];
+  for (let i = 0; i < n; i++) {
+    const kl = buf.readUInt16BE(o);
+    const k = buf.toString('utf8', o + 2, o + 2 + kl);
+    o += 2 + kl;
+    const dl = buf.readUInt32BE(o);
+    chunks.push([k, buf.subarray(o + 4, o + 4 + dl)]);
+    o += 4 + dl;
+  }
+  return { head, chunks };
+}
+
+function buildOmcc(head, chunks) {
+  const h = Buffer.from(JSON.stringify(head), 'utf8');
+  let n = 12 + h.length;
+  const keys = [];
+  for (const [k, d] of chunks) {
+    const kb = Buffer.from(k, 'utf8');
+    keys.push([kb, d]);
+    n += 2 + kb.length + 4 + d.length;
+  }
+  const out = Buffer.alloc(n);
+  out.write('OMCC', 0, 'utf8');
+  out.writeUInt32BE(h.length, 4);
+  h.copy(out, 8);
+  out.writeUInt32BE(chunks.length, 8 + h.length);
+  let o = 12 + h.length;
+  for (const [kb, d] of keys) {
+    out.writeUInt16BE(kb.length, o);
+    kb.copy(out, o + 2);
+    o += 2 + kb.length;
+    out.writeUInt32BE(d.length, o);
+    d.copy(out, o + 4);
+    o += 4 + d.length;
+  }
+  return out;
+}
+
+function chunkFile(dir, key) {
+  return path.join(dir, 'chunks', key.replace(/[^A-Za-z0-9_:-]/g, '_') + '.bin');
+}
+
+// 上传一批：head + 区块
+function cloudPush(id, body) {
+  const { head, chunks } = parseOmcc(body);
+  const wid = safeWid(head && head.wid);
+  if (!wid) throw Object.assign(new Error('世界号不对'), { code: 400 });
+  const dir = worldDir(id, wid);
+  const st = stateOf(id, wid);
+  const base = Number(head.base || 0);
+  // 别的设备在这之后也上传过：让客户端自己选保留哪一份
+  if (!head.force && st.rev && base !== st.rev && base < st.rev) {
+    return {
+      conflict: true,
+      rev: st.rev,
+      name: st.name,
+      size: sizeOf(st),
+      updated: st.updated,
+      device: st.device
+    };
+  }
+  const rev = (st.rev || 0) + 1;
+  // 先把这一批的大小算出来，超配额就不落盘（不破坏已有存档）
+  let added = 0;
+  for (const [, data] of chunks) added += 4 + data.length + 0;
+  const usedNow = usedOf(id);
+  if (head.replace && usedNow) added += 0;
+  if (!head.replace && usedNow + added > CONFIG.cloudQuota) {
+    return { full: true, used: usedNow, quota: CONFIG.cloudQuota };
+  }
+  if (head.replace) {
+    try {
+      for (const f of fs.readdirSync(path.join(dir, 'chunks'))) fs.unlinkSync(path.join(dir, 'chunks', f));
+    } catch (e) {}
+    st.chunks = {};
+  }
+  for (const [key, data] of chunks) {
+    const f = chunkFile(dir, key);
+    const buf = Buffer.alloc(4 + data.length);
+    buf.writeUInt32BE(rev, 0);
+    data.copy(buf, 4);
+    fs.writeFileSync(f, buf);
+    st.chunks[key] = { size: buf.length };
+  }
+  // 替换整份时可能还是比较满：再核一次
+  const total = usedOf(id);
+  if (total > CONFIG.cloudQuota) {
+    return { full: true, used: total, quota: CONFIG.cloudQuota };
+  }
+  st.rev = rev;
+  st.meta = head.meta || st.meta;
+  st.name = (head.meta && head.meta.name) || st.name;
+  st.device = String(head.device || st.device || '').slice(0, 40);
+  st.updated = Date.now();
+  writeJson(path.join(dir, 'world.json'), st);
+  const size = sizeOf(st);
+  return {
+    ok: true,
+    rev,
+    added,
+    size,
+    used: usedOf(id),
+    quota: CONFIG.cloudQuota,
+    expires: st.updated + CONFIG.cloudExpireDays * 86400e3
+  };
+}
+
+// 下载：since 之后的新区块（0 = 整个世界）
+function cloudPull(id, wid, since) {
+  const dir = worldDir(id, wid);
+  const st = stateOf(id, wid);
+  if (!st.rev) throw Object.assign(new Error('云端没有这个世界'), { code: 404 });
+  const chunks = [];
+  const cd = path.join(dir, 'chunks');
+  let names = [];
+  try {
+    names = fs.readdirSync(cd);
+  } catch (e) {}
+  for (const f of names) {
+    if (!f.endsWith('.bin')) continue;
+    const buf = fs.readFileSync(path.join(cd, f));
+    if (buf.length < 4) continue;
+    const rev = buf.readUInt32BE(0);
+    if (since && rev <= since) continue;
+    const key = f.slice(0, -4); // 文件名就是区块键（world.json 里一致）
+    chunks.push([key, buf.subarray(4)]);
+  }
+  return buildOmcc({
+    wid,
+    rev: st.rev,
+    meta: st.meta,
+    updated: st.updated,
+    since
+  }, chunks);
+}
+
+// ============================ HTTP ============================
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', CONFIG.allowOrigin);
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
@@ -266,7 +563,54 @@ function json(res, code, obj) {
   res.end(body);
 }
 
-const server = http.createServer((req, res) => {
+function binary(res, code, buf) {
+  cors(res);
+  res.writeHead(code, {
+    'Content-Type': 'application/octet-stream',
+    'Cache-Control': 'no-store',
+    'Content-Length': buf.length
+  });
+  res.end(buf);
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const parts = [];
+    let n = 0;
+    req.on('data', c => {
+      n += c.length;
+      if (n > limit) {
+        reject(Object.assign(new Error('内容太大'), { code: 413 }));
+        req.destroy();
+        return;
+      }
+      parts.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(parts)));
+    req.on('error', reject);
+  });
+}
+
+// JSON 体（客户端都用 text/plain 发，避免预检）
+function jsonBody(buf) {
+  if (!buf || !buf.length) return {};
+  try {
+    const j = JSON.parse(buf.toString('utf8'));
+    return j && typeof j === 'object' ? j : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+// 二进制体：开头 "OPMCT" + token + "\n"，后面是数据（token 是 off:<玩家名>）
+function omctBody(buf) {
+  if (buf.length <= 6 || buf.toString('utf8', 0, 5) !== 'OPMCT') return { token: '', data: buf };
+  const nl = buf.indexOf(0x0a, 5);
+  if (nl < 0 || nl > 64) return { token: '', data: buf };
+  return { token: buf.toString('utf8', 5, nl), data: buf.subarray(nl + 1) };
+}
+
+const server = http.createServer(async (req, res) => {
   let url;
   try {
     url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
@@ -283,6 +627,7 @@ const server = http.createServer((req, res) => {
   }
   const p = url.pathname.replace(/\/+$/, '');
 
+  // ---- 联机 ----
   if (p === '/api/p2p/has') {
     const code = cleanCode(url.searchParams.get('code'));
     const room = rooms.get(code);
@@ -293,12 +638,85 @@ const server = http.createServer((req, res) => {
     });
   }
   if (p === '/api/health' || p === '/health') {
-    return json(res, 200, { ok: true, ...roomStats(), uptime: Math.round(process.uptime()), memMB: Math.round(process.memoryUsage().rss / 1048576) });
+    return json(res, 200, {
+      ok: true,
+      ...roomStats(),
+      uptime: Math.round(process.uptime()),
+      memMB: Math.round(process.memoryUsage().rss / 1048576),
+      cloud: CLOUD.ready
+    });
   }
+
+  // ---- 云存档 ----
+  if (p.startsWith('/api/cloud')) {
+    if (!CLOUD.ready) return json(res, 503, { error: '云存档目录不可用' });
+    try {
+      const raw = await readBody(req, CONFIG.cloudMaxBody);
+      // push：二进制（OPMCT + token）
+      if (p === '/api/cloud/push') {
+        const { token, data } = omctBody(raw);
+        const who = identityOf(token) || identityOf(jsonBody(raw)._t);
+        if (!who) return json(res, 401, { error: '没有身份（先在游戏里填玩家名）' });
+        expireCloud(who.id);
+        const r = cloudPush(who.id, data);
+        if (r.full) return json(res, 200, r);
+        if (r.conflict) return json(res, 200, r);
+        return json(res, 200, r);
+      }
+      const body = jsonBody(raw);
+      const who = identityOf(body._t) || identityOf(url.searchParams.get('t'));
+      if (!who) return json(res, 401, { error: '没有身份（先在游戏里填玩家名）' });
+
+      // 列表
+      if (p === '/api/cloud') {
+        expireCloud(who.id);
+        return json(res, 200, {
+          worlds: listCloud(who.id),
+          used: usedOf(who.id),
+          quota: CONFIG.cloudQuota,
+          expireDays: CONFIG.cloudExpireDays,
+          name: who.name
+        });
+      }
+      // /api/cloud/<wid> 或 /api/cloud/<wid>/delete|touch
+      const rest = p.slice('/api/cloud/'.length);
+      const seg = rest.split('/');
+      const wid = safeWid(decodeURIComponent(seg[0] || ''));
+      if (!wid) return json(res, 400, { error: '世界号不对' });
+      const action = seg[1] || '';
+      if (action === 'delete') {
+        try {
+          fs.rmSync(worldDir(who.id, wid), { recursive: true, force: true });
+        } catch (e) {}
+        return json(res, 200, { ok: true, used: usedOf(who.id), quota: CONFIG.cloudQuota });
+      }
+      if (action === 'touch') {
+        const st = stateOf(who.id, wid);
+        if (!st.rev) return json(res, 404, { error: '云端没有这个世界' });
+        st.updated = Date.now();
+        writeJson(path.join(worldDir(who.id, wid), 'world.json'), st);
+        return json(res, 200, { ok: true, expires: st.updated + CONFIG.cloudExpireDays * 86400e3 });
+      }
+      if (action) return json(res, 404, { error: 'not found' });
+      // 下载
+      const since = Math.max(0, Number(body.since) || 0);
+      return binary(res, 200, cloudPull(who.id, wid, since));
+    } catch (e) {
+      const code = e && e.code && typeof e.code === 'number' ? e.code : 500;
+      log('云存档出错：', e && e.message);
+      return json(res, code, { error: e && e.message || '云存档服务出错' });
+    }
+  }
+
   if (p === '/') {
     return json(res, 200, {
-      name: 'TinyMC 联机（本地房间信令）',
-      endpoints: ['ws /p2p', 'GET /api/p2p/has?code=XXXX', 'GET /api/health'],
+      name: 'TinyMC 自建服务器（联机信令 + 云存档）',
+      endpoints: [
+        'ws /p2p',
+        'GET /api/p2p/has?code=XXXX',
+        'GET /api/health',
+        'POST /api/cloud', 'POST /api/cloud/push', 'POST /api/cloud/<wid>', 'POST /api/cloud/<wid>/delete', 'POST /api/cloud/<wid>/touch'
+      ],
       ...roomStats()
     });
   }
@@ -308,7 +726,7 @@ const server = http.createServer((req, res) => {
 // ============================ WebSocket（/p2p） ============================
 const wss = new WebSocketServer({ server, path: '/p2p', maxPayload: 1 << 20 });
 
-wss.on('connection', (ws, req) => {
+wss.on('connection', ws => {
   ws.isAlive = true;
   ws.role = null;
   ws.room = null;
@@ -342,7 +760,6 @@ wss.on('connection', (ws, req) => {
           send(ws, { t: 'pong' });
           break;
         default:
-          // 未知消息：忽略，不影响房间
           break;
       }
     } catch (e) {
@@ -389,10 +806,10 @@ server.listen(CONFIG.port, CONFIG.host, () => {
       for (const it of list || []) if (it.family === 'IPv4' && !it.internal) addrs.push(it.address);
     }
   }
-  log(`TinyMC 联机服务器已启动：http://${CONFIG.host}:${CONFIG.port}`);
+  log(`TinyMC 自建服务器已启动：http://${CONFIG.host}:${CONFIG.port}`);
   if (addrs.length) log('本机地址：', addrs.map(a => `http://${a}:${CONFIG.port}`).join('  '));
   log(`房间上限 ${CONFIG.roomLimit}，每间最多 ${CONFIG.roomMax} 人，ICE ${CONFIG.iceServers.length} 个${CONFIG.relayOnly ? '（强制 TURN）' : ''}`);
-  log('WebSocket 路径 /p2p，接口 /api/p2p/has?code= …');
+  log(`云存档目录 ${CONFIG.cloudDir}，每人 ${(CONFIG.cloudQuota / 1048576).toFixed(0)} MB，${CONFIG.cloudExpireDays} 天没打开自动清除`);
 });
 
 function shutdown(sig) {
