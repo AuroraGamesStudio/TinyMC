@@ -718,8 +718,8 @@ function newsList() {
 const IDCODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function idcodeGen() {
   let t = '';
-  for (let i = 0; i < 12; i++) t += IDCODE_CHARS[Math.floor(Math.random() * IDCODE_CHARS.length)];
-  if (!/[0-9]/.test(t)) t = t.slice(0, 11) + '7';
+  for (let i = 0; i < 8; i++) t += IDCODE_CHARS[Math.floor(Math.random() * IDCODE_CHARS.length)];
+  if (!/[0-9]/.test(t)) t = t.slice(0, 7) + '7';
   if (!/[A-Z]/.test(t)) t = 'A' + t.slice(1);
   return t;
 }
@@ -1006,7 +1006,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/code/register') {
       const name = String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
       const token = String(b.token || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
-      if (!/^[A-Z0-9]{12}$/.test(code)) return json(res, 400, { ok: false, error: '识别码要 12 位字母数字' });
+      if (!/^[A-Z0-9]{8}$/.test(code)) return json(res, 400, { ok: false, error: '识别码要 8 位字母数字' });
       if (!name) return json(res, 400, { ok: false, error: '缺少 B站 名称' });
       if (!/^[A-Za-z0-9_]{3,16}$/.test(token)) return json(res, 400, { ok: false, error: '缺少身份' });
       const cur = cs.codes[code];
@@ -1022,7 +1022,7 @@ const server = http.createServer(async (req, res) => {
       idcodeSave();
       return json(res, 200, { ok: true, code, name });
     }
-    const ent = cs.codes[code];
+    const ent = /^[A-Z0-9]{8,12}$/.test(code) ? cs.codes[code] : null;
     if (!ent) return json(res, 404, { ok: false, error: '没有这个识别码（先在「TinyMC 识别码」Toy 里获取，生成 5 秒后才生效）' });
     return json(res, 200, { ok: true, code, name: ent.name, token: ent.token });
   }

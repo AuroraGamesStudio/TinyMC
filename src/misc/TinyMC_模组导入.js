@@ -1326,7 +1326,7 @@
       try {
         if (!this.widgets.some(function (w) { return w && w.label === '世界大厅'; })) {
           var self = this;
-          this.widgets.push({ x: 70, y: 26, w: 84, h: 18, gold: true, label: '世界大厅', tip: ['所有玩家一起聊天的公共频道'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new LobbyScreen(self.game, self)); } });
+          this.widgets.push({ x: 4, y: 46, w: 84, h: 18, gold: true, label: '世界大厅', tip: ['所有玩家一起聊天的公共频道'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new LobbyScreen(self.game, self)); } });
         }
       } catch (e) {}
       return r;
@@ -1828,7 +1828,7 @@
       var code = this.code || '（还没有登录）';
       var lines = [];
       for (var i = 0; i < code.length; i += 32) lines.push(code.slice(i, i + 32));
-      if (/^[A-Z0-9]{12}$/.test(code)) Font.center(c, code, cx, 78, '#9BE89B', 2, 1, true);
+      if (/^[A-Z0-9]{8,12}$/.test(code)) Font.center(c, code, cx, 78, '#9BE89B', 2, 1, true);
       else for (var k = 0; k < Math.min(lines.length, 4); k++) Font.center(c, lines[k], cx, 76 + k * 11, '#9BE89B');
       Font.center(c, '记下或点「复制识别码」保存：换设备/别的入口粘贴它就能登录', cx, 132, '#A0A0A0');
       Font.center(c, '同一个 B站 账号的识别码不变，里面没有密码', cx, 146, '#808080');
@@ -2124,8 +2124,8 @@
       Font.center(ui.ctx, '当前在 B站 Toy 里：可以直接 B站 登录（授权后自动用 B站 昵称并生成识别码）', cx, 44, '#FB7299');
       Font.center(ui.ctx, '也可以选择离线登录（自己想一个名字，不能用云存档）', cx, 62, '#A0A0A0');
     } else if (this._env === 'web') {
-      Font.center(ui.ctx, '输入你的 B站 用户名 → 自动生成 12 位识别码并直接登录（玩家名 = 你输入的名字）', cx, 44, '#FB7299');
-      Font.center(ui.ctx, '登录后会显示你的 12 位识别码，记下或复制它，换设备粘贴「用识别码登录」也能登', cx, 62, '#A0A0A0');
+      Font.center(ui.ctx, '输入你的 B站 用户名 → 自动生成 8 位识别码并直接登录（玩家名 = 你输入的名字）', cx, 44, '#FB7299');
+      Font.center(ui.ctx, '登录后会显示你的 8 位识别码，记下或复制它，换设备粘贴「用识别码登录」也能登', cx, 62, '#A0A0A0');
     }
   };
 

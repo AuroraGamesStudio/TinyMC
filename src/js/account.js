@@ -118,7 +118,7 @@ const Account = {
     const tc = String(p && p.tokenName || '');
     const name = nick.slice(0, 16);
     this.data.bili = { openId: oid, nickname: nick, avatar: String(p && p.avatar || '') };
-    if (p && p.code && /^[A-Z0-9]{12}$/.test(String(p.code))) this.data.bili.code = String(p.code);
+    if (p && p.code && /^[A-Z0-9]{8,12}$/.test(String(p.code))) this.data.bili.code = String(p.code);
     this.data.name = name;
     const old = String(this.data.tokenName || '');
     if (tc && ACCOUNT_NAME_RE.test(tc)) this.data.tokenName = tc;
@@ -138,7 +138,7 @@ const Account = {
   // 也兼容老格式长识别码：TM1.<base64url(B站昵称)>.<云身份>
   async useBiliCode(raw) {
     const code = String(raw || '').trim().replace(/\s+/g, '').toUpperCase();
-    if (/^[A-Z0-9]{12}$/.test(code)) {
+    if (/^[A-Z0-9]{8,12}$/.test(code)) {
       let r;
       try {
         const base = (typeof CloudService !== 'undefined' && CloudService.base()) || '';
@@ -153,7 +153,7 @@ const Account = {
       return this.useBiliProfile({ nickname: r.name, toyOpenId: '', tokenName: String(r.token), avatar: '', code });
     }
     const m = /^TM1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_]{3,16})$/.exec(String(raw || '').trim());
-    if (!m) throw new Error('识别码不对：应该是 12 位字母数字（在「TinyMC 识别码」Toy 里获取，生成 5 秒后再登录）');
+    if (!m) throw new Error('识别码不对：应该是 8 位字母数字（在「TinyMC 识别码」Toy 里获取，生成 5 秒后再登录）');
     let nick = '';
     try {
       let b = m[1].replace(/-/g, '+').replace(/_/g, '/');
@@ -176,12 +176,12 @@ const Account = {
     const str = 'tinymc-name:' + nick.toLowerCase();
     for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = (Math.imul(h2, 31) + c) >>> 0; }
     let out = '', x1 = h1, x2 = h2;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 8; i++) {
       out += CH[((i % 2 ? x2 : x1) >>> 0) % 32];
       x1 = (Math.imul(x1, 1103515245) + 12345) >>> 0;
       x2 = (Math.imul(x2, 22695477) + 1) >>> 0;
     }
-    if (!/[0-9]/.test(out)) out = out.slice(0, 11) + '7';
+    if (!/[0-9]/.test(out)) out = out.slice(0, 7) + '7';
     if (!/[A-Z]/.test(out)) out = 'A' + out.slice(1);
     let code = out;
     try {
@@ -189,7 +189,7 @@ const Account = {
       if (base && typeof fetch === 'function') {
         const f = await fetch(base + '/api/code/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: nick, token }) });
         const j = await f.json();
-        if (j && j.ok && /^[A-Z0-9]{12}$/.test(String(j.code || ''))) code = String(j.code);
+        if (j && j.ok && /^[A-Z0-9]{8,12}$/.test(String(j.code || ''))) code = String(j.code);
       }
     } catch (e) {}
     return this.useBiliProfile({ nickname: nick, toyOpenId: '', tokenName: token, avatar: '', code });
@@ -199,7 +199,7 @@ const Account = {
     try {
       const b = this.data && this.data.bili;
       if (!b) return '';
-      if (b.code && /^[A-Z0-9]{12}$/.test(b.code)) return b.code;
+      if (b.code && /^[A-Z0-9]{8,12}$/.test(b.code)) return b.code;
       const tn = this.data.tokenName || '';
       if (!b.nickname || !ACCOUNT_NAME_RE.test(tn)) return '';
       const bytes = new TextEncoder().encode(String(b.nickname).slice(0, 24));
