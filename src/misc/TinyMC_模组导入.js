@@ -530,3 +530,30 @@
   window.ModUploadScreen = ModUploadScreen;
   window.__TinyMC_STORE_API__ = storeApi;
 })();
+// ===========================================================================
+// 打开存档不再重过加载界面：没有记录模组列表（或列表为空）的旧存档按默认内置模组处理
+// （游戏只有「页面加载时的模组 == 世界的模组」时才不刷新页面；旧存档的模组列表是空的，
+//   和现在默认加载的模组对不上，于是每次打开都整页刷新重走一遍加载界面）
+// ===========================================================================
+(function () {
+  function hook() {
+    if (typeof Game === 'undefined' || !Game.prototype || typeof DB === 'undefined' || !DB.getWorld) return setTimeout(hook, 300);
+    if (Game.prototype.__tmcLoadWorldPatched) return;
+    Game.prototype.__tmcLoadWorldPatched = true;
+    var OFF = Array.isArray(window.__OFFLINE_MODS) ? window.__OFFLINE_MODS.slice() : [];
+    var lw = Game.prototype.loadWorld;
+    Game.prototype.loadWorld = async function (id) {
+      try {
+        if (OFF.length && DB.getWorld) {
+          var meta = await DB.getWorld(id);
+          if (meta && (!Array.isArray(meta.mods) || !meta.mods.length)) {
+            meta.mods = OFF.slice();
+            if (DB.putWorld) await DB.putWorld(meta);
+          }
+        }
+      } catch (e) {}
+      return lw.call(this, id);
+    };
+  }
+  hook();
+})();
