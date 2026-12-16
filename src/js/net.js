@@ -5130,6 +5130,20 @@ Game.prototype.requestMode = function (m) {
             if (nm === 'wall_torch') tries.push('torch');
             if (/^potted_/.test(nm)) tries.push('flower_pot');
             for (var i = 0; i < tries.length && !id; i++) id = BID[tries[i]] || 0;
+            // Paper/原版 1.20 新增方块：引擎没有对应贴图方块时映射到相近方块，绝不跳过着留空洞
+            if (!id) {
+              var AM = { deepslate: 'stone', cobbled_deepslate: 'cobblestone', polished_deepslate: 'stone', deepslate_bricks: 'stone_bricks', deepslate_tiles: 'stone_bricks', chiseled_deepslate: 'stone', tuff: 'stone', calcite: 'diorite', dripstone_block: 'stone', pointed_dripstone: 'stone', copper_ore: 'iron_ore', deepslate_copper_ore: 'iron_ore', deepslate_iron_ore: 'iron_ore', deepslate_gold_ore: 'gold_ore', deepslate_redstone_ore: 'coal_ore', deepslate_lapis_ore: 'lapis_ore', deepslate_diamond_ore: 'diamond_ore', deepslate_emerald_ore: 'coal_ore', deepslate_coal_ore: 'coal_ore', redstone_ore: 'coal_ore', emerald_ore: 'coal_ore', raw_iron_block: 'iron_ore', raw_gold_block: 'gold_ore', raw_copper_block: 'iron_ore', sandstone: 'sand', red_sandstone: 'sand', cut_sandstone: 'sand', smooth_sandstone: 'sand', chiseled_sandstone: 'sand', bubble_column: 'water', cave_air: 'air', void_air: 'air', dead_bush: 'fern', cactus: 'oak_leaves', sugar_cane: 'oak_leaves', moss_block: 'grass_block', moss_carpet: 'short_grass', azalea: 'oak_leaves', flowering_azalea: 'oak_leaves', hanging_roots: 'short_grass', spore_blossom: 'short_grass', glow_lichen: 'short_grass', crimson_nylium: 'grass_block', warped_nylium: 'grass_block', crimson_stem: 'oak_log', warped_stem: 'oak_log', netherrack: 'stone', soul_sand: 'sand', soul_soil: 'dirt', basalt: 'stone', blackstone: 'stone', magma_block: 'lava', obsidian: 'stone', ancient_debris: 'oak_log', shroomlight: 'glowstone', warped_planks: 'oak_planks', crimson_planks: 'oak_planks', mangrove_roots: 'oak_log', mud: 'dirt', packed_mud: 'dirt', muddy_mangrove_roots: 'dirt', bamboo: 'oak_leaves', bamboo_block: 'oak_log', sculk: 'stone', sculk_vein: 'short_grass', sculk_catalyst: 'stone', amethyst_block: 'stone', budding_amethyst: 'stone', amethyst_cluster: 'flower_pot', spruce_log: 'oak_log', birch_log: 'oak_log', jungle_log: 'oak_log', acacia_log: 'oak_log', dark_oak_log: 'oak_log', cherry_log: 'oak_log', spruce_leaves: 'oak_leaves', jungle_leaves: 'oak_leaves', acacia_leaves: 'oak_leaves', dark_oak_leaves: 'oak_leaves', cherry_leaves: 'oak_leaves', azalea_leaves: 'oak_leaves', flowering_azalea_leaves: 'oak_leaves', dripleaf: 'oak_leaves', big_dripleaf: 'oak_leaves', small_dripleaf: 'oak_leaves', lily_pad: 'oak_leaves', pink_petals: 'poppy', torchflower: 'poppy', pitcher_plant: 'tall_grass', suspicious_sand: 'sand', suspicious_gravel: 'gravel', chest: 'oak_planks', crafting_table: 'oak_planks', furnace: 'stone' };
+              var al = AM[nm]; if (al && BID[al]) id = BID[al] || 0;
+              if (!id) {
+                var base = nm.replace(/^(white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)_/, '');
+                var sfx = ['_stairs', '_slab', '_wall', '_fence_gate', '_fence', '_trapdoor', '_door', '_button', '_pressure_plate', '_hanging_sign', '_wall_sign', '_sign', '_carpet', '_candle', '_banner', '_coral_fan', '_coral'];
+                for (var si = 0; si < sfx.length; si++) if (base.length > sfx[si].length && base.slice(-sfx[si].length) === sfx[si]) { base = base.slice(0, -sfx[si].length); break; }
+                if (BID[base]) id = BID[base] || 0;
+                if (!id) { if (/leaves|sapling/.test(base)) id = BID.oak_leaves || 0; else if (/log|wood|stem/.test(base)) id = BID.oak_log || 0; else if (/planks|fence|door|sign|button|table/.test(base)) id = BID.oak_planks || 0; }
+                if (!id && BID[base + '_block']) id = BID[base + '_block'] || 0;
+                if (!id) id = BID.stone || 0; // 兜底：用石头占位，避免原版世界出现空洞
+              }
+            }
           }
         }
       } catch (e) {}
