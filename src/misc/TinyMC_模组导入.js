@@ -100,6 +100,8 @@
       var self = this;
       try {
         var u = self.game.ui, cx = u.w / 2;
+        // 列表的拖拽命中区会吞掉落在区域内的按钮点击：把列表高度收窄，给底部两个按钮留出区域外的条带
+        if (self.area && self.area.h != null) self.area.h = Math.max(60, self.area.h - 42);
         var has = false;
         for (var i = 0; i < self.widgets.length; i++) if (self.widgets[i].__TinyMC) has = true;
         if (!has) {
@@ -110,7 +112,7 @@
             onClick: function () { self.game.ui.open(new (window.ModStoreScreen || ModStoreScreen)(self.game, self)); }
           });
           self.widgets.push({
-            x: cx - 110, y: u.h - 46, w: 220, h: 20, glowBlue: true, __TinyMC: true,
+            x: cx - 110, y: u.h - 48, w: 220, h: 20, glowBlue: true, __TinyMC: true,
             label: '导入模组包（.tinymc / .js）',
             onClick: function () { window.__TinyMC_IMPORT(); }
           });
@@ -556,4 +558,17 @@
     };
   }
   hook();
+})();
+
+// 内嵌在包装页（/mc/）时主动把键盘焦点抢回游戏窗口，避免按键落到外层 iframe 父页面
+(function () {
+  function steal() {
+    try { window.focus(); } catch (e) {}
+  }
+  window.addEventListener('load', steal);
+  window.addEventListener('mousedown', steal, true);
+  window.addEventListener('touchstart', steal, true);
+  window.addEventListener('pointerdown', steal, true);
+  setTimeout(steal, 300);
+  setTimeout(steal, 1200);
 })();
