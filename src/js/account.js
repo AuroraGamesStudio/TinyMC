@@ -212,10 +212,7 @@ const Account = {
     this.load();
     return this.data;
   },
-  // 只为了让旧代码能编译/调用：离线账户没有登录、退出这些流程
-  async loginBili() {
-    return this.data;
-  },
+  // 只为了让旧代码能编译/调用：登录已改成上面的 B站 授权登录，其余仍是占位
   async loginCode() {
     return this.data;
   },
