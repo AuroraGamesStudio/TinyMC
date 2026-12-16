@@ -76,7 +76,7 @@ const Share = {
         follow: true
       });
     } catch (e) {}
-    const r = await Account.api('/api/account/shareholders/join', {});
+    const r = await Account.api('/api/account/shareholders/join', { displayName: Account.name });
     this.me = r;
     this.count = Math.max(this.count, r.count | 0);
     if (r.name && !this.pool.includes(r.name)) this.pool.push(r.name);

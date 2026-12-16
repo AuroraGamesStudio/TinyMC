@@ -729,26 +729,31 @@ function shareholdersAnswer(after) {
   const st = shareLoad(), n = st.list.length;
   if (after !== null && after !== undefined && after !== '') {
     const a = Math.max(0, Number(after) | 0);
-    return { count: n, seq: st.seq, add: st.list.filter(x => x.no > a).map(x => [x.name, x.no]) };
+    return { count: n, seq: st.seq, add: st.list.filter(x => x.no > a).map(x => [x.display || x.name, x.no]) };
   }
   return {
     count: n,
     seq: st.seq,
-    names: st.list.slice(-200).map(x => x.name),
-    recent: st.list.slice(-20).map(x => [x.name, x.no])
+    names: st.list.slice(-200).map(x => x.display || x.name),
+    recent: st.list.slice(-20).map(x => [x.display || x.name, x.no])
   };
 }
-function shareholdersAction(action, name) {
+function shareholdersAction(action, name, display) {
   const st = shareLoad();
   const i = st.list.findIndex(x => String(x.name).toLowerCase() === name.toLowerCase());
-  if (action === 'me') return i >= 0 ? { in: true, name: st.list[i].name, no: st.list[i].no } : { in: false };
+  const dsp = String(display || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
+  if (action === 'me') return i >= 0 ? { in: true, name: st.list[i].display || st.list[i].name, no: st.list[i].no } : { in: false };
   if (action === 'join') {
-    if (i >= 0) return { in: true, name: st.list[i].name, no: st.list[i].no, count: st.list.length };
+    if (i >= 0) {
+      if (dsp && st.list[i].display !== dsp) { st.list[i].display = dsp; shareSave(); }
+      return { in: true, name: st.list[i].display || st.list[i].name, no: st.list[i].no, count: st.list.length };
+    }
     st.seq++;
     const ent = { name, no: st.seq, at: Date.now() };
+    if (dsp) ent.display = dsp;
     st.list.push(ent);
     shareSave();
-    return { in: true, name: ent.name, no: ent.no, count: st.list.length };
+    return { in: true, name: ent.display || ent.name, no: ent.no, count: st.list.length };
   }
   if (action === 'leave') {
     if (i >= 0) { st.list.splice(i, 1); shareSave(); }
@@ -976,9 +981,10 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/account/shareholders/me' || p === '/api/account/shareholders/join' || p === '/api/account/shareholders/leave') {
     let raw = Buffer.alloc(0);
     try { raw = await readBody(req, 65536); } catch (e) {}
-    const who = identityOf(jsonBody(raw)._t) || identityOf(url.searchParams.get('t'));
+    const jb = jsonBody(raw);
+    const who = identityOf(jb._t) || identityOf(url.searchParams.get('t'));
     if (!who) return json(res, 401, { error: '没有身份（先在游戏里填玩家名）' });
-    return json(res, 200, shareholdersAction(p.slice('/api/account/shareholders/'.length), who.name));
+    return json(res, 200, shareholdersAction(p.slice('/api/account/shareholders/'.length), who.name, jb.displayName || jb.display));
   }
   // ---- 模组商店 ----
   if (p === '/api/mods' && req.method === 'GET') {

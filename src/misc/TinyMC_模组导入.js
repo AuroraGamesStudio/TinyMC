@@ -56,6 +56,7 @@
       return;
     }
     alert('已导入「' + mod.name + '」。页面会重新加载，加载完成后模组生效。');
+    try { sessionStorage.setItem('tmc-resume-mod', 'mine'); } catch (e) {}
     location.reload();
   }
 
@@ -286,6 +287,7 @@
         self.note = '已安装「' + (mod.name || mod.id) + '」，即将重新加载页面…';
         self.noteColor = '#80FF80';
         self.layout();
+        try { sessionStorage.setItem('tmc-resume-mod', 'store'); } catch (e2) {}
         setTimeout(function () { location.reload(); }, 1200);
       }).catch(function (e) {
         self.busy = null;
@@ -343,7 +345,7 @@
       var self = this, bw = Math.min(100, Math.floor((W - 8) / 3)), x0 = Math.floor(cx - (bw * 3 + 8) / 2);
       this.widgets = [{
         x: x0, y: u.h - 30, w: bw, h: 20, label: '重新加载生效',
-        onClick: function () { location.reload(); }
+        onClick: function () { try { sessionStorage.setItem('tmc-resume-mod', 'mine'); } catch (e2) {} location.reload(); }
       }, {
         x: x0 + bw + 4, y: u.h - 30, w: bw, h: 20, label: '模组商店',
         onClick: function () { self.game.ui.open(new ModStoreScreen(self.game, self)); }
@@ -1088,4 +1090,664 @@
     }
   }
   hook();
+})();
+
+// ===========================================================================
+// 追加功能（第 3 批）：世界大厅 / 识别码登录引导 / 好友按昵称搜索 / 房间语音 / 输入框按住说话
+// ===========================================================================
+(function () {
+  if (window.__TMC_FEATURES3__) return;
+  window.__TMC_FEATURES3__ = true;
+  var BASE = 'https://api.catmeowgo.top';
+  function me() {
+    var n = (typeof Account !== 'undefined' && Account.loggedIn && Account.name) || 'Steve';
+    return { openId: 'tinymc:' + n, name: n };
+  }
+  function api(path, body) {
+    var opt = { method: body ? 'POST' : 'GET', cache: 'no-store' };
+    if (body) { opt.headers = { 'Content-Type': 'application/json' }; opt.body = JSON.stringify(body); }
+    return fetch(BASE + path, opt).then(function (r) {
+      return r.text().then(function (t) {
+        var d = {}; try { d = JSON.parse(t || '{}'); } catch (e) {}
+        if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+        return d;
+      });
+    });
+  }
+  // 当前皮肤的“头”（16×16 的 PNG dataURL）
+  var headCache = null, headKey = null;
+  function skinHeadOnce() {
+    try {
+      var sk = (typeof Account !== 'undefined' && Account.data && Account.data.skin && Account.data.skin.skin) || '';
+      if (headCache && headKey === sk) return Promise.resolve(headCache);
+      headKey = sk;
+      function fromImg(src) {
+        try {
+          var cv = document.createElement('canvas'); cv.width = 16; cv.height = 16;
+          var x = cv.getContext('2d'); x.imageSmoothingEnabled = false;
+          x.drawImage(src, 8, 8, 8, 8, 0, 0, 16, 16);
+          headCache = cv.toDataURL('image/png');
+          return headCache;
+        } catch (e) { return ''; }
+      }
+      if (!sk) {
+        var st = null;
+        try { st = game.renderer.images.steve; } catch (e) {}
+        headCache = st ? fromImg(st) : '';
+        return Promise.resolve(headCache);
+      }
+      if (typeof Skins !== 'undefined' && Skins.load) {
+        return Skins.load(sk).then(function (cv) { return fromImg(cv); }, function () { return ''; });
+      }
+    } catch (e) {}
+    return Promise.resolve('');
+  }
+  function imgCache() {
+    if (!window.__tmcHeadImgs) window.__tmcHeadImgs = {};
+    return window.__tmcHeadImgs;
+  }
+  function headImg(dataUrl) {
+    if (!dataUrl || dataUrl.length > 8000) return null;
+    var m = imgCache(), e = m[dataUrl];
+    if (e === false) return null;
+    if (!e) { e = new Image(); m[dataUrl] = e; e.onerror = function () { m[dataUrl] = false; }; e.src = dataUrl; }
+    return e.complete && e.naturalWidth ? e : null;
+  }
+  function fallbackHeadColor(name) {
+    var h = 0, s = String(name || '?');
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return 'hsl(' + (h % 360) + ',55%,55%)';
+  }
+  function drawHead(c, dataUrl, name, x, y, sz) {
+    var im = headImg(dataUrl);
+    if (im) { c.imageSmoothingEnabled = false; c.drawImage(im, x, y, sz, sz); }
+    else { c.fillStyle = fallbackHeadColor(name); c.fillRect(x, y, sz, sz); Font.center(c, String(name || '?').slice(0, 1), x + sz / 2, y + sz / 2 - 4, '#FFFFFF'); }
+    c.strokeStyle = 'rgba(0,0,0,0.5)'; c.strokeRect(x + 0.5, y + 0.5, sz - 1, sz - 1);
+  }
+
+  // ------------------------------------------------------------------ 玩家资料卡
+  class PersonCardScreen extends MenuScreen {
+    constructor(game, parent, p) {
+      super(game, '玩家资料');
+      this.parent = parent || null;
+      this.p = p || {};
+      this.note = '';
+      this.busy = false;
+      this.titleY = 16;
+      this.layout();
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, y = Math.floor(u.h / 2) + 24;
+      var self = this;
+      this.widgets = [{
+        x: cx - 102, y: y, w: 98, h: 20, gold: true, enabled: !this.busy, label: this.busy ? '…' : '加为好友',
+        onClick: function () { self.add(); }
+      }, {
+        x: cx + 4, y: y, w: 98, h: 20, label: '关闭',
+        onClick: function () { self.back(); }
+      }];
+    }
+    add() {
+      var self = this, m = me();
+      if (!this.p.code) return;
+      this.busy = true; this.layout();
+      api('/api/friends/add', { openId: m.openId, name: m.name, code: this.p.code }).then(function (d) {
+        self.note = d.already ? '你们已经是好友了' : d.pending ? '好友申请已发送，等对方同意' : ('已加上 ' + (self.p.name || ''));
+      }, function (e) { self.note = '添加失败：' + (e && e.message || e); }).then(function () {
+        self.busy = false; if (self.game.ui.screen === self) self.layout();
+      });
+    }
+    back() { this.game.ui.open(this.parent || new TitleScreen(this.game)); }
+    onEsc() { this.back(); }
+    drawExtra(ui) {
+      var c = ui.ctx, cx = ui.w / 2, p = this.p, top = Math.floor(ui.h / 2) - 52;
+      drawCard(c, cx - 130, top, 260, 68, false);
+      drawHead(c, p.head || '', p.name, cx - 130 + 8, top + 8, 28);
+      Font.draw(c, fitText(String(p.name || '玩家'), 180), cx - 130 + 42, top + 10, '#FFFFFF');
+      Font.draw(c, '好友码：' + (p.code || '-'), cx - 130 + 42, top + 24, '#A0A0A0');
+      Font.draw(c, '在「世界大厅」里聊过天', cx - 130 + 42, top + 38, '#808080');
+      if (this.note) Font.center(c, fitText(this.note, ui.w - 16), cx, top + 78, '#FFD24A');
+    }
+  }
+
+  // ------------------------------------------------------------------ 世界大厅（所有玩家共用频道）
+  class LobbyScreen extends FormScreen {
+    constructor(game, parent) {
+      super(game, '世界大厅');
+      this.parent = parent || null;
+      this.titleY = 8;
+      this.msgs = [];
+      this.after = 0;
+      this.text = '';
+      this.note = '';
+      this.busy = false;
+      this.loading = true;
+      this.online = 0;
+      this._rows = [];
+      var self = this;
+      this.pollNow();
+      this.beat = setInterval(function () { self.pollNow(); }, 1800);
+    }
+    close() { if (this.beat) { clearInterval(this.beat); this.beat = null; } }
+    back() { this.close(); try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(this.parent || new MultiplayerScreen(this.game)); }
+    onEsc() { this.back(); }
+    pollNow() {
+      var self = this;
+      api('/api/lobby/list?after=' + this.after + '&limit=40').then(function (d) {
+        self.online = d.online || 0;
+        var added = 0;
+        (d.messages || []).forEach(function (m) { if (self.push(m)) added++; });
+        self.loading = false;
+        if (added && self.game.ui.screen === self) { self.layout(); }
+        else if (self.game.ui.screen === self) { /* keep */ }
+      }, function () {});
+    }
+    push(m) {
+      if (!m || !m.id) return false;
+      for (var i = 0; i < this.msgs.length; i++) if (this.msgs[i].id === m.id) return false;
+      this.msgs.push(m);
+      if (this.msgs.length > 80) this.msgs = this.msgs.slice(-60);
+      if (m.at && m.at > this.after) this.after = m.at;
+      return true;
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, W = Math.min(u.w - 12, 360), x = Math.floor(cx - W / 2);
+      this.x = x; this.W = W;
+      var self = this;
+      this.fields = {};
+      this.addField('text', x, u.h - 38, W - 64, '说点什么…（所有人可见）', 200);
+      this.widgets = [{
+        x: x + W - 60, y: u.h - 38, w: 60, h: 18, gold: true, label: this.busy ? '…' : '发送',
+        onClick: function () { self.send(); }
+      }, {
+        x: x + W - 54, y: 6, w: 54, h: 16, label: '返回',
+        onClick: function () { self.back(); }
+      }];
+    }
+    submit() { this.send(); }
+    send() {
+      var self = this, t = String(this.text || '').trim();
+      if (!t || this.busy) return;
+      this.busy = true; this.layout();
+      var m = me();
+      skinHeadOnce().then(function (head) {
+        var body = { openId: m.openId, name: m.name, text: t };
+        if (head) body.head = head;
+        return api('/api/lobby/send', body);
+      }).then(function (d) {
+        if (d.message) self.push(d.message);
+        self.text = '';
+        try { self.game.ui.hideInput(); } catch (e) {}
+        self.note = '';
+      }, function (e) { self.note = '发送失败：' + (e && e.message || e); }).then(function () {
+        self.busy = false; if (self.game.ui.screen === self) self.layout();
+      });
+    }
+    mouseDown(ui, mx, my, b) {
+      if (b === 0) {
+        for (var i = 0; i < (this._rows || []).length; i++) {
+          var r = this._rows[i];
+          if (mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) { ui.open(new PersonCardScreen(this.game, this, r.m)); return; }
+        }
+      }
+      super.mouseDown(ui, mx, my, b);
+    }
+    drawExtra(ui) {
+      var c = ui.ctx, x = this.x, W = this.W, self = this;
+      c.fillStyle = 'rgba(0,0,0,0.55)';
+      c.fillRect(x - 4, 16, W + 8, ui.h - 40);
+      Font.center(c, '在线 ' + (this.online | 0) + ' 人 · 所有玩家都能看到这里的话', ui.w / 2, 22, '#A0A0A0');
+      var top = 34, bottom = ui.h - 48, rowH = 22;
+      var maxRows = Math.max(1, Math.floor((bottom - top) / rowH));
+      var list = this.msgs.slice(-maxRows);
+      this._rows = [];
+      if (this.loading) { Font.center(c, '正在进入世界大厅…', ui.w / 2, ui.h / 2, '#A0A0A0'); return; }
+      if (!list.length) Font.center(c, '还没有人说话，来打个招呼吧！', ui.w / 2, ui.h / 2, '#A0A0A0');
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i], ry = top + i * rowH;
+        drawHead(c, m.head || '', m.name, x, ry, 16);
+        this._rows.push({ x: x, y: ry, w: 16, h: 16, m: m });
+        var self_msg = m.name === me().name;
+        Font.draw(c, fitText(String(m.name || '玩家'), 84), x + 20, ry + 1, self_msg ? '#FFD24A' : '#7FD8FF');
+        Font.draw(c, fitText(String(m.text || ''), W - 110), x + 108, ry + 1, '#FFFFFF');
+      }
+      this.drawFields(ui);
+      if (this.note) Font.center(c, fitText(this.note, ui.w - 12), ui.w / 2, ui.h - 54, '#FF8080');
+    }
+  }
+  window.LobbyScreen = LobbyScreen;
+  window.PersonCardScreen = PersonCardScreen;
+
+  // 多人游戏界面加「世界大厅」入口
+  if (typeof MultiplayerScreen !== 'undefined' && MultiplayerScreen.prototype && MultiplayerScreen.prototype.layout) {
+    var mplay = MultiplayerScreen.prototype.layout;
+    MultiplayerScreen.prototype.layout = function () {
+      var r = mplay.call(this);
+      try {
+        if (!this.widgets.some(function (w) { return w && w.label === '世界大厅'; })) {
+          var self = this;
+          this.widgets.push({ x: 4, y: 4, w: 84, h: 16, gold: true, label: '世界大厅', tip: ['所有玩家一起聊天的公共频道'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new LobbyScreen(self.game, self)); } });
+        }
+      } catch (e) {}
+      return r;
+    };
+  }
+
+  // ------------------------------------------------------------------ 好友：按 B站 昵称搜索加好友
+  if (window.FriendsScreen && window.FriendsScreen.prototype) {
+    var FS = window.FriendsScreen.prototype;
+    FS.focusInput = function () {
+      var u = this.game.ui, r = this.inputRect, self = this;
+      this.focusOn = true;
+      u.showInput(r.x + 4, r.y + 4, r.w - 8, 12, this.inputCode || '', function () { self.addFriend(); }, {
+        onInput: function (v) { self.inputCode = String(v || '').slice(0, 24); },
+        onEsc: function () { self.back(); },
+        max: 24
+      });
+    };
+    FS.addFriend = function () {
+      if (this.busy) return;
+      var self = this, q = String(this.inputCode || '').trim();
+      if (!q) return;
+      this.busy = true; this.note = '正在搜索…'; this.layout();
+      api('/api/friends/search', { openId: this.me.openId, name: this.me.name, q: q }).then(function (d) {
+        var res = d.results || [];
+        self._sr = res;
+        self.busy = false;
+        var up = q.toUpperCase();
+        var exact = null;
+        for (var i = 0; i < res.length; i++) if (res[i].code === up) exact = res[i];
+        if (/^[A-Z0-9]{6,12}$/.test(up) && (exact || /^[0-9A-F]{8}$/.test(up))) { self.inputCode = up; self.addByCode(up); return; }
+        self.note = res.length ? ('找到 ' + res.length + ' 个玩家，点「加好友」') : '没找到这个昵称的玩家（对方要先在本游戏里进过世界大厅或好友界面）';
+        if (self.game.ui.screen === self) self.layout();
+      }, function (e) {
+        self.busy = false; self.note = '搜索失败：' + (e && e.message || e);
+        if (self.game.ui.screen === self) self.layout();
+      });
+    };
+    FS.addByCode = function (code) {
+      var self = this;
+      if (this.busy) return;
+      this.busy = true; this.note = '正在添加…'; this.layout();
+      api('/api/friends/add', { openId: this.me.openId, name: this.me.name, code: code }).then(function (d) {
+        self.friends = d.friends || self.friends;
+        self.invites = d.invites || self.invites;
+        self.requests = d.requests || self.requests;
+        self.sent = d.sent || self.sent;
+        var who = (d.friend && d.friend.name) || code;
+        self.note = d.already ? ('你们已经是好友：' + who) : d.pending ? ('好友申请已发给 ' + who + '，等对方同意') : ('已经加上 ' + who);
+        self.inputCode = ''; self._sr = [];
+        try { self.game.ui.hideInput(); } catch (e) {}
+        self.focusOn = false;
+      }, function (e) { self.note = '添加失败：' + (e && e.message || e); }).then(function () {
+        self.busy = false; if (self.game.ui.screen === self) self.layout();
+      });
+    };
+    var fsDraw = FS.draw;
+    FS.draw = function (ui) {
+      fsDraw.call(this, ui);
+      var res = this._sr || [];
+      if (!res.length) return;
+      var x = this.x, W = this.W, y = 58, n = Math.min(res.length, 5);
+      ui.ctx.fillStyle = 'rgba(0,0,0,0.88)';
+      ui.ctx.fillRect(x - 2, y - 4, W + 4, n * 24 + 8);
+      this._srBtns = [];
+      for (var i = 0; i < n; i++) {
+        var r = res[i], ry = y + i * 24;
+        drawHead(ui.ctx, r.head || '', r.name, x + 2, ry + 3, 16);
+        Font.draw(ui.ctx, fitText(String(r.name || '玩家') + (r.online ? ' · 在线' : ' · 离线'), W - 80), x + 22, ry + 7, r.online ? '#FFFFFF' : '#B0B0B0');
+        var b = { x: x + W - 56, y: ry + 2, w: 52, h: 18, label: '加好友', gold: true, onClick: (function (rr) { return function () { this.addByCode(rr.code); }; })(r).bind(this) };
+        this._srBtns.push(b);
+        ui.button(b);
+      }
+    };
+    var fsMD = FS.mouseDown;
+    FS.mouseDown = function (ui, mx, my, b) {
+      if (b === 0 && this._srBtns) {
+        for (var i = 0; i < this._srBtns.length; i++) {
+          var w = this._srBtns[i];
+          if (mx >= w.x && mx < w.x + w.w && my >= w.y && my < w.y + w.h) { w.onClick(); return; }
+        }
+      }
+      fsMD.call(this, ui, mx, my, b);
+    };
+  }
+
+  // ------------------------------------------------------------------ 登录引导（识别码）
+  class LoginGateScreen extends FormScreen {
+    constructor(game) {
+      super(game, '登录 TinyMC Online');
+      this.titleY = 20;
+      this.code = '';
+      this.note = '';
+      this.noteColor = '#A0A0A0';
+      this.busy = false;
+      this.layout();
+      // 如果就在 B站 官方 Toy 页面里（能直接拿到授权资料）：不用跳转，自动用 B站 信息登录
+      var self = this;
+      try {
+        if (typeof Toy !== 'undefined' && window.toy && window.top !== window) {
+          var pr = Toy.profile();
+          if (pr && pr.catch) pr.catch(function () {});
+          Promise.race([pr, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, 2500); })]).then(function (p) {
+            if (p && p.nickname) {
+              try { Account.useBiliProfile(p); self.enter(); } catch (e) {}
+            }
+          }).catch(function () {});
+        }
+      } catch (e) {}
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+      this.fields = {};
+      this.addField('code', cx - 124, hy - 14, 248, '识别码（在「TinyMC 识别码」Toy 授权后复制过来）', 400);
+      this.widgets = [{
+        x: cx - 124, y: hy + 16, w: 120, h: 20, gold: true, label: this.busy ? '…' : '用识别码登录',
+        onClick: function () { self.login(); }
+      }, {
+        x: cx + 4, y: hy + 16, w: 120, h: 20, label: '去获取识别码',
+        onClick: function () {
+          try { window.open('https://www.bilibili.com/toy/tinymc-code/index.html', '_blank', 'noopener'); } catch (e) {}
+          self.note = '新页面里点「授权 B站 账号并获取识别码」→ 复制识别码 → 回来粘贴';
+          self.noteColor = '#FFD24A';
+        }
+      }, {
+        x: cx - 124, y: hy + 42, w: 248, h: 20, label: '离线游玩（先用默认名字）',
+        onClick: function () { self.offline(); }
+      }];
+    }
+    submit() { this.login(); }
+    login() {
+      try { Account.useBiliCode(this.code); this.enter(); }
+      catch (e) { this.say((e && e.message) || '识别码不对', true); }
+    }
+    offline() { try { sessionStorage.setItem('tmc-gate-skip', '1'); } catch (e) {} this.enter(); }
+    enter() { try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(new TitleScreen(this.game)); }
+    drawExtra(ui) {
+      this.drawFields(ui);
+      Font.center(ui.ctx, '用 B站 昵称当玩家名（不能自己改名）', ui.w / 2, 44, '#FB7299');
+      Font.center(ui.ctx, '① 点「去获取识别码」→ 在 B站 Toy 里授权并复制识别码', ui.w / 2, 62, '#A0A0A0');
+      Font.center(ui.ctx, '② 粘贴到上面 → 点「用识别码登录」；或者点「离线游玩」', ui.w / 2, 78, '#A0A0A0');
+    }
+  }
+  window.LoginGateScreen = LoginGateScreen;
+
+  // ------------------------------------------------------------------ 启动钩子：未登录先弹登录引导；模组安装/重载后回到原来的界面
+  var gateDone = false;
+  setInterval(function () {
+    try {
+      if (typeof game === 'undefined' || !game || !game.ui || game.state !== 'title') return;
+      if (!(game.ui.screen instanceof TitleScreen)) return;
+      try {
+        var res = sessionStorage.getItem('tmc-resume-mod');
+        if (res) {
+          sessionStorage.removeItem('tmc-resume-mod');
+          if (res === 'store' && window.ModStoreScreen) { game.ui.open(new window.ModStoreScreen(game, null)); return; }
+          if (res === 'mine' && window.MyModsScreen) { game.ui.open(new window.MyModsScreen(game, null)); return; }
+        }
+      } catch (e) {}
+      if (!gateDone) {
+        gateDone = true;
+        var bili = Account.data && Account.data.bili;
+        var skip = '';
+        try { skip = sessionStorage.getItem('tmc-gate-skip') || ''; } catch (e) {}
+        if (!bili && !skip) game.ui.open(new LoginGateScreen(game));
+      }
+    } catch (e) {}
+  }, 500);
+
+  // ------------------------------------------------------------------ 房间语音（整间房一起讲话：走现有的 WebRTC 数据通道传音频帧）
+  var Voice = window.TmVoice = {
+    mic: false, listen: true, ctx: null, stream: null, proc: null, playCtx: null, queues: {},
+    async ensureMic() {
+      if (this.ctx) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('这个浏览器不支持麦克风');
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      var AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+      var src = this.ctx.createMediaStreamSource(this.stream);
+      var proc = this.proc = this.ctx.createScriptProcessor(2048, 1, 1);
+      var ratio = this.ctx.sampleRate / 16000, acc = [];
+      var self = this;
+      proc.onaudioprocess = function (ev) {
+        if (!self.mic) return;
+        var inp = ev.inputBuffer.getChannelData(0), out = [];
+        for (var i = 0; i < inp.length; i += ratio) {
+          var s = 0, n = 0, end = Math.min(inp.length, i + ratio);
+          for (var j = i; j < end; j++) { s += inp[j]; n++; }
+          out.push(s / Math.max(1, n));
+        }
+        for (var k = 0; k < out.length; k++) { var v = Math.max(-1, Math.min(1, out[k])); acc.push(v < 0 ? v * 0x8000 : v * 0x7fff); }
+        while (acc.length >= 320) {
+          var chunk = acc.splice(0, 320);
+          var frame = new Uint8Array(1 + 640);
+          frame[0] = 0x56;
+          var dv = new DataView(frame.buffer);
+          for (var q = 0; q < 320; q++) dv.setInt16(1 + q * 2, chunk[q] | 0, true);
+          self.send(frame);
+        }
+      };
+      src.connect(proc);
+      proc.connect(this.ctx.destination);
+    },
+    send(frame) {
+      var g = typeof game !== 'undefined' && game; if (!g) return;
+      if (g.p2pHost) { g.p2pHost.peers.forEach(function (p) { try { if (p.link) p.link.send(frame); } catch (e) {} }); return; }
+      if (g.p2pGuest && g.p2pGuest.link) { try { g.p2pGuest.link.send(frame); } catch (e) {} }
+    },
+    async toggleMic() {
+      var g = typeof game !== 'undefined' && game;
+      if (!g || !(g.p2pHost || g.p2pGuest)) { try { g.ui.message('开麦要在本地房间里用（进世界 → Esc → 开房间 或 加入朋友的房间）', '#FFD24A'); } catch (e) {} return; }
+      if (!this.mic) {
+        try { await this.ensureMic(); this.mic = true; try { g.ui.message('麦克风：已开启（房间里所有人都会听到）', '#55FF55'); } catch (e) {} }
+        catch (e) { try { g.ui.message('打不开麦克风：' + (e && e.message || e), '#FF5555'); } catch (x) {} }
+      } else { this.mic = false; try { g.ui.message('麦克风：已关闭', '#A0A0A0'); } catch (e) {} }
+    },
+    toggleListen() {
+      this.listen = !this.listen;
+      try {
+        var g = typeof game !== 'undefined' && game;
+        if (g && g.ui) g.ui.message('收听：' + (this.listen ? '已开启' : '已关闭（听不到别人的麦克风）'), '#A0A0A0');
+      } catch (e) {}
+    },
+    play(frame, key) {
+      if (!this.listen || frame.length < 3) return;
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!this.playCtx) this.playCtx = new AC();
+        if (this.playCtx.state === 'suspended') this.playCtx.resume();
+        var n = (frame.length - 1) >> 1;
+        var buf = this.playCtx.createBuffer(1, n, 16000);
+        var ch = buf.getChannelData(0), dv = new DataView(frame.buffer, frame.byteOffset);
+        for (var i = 0; i < n; i++) ch[i] = dv.getInt16(1 + i * 2, true) / 32768;
+        var src = this.playCtx.createBufferSource();
+        src.buffer = buf; src.connect(this.playCtx.destination);
+        var now = this.playCtx.currentTime, t = Math.max(now + 0.02, this.queues[key] || 0);
+        if (t > now + 0.6) t = now + 0.05;
+        src.start(t);
+        this.queues[key] = t + n / 16000;
+      } catch (e) {}
+    },
+    hostFrame(p, frame) {
+      this.play(frame, 'g' + p.id);
+      var g = typeof game !== 'undefined' && game;
+      if (g && g.p2pHost) g.p2pHost.peers.forEach(function (o) {
+        if (o !== p && o.link) { try { o.link.send(frame); } catch (e) {} }
+      });
+    },
+    guestFrame(frame) { this.play(frame, 'host'); }
+  };
+  (function hookVoiceFrames() {
+    if (typeof LocalHost === 'undefined' || typeof LocalGuest === 'undefined') { setTimeout(hookVoiceFrames, 500); return; }
+    if (LocalHost.prototype.__tmcVoiceHook) return;
+    LocalHost.prototype.__tmcVoiceHook = true;
+    var hOn = LocalHost.prototype.onMsg, gOn = LocalGuest.prototype.onMsg;
+    LocalHost.prototype.onMsg = function (p, m) {
+      if (m instanceof Uint8Array && m[0] === 0x56) { Voice.hostFrame(p, m); return; }
+      return hOn.call(this, p, m);
+    };
+    LocalGuest.prototype.onMsg = function (m) {
+      if (m instanceof Uint8Array && m[0] === 0x56) { Voice.guestFrame(m); return; }
+      return gOn.call(this, m);
+    };
+  })();
+  // HUD 左上角两个按钮：麦（开/关）、收听（开/关）
+  (function hookVoiceHUD() {
+    if (typeof UI === 'undefined' || !UI.prototype || !UI.prototype.drawHUD) { setTimeout(hookVoiceHUD, 500); return; }
+    if (UI.prototype.__tmcVoiceHud) return;
+    UI.prototype.__tmcVoiceHud = true;
+    var oHud = UI.prototype.drawHUD;
+    UI.prototype.drawHUD = function () {
+      var r = oHud.apply(this, arguments);
+      try {
+        var g = this.game;
+        if (!g || g.state !== 'play' || !(g.p2pHost || g.p2pGuest)) return r;
+        var c = this.ctx;
+        function box(x, on) {
+          c.fillStyle = on ? 'rgba(20,60,20,0.75)' : 'rgba(0,0,0,0.55)';
+          c.fillRect(x, 20, 14, 14);
+          c.strokeStyle = on ? '#7FD87F' : 'rgba(200,200,200,0.6)';
+          c.lineWidth = 1; c.strokeRect(x + 0.5, 20.5, 13, 13);
+          if (!on) { c.strokeStyle = '#FF6666'; c.beginPath(); c.moveTo(x + 3, 23); c.lineTo(x + 11, 31); c.stroke(); }
+        }
+        // 麦克风
+        box(2, Voice.mic);
+        c.fillStyle = Voice.mic ? '#FFFFFF' : '#BBBBBB';
+        c.fillRect(7, 23, 4, 6); c.fillRect(6, 29, 6, 1); c.fillRect(8, 30, 2, 2);
+        // 收听（小喇叭）
+        box(18, Voice.listen);
+        c.fillStyle = Voice.listen ? '#FFFFFF' : '#BBBBBB';
+        c.fillRect(21, 26, 2, 3); c.fillRect(20, 25, 1, 5);
+        c.fillRect(23, 24, 1, 6); c.fillRect(24, 22, 1, 10);
+      } catch (e) {}
+      return r;
+    };
+    // 点击左上角的两个按钮（指针没锁定时：触屏 / 自由鼠标；锁定时按 Esc 到暂停界面里也能点）
+    function hookCanvas() {
+      var g = typeof game !== 'undefined' && game;
+      if (!g || !g.canvas || g.canvas.__tmcVoiceClick) return;
+      g.canvas.__tmcVoiceClick = true;
+      function onDown(ev) {
+        try {
+          if (document.pointerLockElement === g.canvas) return;
+          if (!(g.p2pHost || g.p2pGuest) || g.state !== 'play' || g.ui.screen) return;
+          var r = g.canvas.getBoundingClientRect();
+          var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX),
+            cy = (ev.touches && ev.touches[0] ? ev.touches[0].clientY : ev.clientY);
+          var x = (cx - r.left) * g.ui.dpr / g.ui.scale, y = (cy - r.top) * g.ui.dpr / g.ui.scale;
+          if (y >= 18 && y <= 36) {
+            if (x >= 1 && x <= 17) { ev.preventDefault(); ev.stopImmediatePropagation(); Voice.toggleMic(); return; }
+            if (x >= 17 && x <= 33) { ev.preventDefault(); ev.stopImmediatePropagation(); Voice.toggleListen(); return; }
+          }
+        } catch (e) {}
+      }
+      g.canvas.addEventListener('mousedown', onDown, true);
+      g.canvas.addEventListener('touchstart', onDown, { capture: true, passive: false });
+    }
+    var iv = setInterval(hookCanvas, 800);
+    setTimeout(function () { clearInterval(iv); }, 30000);
+    hookCanvas();
+  })();
+  // 暂停菜单里也放这两个开关（鼠标被锁定时按 Esc 就能点）
+  if (typeof PauseScreen !== 'undefined' && PauseScreen.prototype && PauseScreen.prototype.layout) {
+    var pLay = PauseScreen.prototype.layout;
+    PauseScreen.prototype.layout = function () {
+      var r = pLay.call(this);
+      try {
+        var g = this.game;
+        if (!(g.p2pHost || g.p2pGuest)) return r;
+        var u = g.ui;
+        this.widgets.push({
+          x: 6, y: u.h - 30, w: 108, h: 18, gold: true, label: function () { return '麦克风：' + (Voice.mic ? '开' : '关'); },
+          tip: ['房间里所有人都能听到（整间房一起讲话）'], onClick: function () { Voice.toggleMic(); }
+        }, {
+          x: 118, y: u.h - 30, w: 108, h: 18, label: function () { return '收听：' + (Voice.listen ? '开' : '关'); },
+          tip: ['关掉后听不到别人的麦克风'], onClick: function () { Voice.toggleListen(); }
+        });
+      } catch (e) {}
+      return r;
+    };
+  }
+
+  // ------------------------------------------------------------------ 所有输入框：按住说话（语音转文字）
+  (function hookSpeechButtons() {
+    if (typeof UI === 'undefined' || !UI.prototype || !UI.prototype.showInput) { setTimeout(hookSpeechButtons, 500); return; }
+    if (UI.prototype.__tmcSpeech) return;
+    UI.prototype.__tmcSpeech = true;
+    var P = UI.prototype, oShow = P.showInput, oHide = P.hideInput;
+    var btn = null, rec = null, holding = false, baseValue = '', finalText = '', curUi = null;
+    function ensure() {
+      if (btn) return btn;
+      btn = document.createElement('div');
+      btn.id = 'tmc-mic-btn';
+      btn.textContent = '🎤';
+      btn.title = '按住说话（语音转文字）';
+      btn.style.cssText = 'position:absolute;z-index:9999;display:none;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fb7299;color:#fff;font-size:12px;line-height:22px;text-align:center;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;box-shadow:0 1px 4px rgba(0,0,0,.45)';
+      var host = (curUi && curUi.input && curUi.input.parentNode) || document.body;
+      host.appendChild(btn);
+      btn.addEventListener('pointerdown', function (ev) { ev.preventDefault(); ev.stopPropagation(); startSpeech(); });
+      btn.addEventListener('pointerup', function (ev) { ev.preventDefault(); stopSpeech(); });
+      btn.addEventListener('pointercancel', function () { stopSpeech(); });
+      btn.addEventListener('pointerleave', function () { if (holding) stopSpeech(); });
+      btn.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+      return btn;
+    }
+    function startSpeech() {
+      if (!curUi) return;
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { try { curUi.message && curUi.message('这个浏览器不支持语音识别（电脑版 Edge / Chrome 可以用）', '#FF8080'); } catch (e) {} return; }
+      try {
+        rec = new SR();
+        rec.lang = 'zh-CN'; rec.interimResults = true; rec.continuous = true;
+        var el = curUi.input;
+        baseValue = el.value || ''; finalText = '';
+        rec.onresult = function (ev) {
+          var fin = '', interim = '';
+          for (var i = 0; i < ev.results.length; i++) {
+            var t = ev.results[i][0] ? ev.results[i][0].transcript : '';
+            if (ev.results[i].isFinal) fin += t; else if (i >= ev.resultIndex) interim += t;
+          }
+          finalText = fin;
+          el.value = (baseValue + fin + interim);
+          if (el.maxLength > 0 && el.value.length > el.maxLength) el.value = el.value.slice(0, el.maxLength);
+          if (el.oninput) el.oninput();
+        };
+        rec.onerror = function (e) {
+          try { if (curUi && curUi.message && e && e.error && e.error !== 'no-speech' && e.error !== 'aborted') curUi.message('语音识别出错：' + e.error, '#FF8080'); } catch (x) {}
+        };
+        rec.onend = function () {
+          if (holding) { try { rec.start(); } catch (e) {} }
+          else if (btn) { btn.textContent = '🎤'; btn.style.background = '#fb7299'; }
+        };
+        holding = true; rec.start();
+        btn.textContent = '●'; btn.style.background = '#e53935';
+      } catch (e) { holding = false; }
+    }
+    function stopSpeech() {
+      if (!holding && !rec) return;
+      holding = false;
+      if (rec) { try { rec.stop(); } catch (e) {} }
+      rec = null;
+      try { if (btn) { btn.textContent = '🎤'; btn.style.background = '#fb7299'; } } catch (e) {}
+      try { if (curUi && curUi.input && curUi.input.oninput) curUi.input.oninput(); } catch (e) {}
+    }
+    function place(ui) {
+      var b = ensure(), box = ui.inputBox;
+      if (!box) { b.style.display = 'none'; return; }
+      b.style.display = 'flex';
+      b.style.left = Math.round((box.x + box.w) * (ui.scale / ui.dpr) - 24) + 'px';
+      b.style.top = Math.round(box.y * (ui.scale / ui.dpr) + (box.h * (ui.scale / ui.dpr) - 22) / 2) + 'px';
+    }
+    P.showInput = function (x, y, w, h, value, onEnter, opts) {
+      curUi = this;
+      var r = oShow.apply(this, arguments);
+      try { place(this); } catch (e) {}
+      return r;
+    };
+    P.hideInput = function () {
+      stopSpeech();
+      try { if (btn) btn.style.display = 'none'; } catch (e) {}
+      return oHide.apply(this, arguments);
+    };
+  })();
 })();
