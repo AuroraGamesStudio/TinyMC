@@ -733,6 +733,14 @@ def main():
     new_html = "".join(chunks)
 
     print(f"外壳品牌名替换: {old_replaced} 处（跳过 base64 内 {old_skipped} 处）")
+    # 模板尾部「原版注入版」的小脚本把 RoomService.base 写死成旧官方服务器（xz.honghemc.cn:8443）：
+    # 这一版所有需要服务器的功能都走自建服务器（js/netconfig.js 的 NET_CONFIG.rooms），把这段覆盖去掉
+    ov_bad = "RoomService.base = function () { return 'https://xz.honghemc.cn:8443'; };"
+    if ov_bad in new_html:
+        new_html = new_html.replace(ov_bad, "/* 自建服务器：RoomService.base 由 js/netconfig.js 的 NET_CONFIG.rooms 决定 */")
+        print("移除写死旧官方服务器的 RoomService.base 覆盖")
+
+
     # 原文里 __GENWORKER_TAIL = "'use strict'... 的转义丢了（\. 变成了 .）：把开头那个 ' 补回 \'
     bad = 'window.__GENWORKER_TAIL = "\''
     if bad in new_html:
