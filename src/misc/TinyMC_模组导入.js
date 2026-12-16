@@ -2163,7 +2163,7 @@
     return (sy >= 0 && sy < 256) ? sy : -1;
   }
   var ext = window.__tmcExternal = {
-    active: false, game: null, screen: null, queue: [], applying: false, ready: false, spawn: null,
+    active: false, game: null, screen: null, queue: [], deferred: [], applying: false, ready: false, spawn: null, health: null, food: null,
     stats: { blocks: 0, unknown: {} }, _idcache: {},
     base: '', sid: null, seq: 0, polling: false, stopped: false,
     idOf: function (nm) {
@@ -2190,10 +2190,12 @@
       c[nm] = id; return id;
     },
     applyOne: function (x, sy, z, nm) {
-      var g = this.game; if (!g || !g.world) return;
-      var id = nm ? this.idOf(nm) : 0; if (nm && !id) return;
-      var ty = mapY(sy); if (ty < 0) return;
-      try { g.world.setBlock(x | 0, ty, z | 0, id, 0, 1); if (id) this.stats.blocks++; } catch (e) {}
+      var g = this.game; if (!g || !g.world) return false;
+      var id = nm ? this.idOf(nm) : 0; if (nm && !id) return true;
+      var ty = mapY(sy); if (ty < 0) return true;
+      try { if (g.world.getChunk && !g.world.getChunk((x | 0) >> 4, (z | 0) >> 4)) return false; } catch (e) { return false; }
+      try { g.world.setBlock(x | 0, ty, z | 0, id, 0, 1); if (id) this.stats.blocks++; } catch (e) { return false; }
+      return true;
     },
     schedule: function () {
       if (this.applying) return; var self = this; this.applying = true;
@@ -2203,8 +2205,15 @@
           self.applying = false; return;
         }
         var n = 0, q = self.queue;
-        while (q.length && n < 600) { var e = q.shift(); self.applyOne(e[0], e[1], e[2], e[3]); n++; }
-        if (q.length) requestAnimationFrame(step); else self.applying = false;
+        while (q.length && n < 600) { var e = q.shift(); if (self.applyOne(e[0], e[1], e[2], e[3]) === false) self.deferred.push(e); n++; }
+        // 区块还没在本地世界里加载出来的方块先攒着，等玩家被传送到服务器出生点、区块加载好再补上
+        if (self.deferred.length) {
+          var d = self.deferred, keep = [], m = 0;
+          for (; m < d.length && m < 1500; m++) { if (self.applyOne(d[m][0], d[m][1], d[m][2], d[m][3]) === false) keep.push(d[m]); }
+          if (m < d.length) keep = keep.concat(d.slice(m));
+          self.deferred = keep;
+        }
+        if (q.length || self.deferred.length) requestAnimationFrame(step); else self.applying = false;
       })();
     },
     send: function (o) {
@@ -2259,6 +2268,24 @@
         if (ext.ready) ext.applyOne(m.x, m.y, m.z, (m.name === 'air' || m.name === 'cave_air' || m.name === 'void_air') ? '' : m.name);
         return;
       }
+      if (m.t === 'death') {
+        var gd = ext.game;
+        if (gd && gd.state === 'play') {
+          try { gd.onPlayerDeath && gd.onPlayerDeath(null); } catch (e) {}
+          try { gd.ui.message('你在原版服务器里死亡了', '#FF5555'); } catch (e) {}
+        }
+        return;
+      }
+      if (m.t === 'respawn') {
+        var gr = ext.game;
+        if (gr && gr.state === 'play') {
+          try { gr.respawn && gr.respawn(); } catch (e) {}
+          try { var pr = gr.player, pyr = mapY(m.y); if (pyr < 0) pyr = mapY(64); pr.pos = [m.x, pyr + 2, m.z]; if (pr.prev) pr.prev = [m.x, pyr + 2, m.z]; if ('vy' in pr) pr.vy = 0; } catch (e) {}
+          try { gr.ui.message('已重生', '#7FFF7F'); } catch (e) {}
+        }
+        return;
+      }
+      if (m.t === 'state') { ext.health = m.health; ext.food = m.food; return; }
       if (m.t === 'entities') { ext.entities = m.list || []; return; }
       if (m.t === 'inv') { ext.inv = m.items || []; return; }
       if (m.t === 'chat' || m.t === 'sys') {
@@ -2334,7 +2361,7 @@
       var base = RoomService.base(); if (!base) { this.say('没有配置服务器地址', true); return; }
       try { this.game.ui.hideInput(); } catch (e) {}
       this.busy = true; this.layout(); this.say('正在连接网关…');
-      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.ready = false; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
+      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.ready = false; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
       fetch(base + '/api/mc/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: h.full, name: this.pname }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {

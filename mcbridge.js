@@ -84,7 +84,7 @@ function createClient(send) {
   let bot = null, spawned = false, mcData = null, timer = null;
   let centerCx = 0, centerCz = 0;
   const sentCols = new Set();
-  let lastEnt = '', lastInv = '';
+  let lastEnt = '', lastInv = '', lastHp = '';
   const pushEntities = (b) => {
     if (!b || !spawned || !b.entities) return;
     const out = [];
@@ -193,7 +193,10 @@ function createClient(send) {
           players: b.players ? Object.keys(b.players).filter(n => n !== b.username) : []
         });
         scan();
-        timer = setInterval(() => { scan(); pushEntities(b); pushInv(b); }, 1500);
+        timer = setInterval(() => {
+          scan(); pushEntities(b); pushInv(b);
+          try { const hp = JSON.stringify([b.health, b.food]); if (hp !== lastHp) { lastHp = hp; send({ t: 'state', health: b.health, food: b.food }); } } catch (e) { }
+        }, 1500);
         try {
           b.world.on('chunkColumnLoad', (corner) => {
             if (b !== bot || !spawned) return;
@@ -220,6 +223,12 @@ function createClient(send) {
       b.on('error', (err) => {
         if (b !== bot) return;
         send({ t: 'error', msg: String(err && err.message || err).slice(0, 300) });
+      });
+      b.on('death', () => { if (b === bot) send({ t: 'death' }); });
+      b.on('spawn', () => {
+        if (b !== bot || !spawned) return;
+        const p = b.entity && b.entity.position;
+        if (p) send({ t: 'respawn', x: p.x, y: p.y, z: p.z });
       });
       b.on('end', (reason) => {
         if (b !== bot) return;
