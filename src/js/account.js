@@ -508,23 +508,24 @@ class AccountScreen extends MenuScreen {
   }
 }
 
-// 进入游戏时（嵌在 B站 Toy / 我们自己的包装页里）：自动请求一次 B站 授权 —— 会弹出账号授权框
-(function autoBiliAuth() {
+// 标题界面出现时（嵌在 B站 Toy / 我们自己的包装页里）：自动请求一次 B站 授权 —— 弹出账号授权框
+let __biliAutoTried = false;
+function autoBiliAuthOnce() {
   try {
+    if (__biliAutoTried) return;
+    __biliAutoTried = true;
     if (window.top === window) return; // 不在内嵌页面里：不打扰（本地直接打开时保持默认名字）
     if (typeof Toy === 'undefined' || !Toy || typeof Toy.profile !== 'function') return;
     if (Account.data && Account.data.bili) return;
     if (sessionStorage.getItem('tmc-bili-asked') === '1') return;
     sessionStorage.setItem('tmc-bili-asked', '1');
-    setTimeout(() => {
-      Account.loginBili().then(() => {
-        try {
-          if (typeof game !== 'undefined' && game && game.ui && game.ui.screen && game.ui.screen instanceof TitleScreen) game.ui.screen.layout();
-        } catch (e) {}
-      }).catch(() => {});
-    }, 1000);
+    Account.loginBili().then(() => {
+      try {
+        if (typeof game !== 'undefined' && game && game.ui && game.ui.screen && game.ui.screen instanceof TitleScreen) game.ui.screen.layout();
+      } catch (e) {}
+    }).catch(() => {});
   } catch (e) {}
-})();
+}
 
 // “解锁”界面已经没用了：所有装饰都是直接可用的。留着这个类是为了其他界面还能打开它
 class UnlockScreen extends MenuScreen {

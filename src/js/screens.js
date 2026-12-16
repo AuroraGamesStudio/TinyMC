@@ -190,6 +190,7 @@ class TitleScreen extends MenuScreen {
     this.splash = SPLASHES[Math.random() * SPLASHES.length | 0];
   }
   layout() {
+    if (typeof autoBiliAuthOnce === 'function') autoBiliAuthOnce();
     const u = this.game.ui,
       cx = u.w / 2,
       l = Math.floor(u.h / 4 + 48),

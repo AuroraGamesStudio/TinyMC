@@ -668,7 +668,7 @@ const Toy = (() => {
     // {nickname, avatar, toyOpenId}
     async profile() {
       // (30 s: the first call waits on Bilibili's data-consent window)
-      const d = await call('getUserProfile', {}, 30000);
+      const d = await call('getUserProfile', {}, 180000);
       last.profile = d;
       return {
         nickname: d.uname || d.nickname || '',
