@@ -1084,6 +1084,13 @@
             label: '好友（码 / 申请 / 聊天）',
             onClick: function () { u.hideInput(); u.open(new FriendsScreen(self.game, self)); }
           });
+          if (!this.widgets.some(function (w) { return w && w.label === '原版 Java 服'; }) && typeof window.__tmcMakeExternal === 'function') {
+            this.widgets.push({
+              x: 4, y: 4, w: 110, h: 22, gold: true, label: '原版 Java 服',
+              tip: ['连接原版 Minecraft Java 服务器 / TinyCat 直连'],
+              onClick: function () { self.game.ui.hideInput(); self.game.ui.open(window.__tmcMakeExternal(self.game, self)); }
+            });
+          }
         } catch (e) {}
         return r;
       };
@@ -1470,6 +1477,7 @@
       Font.center(ui.ctx, '② 粘贴到上面 → 点「用识别码登录」；或者点「离线游玩」', ui.w / 2, 78, '#A0A0A0');
     }
   }
+  window.__tmcMakeExternal = function (g, p) { return new ExternalServerScreen(g, p); };
   window.LoginGateScreen = LoginGateScreen;
 
   // ------------------------------------------------------------------ 启动钩子：未登录先弹登录引导；模组安装/重载后回到原来的界面
@@ -3462,6 +3470,7 @@
     }
   }
   window.ExternalInventoryScreen = ExternalInventoryScreen;
+  window.__tmcMakeExternal = function (g, p) { return new ExternalServerScreen(g, p); };
   try {
     var _origPressAction = pressAction;
     pressAction = function (g, act, e) {
