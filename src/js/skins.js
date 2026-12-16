@@ -568,7 +568,7 @@ class WardrobeScreen extends FormScreen {
         enabled: !this.busy,
         onClick: () => this.useMojang()
       });
-      // （玩家名由 B站 授权登录决定，这里不放改名输入框了）
+      // （玩家名由识别码登录决定，这里不放改名输入框了）
     } else if (this.tab === 'cape') {
       const items = [{
         id: null,

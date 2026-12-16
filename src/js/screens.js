@@ -190,7 +190,6 @@ class TitleScreen extends MenuScreen {
     this.splash = SPLASHES[Math.random() * SPLASHES.length | 0];
   }
   layout() {
-    if (typeof autoBiliAuthOnce === 'function') autoBiliAuthOnce();
     const u = this.game.ui,
       cx = u.w / 2,
       l = Math.floor(u.h / 4 + 48),
@@ -276,8 +275,8 @@ class TitleScreen extends MenuScreen {
       w: 96,
       h: 18,
       gold: true,
-      label: 'B站授权登录',
-      tip: ['使用哔哩哔哩账号授权登录'],
+      label: '识别码登录',
+      tip: ['粘贴「TinyMC 识别码」Toy 里生成的识别码登录'],
       onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new TitleScreen(g))))
     });
     if (Account.loggedIn && !Account.allUnlocked()) this.widgets.push({

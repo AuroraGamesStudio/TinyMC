@@ -106,31 +106,18 @@ const Account = {
     while (t.length < 8) t += 'X';
     return ('Bili_' + t).slice(0, 16);
   },
-  // 请求 B站 授权（内嵌页面里会弹出授权框），拿到资料后用 B站 昵称
-  async loginBili() {
-    if (typeof Toy === 'undefined' || !Toy || typeof Toy.profile !== 'function') throw new Error('B站授权登录要在哔哩哔哩 Toy 或内嵌页面里用');
-    let p;
-    try {
-      p = await Toy.profile();
-    } catch (e) {
-      const why = typeof Toy.explain === 'function' ? (Toy.explain(e) || '') : '';
-      const err = new Error('B站授权没有完成：' + (why || (e && e.message) || '没有拿到授权'));
-      err.toy = e;
-      throw err;
-    }
-    if (!p || !(p.nickname || '').trim()) throw new Error('没有拿到 B站 昵称，请先在 B站 登录并同意授权');
-    return this.useBiliProfile(p);
-  },
   // 写回授权资料：显示 / 游戏内名 = B站 昵称；云端 token = ASCII 别名
   useBiliProfile(p) {
     const nick = String(p && p.nickname || '').trim().slice(0, 24);
     if (!nick) throw new Error('没有拿到 B站 昵称，请先在 B站 登录并同意授权');
     const oid = String(p && p.toyOpenId || '');
+    const tc = String(p && p.tokenName || '');
     const name = nick.slice(0, 16);
     this.data.bili = { openId: oid, nickname: nick, avatar: String(p && p.avatar || '') };
     this.data.name = name;
     const old = String(this.data.tokenName || '');
-    if (!ACCOUNT_NAME_RE.test(old) || old === DEFAULT_NAME) this.data.tokenName = this.biliTokenName(oid || nick);
+    if (tc && ACCOUNT_NAME_RE.test(tc)) this.data.tokenName = tc;
+    else if (!ACCOUNT_NAME_RE.test(old) || old === DEFAULT_NAME) this.data.tokenName = this.biliTokenName(oid || nick);
     this.syncToken();
     this.save();
     this.appliedFor = '';
@@ -141,6 +128,23 @@ const Account = {
       } catch (e) {}
     }
     return this.data;
+  },
+  // 识别码登录：识别码由公开 Toy「TinyMC 识别码」在 B站 授权后本机算出：TM1.<base64url(B站昵称)>.<云身份>
+  // 解码出 B站 昵称 + 云存档 / 联机用的 ASCII 身份（和直接 B站 授权算出来的完全一样）
+  useBiliCode(raw) {
+    const code = String(raw || '').trim().replace(/\s+/g, '');
+    const m = /^TM1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_]{3,16})$/.exec(code);
+    if (!m) throw new Error('识别码格式不对：应该是 TM1.xxx.Bili_xxx 这样（重新从 TinyMC 识别码 Toy 复制一遍）');
+    let nick = '';
+    try {
+      let b = m[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (b.length % 4) b += '=';
+      const bin = atob(b), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      nick = new TextDecoder('utf-8').decode(bytes).trim();
+    } catch (e) { nick = ''; }
+    if (!nick) throw new Error('识别码里没有读出昵称，请重新复制完整的识别码');
+    return this.useBiliProfile({ nickname: nick, toyOpenId: m[2], avatar: '', tokenName: m[2] });
   },
   // 改名已经删掉：玩家名只能用 B站 授权登录后的昵称
   setName() {
@@ -354,58 +358,59 @@ function unlockCelebrate(g, got) {
   if (g && g.ui && g.ui.message) g.ui.message('已解锁：' + (got || []).join('、'), '#FFD24A');
 }
 
-// ---- 登录：B站授权登录（弹授权框，用 B站 昵称；不能自己改名）----
-class LoginScreen extends MenuScreen {
+// ---- 登录：粘贴识别码登录（识别码来自公开 Toy「TinyMC 识别码」，玩家名＝识别码里的 B站 昵称；不能自己改名）----
+class LoginScreen extends FormScreen {
   constructor(game, then, cancel) {
-    super(game, 'B站授权登录');
+    super(game, '识别码登录');
     this.then = then;
     this.cancel = cancel;
-    this.busy = false;
-    this.msg = '';
+    this.code = '';
     this.titleY = 24;
   }
   layout() {
     const u = this.game.ui,
-      cx = u.w / 2;
-    this.widgets = [{
+      cx = u.w / 2,
+      hy = Math.floor(u.h / 2);
+    this.fields = {};
+    this.widgets = [];
+    this.widgets.push({
       x: cx - 100,
-      y: Math.floor(u.h / 2) - 6,
+      y: hy + 6,
       w: 200,
       h: 20,
       gold: true,
-      enabled: !this.busy,
-      label: this.busy ? '正在等待 B站 授权…' : '哔哩哔哩授权登录',
-      onClick: () => this.go()
+      label: '用识别码登录',
+      onClick: () => this.useCode()
     }, {
       x: cx - 100,
-      y: Math.floor(u.h / 2) + 22,
+      y: u.h - 30,
       w: 200,
       h: 20,
       label: '返回',
       onClick: () => this.back()
-    }];
+    });
+    this.addField('code', cx - 132, hy - 26, 264, '识别码（在 B站 公开 Toy「TinyMC 识别码」里授权后复制过来）', 400);
   }
-  async go() {
-    if (this.busy) return;
-    this.busy = true;
-    this.msg = '';
-    this.layout();
+  submit() {
+    this.useCode();
+  }
+  useCode() {
     try {
-      await Account.loginBili();
-      this.busy = false;
-      if (this.game.ui.hideInput) this.game.ui.hideInput();
-      const t = this.then;
-      if (t) t(); else this.game.ui.open(new TitleScreen(this.game));
+      Account.useBiliCode(this.code);
     } catch (e) {
-      this.busy = false;
-      this.msg = e && e.message || 'B站授权没有完成';
-      this.layout();
+      this.say((e && e.message) || '识别码不对', true);
+      return;
     }
+    if (this.game.ui.hideInput) this.game.ui.hideInput();
+    const t = this.then;
+    if (t) t(); else this.game.ui.open(new TitleScreen(this.game));
   }
   drawExtra(ui) {
-    Font.center(ui.ctx, '使用哔哩哔哩账号授权登录，玩家名用你的 B站 昵称', ui.w / 2, Math.floor(ui.h / 2) - 58, '#FB7299');
-    Font.center(ui.ctx, '点下面的按钮，在弹出的授权框里点「接受」', ui.w / 2, Math.floor(ui.h / 2) - 42, '#A0A0A0');
-    if (this.msg) Font.center(ui.ctx, String(this.msg).slice(0, 44), ui.w / 2, Math.floor(ui.h / 2) + 54, '#FF8080');
+    this.drawFields(ui);
+    const hy = Math.floor(ui.h / 2);
+    Font.center(ui.ctx, '登录后用你的 B站 昵称当玩家名（不能自己改）', ui.w / 2, 44, '#FB7299');
+    Font.center(ui.ctx, '打开 bilibili.com/toy/tinymc-code → 点「授权 B站 账号并获取识别码」', ui.w / 2, 62, '#A0A0A0');
+    Font.center(ui.ctx, '复制识别码 → 粘贴到上面 → 点「用识别码登录」', ui.w / 2, hy - 50, '#A0A0A0');
   }
   back() {
     if (this.game.ui.hideInput) this.game.ui.hideInput();
@@ -413,13 +418,12 @@ class LoginScreen extends MenuScreen {
   }
 }
 
-// ---- 账号：显示 B站 授权资料（不能自己改名，只能重新授权 / 清空）----
-class AccountScreen extends MenuScreen {
+// ---- 账号：显示识别码登录后的资料（不能自己改名，只能换识别码 / 清空）----
+class AccountScreen extends FormScreen {
   constructor(game, parent) {
     super(game, '账号');
     this.parent = parent;
     this.confirm = null;
-    this.busy = false;
     this.msg = '';
     this.titleY = 20;
   }
@@ -427,32 +431,32 @@ class AccountScreen extends MenuScreen {
     const u = this.game.ui,
       cx = u.w / 2,
       g = this.game;
+    this.fields = {};
     this.widgets = [{
       x: cx - 100,
-      y: 88,
-      w: 96,
+      y: 84,
+      w: 200,
       h: 20,
       gold: true,
-      enabled: !this.busy,
-      label: this.busy ? '授权中…' : 'B站授权登录',
-      onClick: () => this.relogin()
+      label: '用识别码登录…',
+      onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new AccountScreen(g, this.parent)), () => g.ui.open(this)))
     }, {
-      x: cx + 4,
-      y: 88,
-      w: 96,
+      x: cx - 100,
+      y: 110,
+      w: 200,
       h: 20,
       label: '皮肤和装饰',
       onClick: () => g.ui.open(new WardrobeScreen(g, this))
     }, {
       x: cx - 100,
-      y: 116,
+      y: 136,
       w: 200,
       h: 20,
       label: '云端存档…',
       onClick: () => g.ui.open(new CloudScreen(g, this))
     }, {
       x: cx - 100,
-      y: 144,
+      y: 162,
       w: 200,
       h: 20,
       label: this.confirm === 'del' ? '真的要清空？点一下确定' : '清空本机的账户数据',
@@ -465,20 +469,6 @@ class AccountScreen extends MenuScreen {
       label: '完成',
       onClick: () => this.back()
     }];
-  }
-  async relogin() {
-    if (this.busy) return;
-    this.busy = true;
-    this.msg = '';
-    this.layout();
-    try {
-      await Account.loginBili();
-      this.msg = '已用 B站 账号授权：' + Account.name;
-    } catch (e) {
-      this.msg = e && e.message || 'B站授权没有完成';
-    }
-    this.busy = false;
-    this.layout();
   }
   async wipe() {
     if (this.confirm !== 'del') {
@@ -495,36 +485,17 @@ class AccountScreen extends MenuScreen {
     const b = Account.data && Account.data.bili;
     if (b) {
       Font.center(ui.ctx, 'B站昵称：' + b.nickname, ui.w / 2, 44, '#FB7299');
-      Font.center(ui.ctx, '玩家名：' + Account.name + '（由 B站 授权决定，不能自己改）', ui.w / 2, 62, '#A0A0A0');
+      Font.center(ui.ctx, '玩家名：' + Account.name + '（由识别码决定，不能自己改）', ui.w / 2, 62, '#A0A0A0');
     } else {
-      Font.center(ui.ctx, '还没有 B站 授权，现在用的是默认名字 ' + Account.name, ui.w / 2, 44, '#A0A0A0');
-      Font.center(ui.ctx, '点「B站授权登录」，在授权框里点「接受」后使用你的 B站 昵称', ui.w / 2, 62, '#A0A0A0');
+      Font.center(ui.ctx, '还没有用识别码登录，现在用的是默认名字 ' + Account.name, ui.w / 2, 44, '#A0A0A0');
+      Font.center(ui.ctx, '点「用识别码登录…」，粘贴从「TinyMC 识别码」Toy 复制的识别码', ui.w / 2, 62, '#A0A0A0');
     }
-    if (this.msg) Font.center(ui.ctx, String(this.msg).slice(0, 48), ui.w / 2, 176, '#E8B830');
+    if (this.msg) Font.center(ui.ctx, String(this.msg).slice(0, 48), ui.w / 2, 192, '#E8B830');
   }
   back() {
     if (this.game.ui.hideInput) this.game.ui.hideInput();
     this.game.ui.open(this.parent || new TitleScreen(this.game));
   }
-}
-
-// 标题界面出现时（嵌在 B站 Toy / 我们自己的包装页里）：自动请求一次 B站 授权 —— 弹出账号授权框
-let __biliAutoTried = false;
-function autoBiliAuthOnce() {
-  try {
-    if (__biliAutoTried) return;
-    __biliAutoTried = true;
-    if (window.top === window) return; // 不在内嵌页面里：不打扰（本地直接打开时保持默认名字）
-    if (typeof Toy === 'undefined' || !Toy || typeof Toy.profile !== 'function') return;
-    if (Account.data && Account.data.bili) return;
-    if (sessionStorage.getItem('tmc-bili-asked') === '1') return;
-    sessionStorage.setItem('tmc-bili-asked', '1');
-    Account.loginBili().then(() => {
-      try {
-        if (typeof game !== 'undefined' && game && game.ui && game.ui.screen && game.ui.screen instanceof TitleScreen) game.ui.screen.layout();
-      } catch (e) {}
-    }).catch(() => {});
-  } catch (e) {}
 }
 
 // “解锁”界面已经没用了：所有装饰都是直接可用的。留着这个类是为了其他界面还能打开它
