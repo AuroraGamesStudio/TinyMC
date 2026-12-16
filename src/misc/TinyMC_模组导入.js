@@ -2018,3 +2018,131 @@
     };
   }
 })();
+
+// ===========================================================================
+// 追加功能（第 5 批）：登录引导改造
+//   - 不在 bilibili.com（自建壳 / 普通网页）：直接输入 B站 用户名 → 本地算出识别码并登录
+//   - 在 bilibili.com 官方 Toy 里（父页面会应答 toy-sdk-rpc 的 hello）：B站 登录（SDK 授权）或 离线登录
+// ===========================================================================
+(function () {
+  if (window.__TMC_FEATURES5__) return;
+  window.__TMC_FEATURES5__ = true;
+  if (!window.LoginGateScreen || !window.LoginGateScreen.prototype) return;
+  var G = window.LoginGateScreen.prototype;
+  G._initEnv = function () {
+    var self = this;
+    if (this._env) return;
+    this._env = 'probing';
+    var done = false;
+    function onMsg(e) {
+      var d = e && e.data;
+      if (d && d.ns === 'toy-sdk-rpc' && d.type === 'hello') ok();
+    }
+    function ok() {
+      if (done) return;
+      done = true;
+      self._env = 'toy';
+      try { window.removeEventListener('message', onMsg); } catch (e) {}
+      try { self.layout(); } catch (e) {}
+    }
+    window.addEventListener('message', onMsg);
+    try { window.parent.postMessage({ ns: 'toy-sdk-rpc', type: 'ready' }, '*'); } catch (e) {}
+    setTimeout(function () {
+      if (done) return;
+      done = true;
+      try { window.removeEventListener('message', onMsg); } catch (e) {}
+      self._env = 'web';
+      try { self.layout(); } catch (e) {}
+    }, 1300);
+  };
+  G.nameLogin = function () {
+    var name = String(this.gateName || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+    if (!name.length) { this.say('先输入你的 B站 用户名', true); return; }
+    try {
+      // 和识别码同一格式：昵称 + 由昵称确定性算出的云身份（同一个名字每次算出来都一样）
+      var tk = Account.biliTokenName('name:' + name.toLowerCase());
+      var bytes = new TextEncoder().encode(name), bin = '';
+      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      var code = 'TM1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.' + tk;
+      Account.useBiliCode(code);
+      try { this.game.ui.hideInput(); } catch (e) {}
+      this.game.ui.open(new window.CodeResultScreen(this.game));
+    } catch (e) { this.say((e && e.message) || '生成失败', true); }
+  };
+  G.toyLogin = function () {
+    var self = this;
+    if (typeof Toy === 'undefined' || !Toy || typeof Toy.profile !== 'function') { this.say('当前不在 B站 Toy 页面里', true); return; }
+    this.say('正在等待 B站 授权（在弹出的授权框里点「接受」）…');
+    var pr = null;
+    try { pr = Toy.profile(); } catch (e) {}
+    if (!pr) { this.say('B站 登录不可用', true); return; }
+    if (pr.catch) pr.catch(function () {});
+    pr.then(function (p) {
+      if (!p || !p.nickname) throw new Error('没有拿到 B站 昵称');
+      Account.useBiliProfile(p);
+      try { self.game.ui.hideInput(); } catch (e) {}
+      self.game.ui.open(new window.CodeResultScreen(self.game));
+    }, function (e) {
+      self.say('B站 登录没有完成：' + ((e && e.message) || e), true);
+      try { if (typeof game !== 'undefined' && game && game.ui.screen === self) self.layout(); } catch (x) {}
+    });
+  };
+  G.layout = function () {
+    this._initEnv();
+    var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+    this.fields = {};
+    this.noteColor = this.noteColor || '#A0A0A0';
+    if (this._env === 'probing') {
+      this.widgets = [];
+      return;
+    }
+    if (this._env === 'toy') {
+      // 在 bilibili.com 官方 Toy 里：B站 登录 或 离线登录
+      this.widgets = [{
+        x: cx - 124, y: hy - 10, w: 248, h: 22, gold: true, label: 'B站 登录（授权后用 B站 昵称）',
+        onClick: function () { self.toyLogin(); }
+      }, {
+        x: cx - 124, y: hy + 18, w: 248, h: 20, label: '离线登录（自己起个名字，无云存档）',
+        onClick: function () { self.offline(); }
+      }];
+      return;
+    }
+    // 不在 bilibili.com 里：输入 B站 用户名 → 生成识别码并登录
+    this.addField('gateName', cx - 124, hy - 26, 248, 'B站 用户名（输入后自动生成识别码并登录，玩家名就是它）', 32, function (v) { return v.slice(0, 16); });
+    this.widgets = [{
+      x: cx - 124, y: hy + 2, w: 248, h: 22, gold: true, label: '生成识别码并登录',
+      onClick: function () { self.nameLogin(); }
+    }, {
+      x: cx - 124, y: hy + 30, w: 248, h: 20, label: '离线登录（自己起个名字，无云存档）',
+      onClick: function () { self.offline(); }
+    }];
+  };
+  G.submit = function () {
+    if (this._env === 'web') this.nameLogin();
+  };
+  G.drawExtra = function (ui) {
+    if (this._env === 'web') this.drawFields(ui);
+    var cx = ui.w / 2;
+    if (this._env === 'toy') {
+      Font.center(ui.ctx, '当前在 B站 Toy 里：可以直接 B站 登录（授权后自动用 B站 昵称并生成识别码）', cx, 44, '#FB7299');
+      Font.center(ui.ctx, '也可以选择离线登录（自己想一个名字，不能用云存档）', cx, 62, '#A0A0A0');
+    } else if (this._env === 'web') {
+      Font.center(ui.ctx, '输入你的 B站 用户名，本地生成识别码并直接登录（玩家名 = 你输入的名字）', cx, 44, '#FB7299');
+      Font.center(ui.ctx, '登录后会显示你的识别码，记下或复制它，换设备粘贴「用识别码登录」也能登', cx, 62, '#A0A0A0');
+    }
+  };
+
+  // 识别码登录界面：去掉旧的「B站一键获取」弹窗按钮（网页里改用输入 B站 用户名）
+  if (typeof LoginScreen !== 'undefined' && LoginScreen.prototype && LoginScreen.prototype.layout) {
+    var lLay = LoginScreen.prototype.layout;
+    LoginScreen.prototype.layout = function () {
+      var r = lLay.call(this);
+      try {
+        this.widgets = (this.widgets || []).filter(function (w) { return !(w && w.label === 'B站一键获取'); });
+        var b = this.widgets.find(function (w) { return w && w.label === '用识别码登录'; });
+        if (b) { var cx = this.game.ui.w / 2; b.x = cx - 100; b.w = 200; }
+      } catch (e) {}
+      return r;
+    };
+  }
+})();
