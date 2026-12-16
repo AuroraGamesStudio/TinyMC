@@ -853,6 +853,30 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname.replace(/\/+$/, '');
 
   // ---- 原版 Minecraft Java 服务器网关（mineflayer 代理：状态查询 / 进服） ----
+  // ---- 原版 Java 服务器网关：HTTP 长轮询会话（主用，走和 /api 一样的 HTTPS，绕开某些网络下 WebSocket 握手卡住的问题） ----
+  if (p === '/api/mc/session' && req.method === 'POST') {
+    if (!mcBridge) return json(res, 503, { ok: false, error: '网关未启用（缺少 mineflayer 依赖）' });
+    let b; try { b = jsonBody(await readBody(req, 4096)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    const q = mcBridge.parseAddr(b.host);
+    if (!q.host) return json(res, 400, { ok: false, error: '缺少服务器地址' });
+    const sid = mcBridge.httpSession(q.host + ':' + q.port, b.name);
+    return json(res, 200, { ok: true, sid });
+  }
+  if (p === '/api/mc/poll') {
+    if (!mcBridge) return json(res, 503, { ok: false, error: '网关未启用' });
+    const sid = String(url.searchParams.get('sid') || '');
+    const since = Number(url.searchParams.get('since') || 0) || 0;
+    const wait = Math.max(0, Math.min(25000, Number(url.searchParams.get('wait') || 15000) || 15000));
+    return mcBridge.httpPoll(sid, since, wait, (msgs, gone) => {
+      json(res, 200, { ok: !gone, gone: !!gone, msgs, next: since + msgs.length });
+    });
+  }
+  if (p === '/api/mc/cmd' && req.method === 'POST') {
+    if (!mcBridge) return json(res, 503, { ok: false, error: '网关未启用' });
+    let b; try { b = jsonBody(await readBody(req, 4096)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    const ok = mcBridge.httpCmd(String(b.sid || ''), { t: b.t === 'quit' ? 'quit' : 'chat', text: b.text });
+    return json(res, 200, { ok });
+  }
   if (p === '/api/mc/status') {
     if (!mcBridge) return json(res, 503, { ok: false, error: '网关未启用（缺少 mineflayer 依赖）' });
     const q = mcBridge.parseAddr((url.searchParams.get('host') || '') + ':' + (url.searchParams.get('port') || 25565));
