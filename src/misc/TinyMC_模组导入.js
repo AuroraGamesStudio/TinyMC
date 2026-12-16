@@ -2195,6 +2195,19 @@
       var list = this.entities || [], map = this.entMap || (this.entMap = new Map()), seen = {};
       for (var i = 0; i < list.length; i++) {
         var m = list[i]; if (!m || m.id == null) continue;
+        if (m.k === 'item') {
+          var iy = mapY(m.y); if (iy < 0) iy = mapY(64);
+          var ie = map.get(m.id);
+          if (!ie) {
+            try {
+              if (typeof ItemEntity === 'undefined' || typeof ITEM_KEY === 'undefined' || ITEM_KEY[m.n] === undefined) continue;
+              ie = new ItemEntity(g, m.x, iy, m.z, { id: ITEM_KEY[m.n], count: 1 }, [0, 0, 0]);
+              ie.netId = m.id; ie.remote = true; ie.persistent = true; ie.alwaysTick = true; ie.tick = netItemTick; ie.pickup = 1e9;
+              ie.netPos = [m.x, iy, m.z]; ie.lerpN = 3; g.entities.push(ie); map.set(m.id, ie);
+            } catch (e) { continue; }
+          } else { ie.netPos = [m.x, iy, m.z]; ie.lerpN = 3; }
+          seen[m.id] = 1; continue;
+        }
         if (m.k !== 'player' && m.k !== 'mob') continue;
         var py = mapY(m.y); if (py < 0) py = mapY(64);
         var e = map.get(m.id);
@@ -2294,6 +2307,10 @@
         var data = m.data, pal = m.pal;
         for (var i = 0; i < data.length; i += 4) ext.queue.push([data[i], data[i + 1], data[i + 2], pal[data[i + 3]]]);
         if (ext.ready) ext.schedule(); return;
+      }
+      if (m.t === 'digfx') {
+        try { var gx = ext.game; if (gx && gx.particles && gx.world) { var wy = mapY(m.y); var old = gx.world.getBlock(m.x, wy, m.z); if (old) gx.particles.blockBreak(m.x, wy, m.z, old, 0); } } catch (e) {}
+        return;
       }
       if (m.t === 'block') {
         if (ext.ready) ext.applyOne(m.x, m.y, m.z, (m.name === 'air' || m.name === 'cave_air' || m.name === 'void_air') ? '' : m.name);
@@ -2490,7 +2507,10 @@
       if (g.ui && g.ui.screen) return;
       var rm = g.rawMouse, t = g.target; if (!rm || !t || !t.pos) return;
       var now = Date.now(), key = t.pos[0] + ',' + t.pos[1] + ',' + t.pos[2];
-      if (rm[0]) { if (ext._lk !== key || now - (ext._lt || 0) > 900) { ext._lk = key; ext._lt = now; ext.send({ t: 'dig', x: t.pos[0], y: t.pos[1], z: t.pos[2] }); } } else ext._lk = '';
+      if (rm[0]) {
+        if (ext._dk !== key) { ext._dk = key; ext._dt = now; ext._dsent = false; }
+        else if (!ext._dsent && now - (ext._dt || 0) >= 650) { ext._dsent = true; ext.send({ t: 'dig', x: t.pos[0], y: t.pos[1], z: t.pos[2] }); }
+      } else { ext._dk = ''; ext._dsent = false; }
       if (rm[2]) { if (now - (ext._pt || 0) > 700) { ext._pt = now; ext.send({ t: 'place', x: t.pos[0], y: t.pos[1], z: t.pos[2], face: t.face | 0 }); } }
     } catch (e) {}
   }, 150);
