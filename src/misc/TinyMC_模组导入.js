@@ -2152,7 +2152,7 @@
 (function () {
   'use strict';
   if (window.__tmcExternalJavaLoaded) return; window.__tmcExternalJavaLoaded = true;
-  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name';
+  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name', DEFAULT_HOST = 'https://play.catmeowgo.top';
   function mapY(sy) {
     try {
       if (typeof MIN_Y === 'number' && typeof HEIGHT === 'number') {
@@ -2347,7 +2347,7 @@
     constructor(game, parent) {
       super(game, '原版 Java 服务器');
       this.parent = parent; this.titleY = 20;
-      try { this.host = localStorage.getItem(LS_HOST) || ''; } catch (e) { this.host = ''; }
+      try { this.host = localStorage.getItem(LS_HOST) || DEFAULT_HOST; } catch (e) { this.host = DEFAULT_HOST; }
       var nm = '';
       try { if (typeof Account !== 'undefined' && Account.loggedIn && Account.name) nm = String(Account.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16); } catch (e) {}
       try { nm = localStorage.getItem(LS_NAME) || nm; } catch (e) {}
