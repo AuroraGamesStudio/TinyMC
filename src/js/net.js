@@ -5344,9 +5344,8 @@ Game.prototype.requestMode = function (m) {
     constructor(game, parent) {
       super(game, '添加服务器');
       this.parent = parent; this.titleY = 20;
-      try { this.host = localStorage.getItem(LS_HOST) || ''; } catch (e) { this.host = ''; }
-      if (this.host.indexOf('play.catmeowgo.top') >= 0) this.host = 'http://hn.frp.one:40796';
-      try { this.sname = localStorage.getItem('tmc-ext-last-name') || ''; } catch (e) { this.sname = ''; }
+      this.host = '';
+      this.sname = '';
       try { this.resPack = localStorage.getItem('tmc-ext-pack') || '询问'; } catch (e) { this.resPack = '询问'; }
       var nm = '';
       try { if (typeof Account !== 'undefined' && Account.loggedIn && Account.name) nm = String(Account.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16); } catch (e) {}
