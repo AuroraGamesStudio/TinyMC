@@ -65,6 +65,11 @@ const Account = {
     }
     if (!this.data.skin) this.data.skin = {};
     if (!this.data.settings) this.data.settings = {};
+    // 云端身份用的纯 ASCII 名字：B站昵称可能是中文，云存档 / 联机 token 用别名（老的离线玩家沿用原来的名字）
+    if (!this.data.tokenName || !ACCOUNT_NAME_RE.test(String(this.data.tokenName))) {
+      const n = String(this.data.name || '');
+      this.data.tokenName = ACCOUNT_NAME_RE.test(n) ? n : (this.data.bili && this.data.bili.openId ? this.biliTokenName(this.data.bili.openId) : DEFAULT_NAME);
+    }
     this.syncToken();
     this.save();
   },
@@ -74,7 +79,7 @@ const Account = {
     } catch (e) {}
   },
   syncToken() {
-    this.token = this.data && this.data.name ? 'off:' + this.data.name : '';
+    this.token = this.data && this.data.tokenName ? 'off:' + this.data.tokenName : '';
   },
   get loggedIn() {
     return !!(this.data && this.data.name);
@@ -87,21 +92,59 @@ const Account = {
     return (/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iOS' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : '其他') + ' · ' + (/Edg\//.test(u) ? 'Edge' : /Chrome/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : /Firefox/.test(u) ? 'Firefox' : '浏览器');
   },
 
-  // ---- 玩家名 ----
-  // 改名字：先检查格式，再写回本地（云存档按名字认人，所以界面上会提醒改名 = 换云端身份）
-  setName(name) {
-    const n = String(name || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
-    if (!ACCOUNT_NAME_RE.test(n)) throw new Error('玩家名要 3–16 位，只能用英文字母、数字和下划线');
-    this.data.name = n;
+  // ---- B站授权登录（用 B站 昵称；自己改名字的功能已经删掉）----
+  // B站昵称可能是中文 / 特殊字符：云存档和联机的身份 token 用纯 ASCII 别名（按 toyOpenId 算，固定不变，换设备也认得出）
+  biliTokenName(openId) {
+    const str = String(openId || 'unknown');
+    let h1 = 5381, h2 = 52711;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      h1 = ((h1 * 33) ^ c) >>> 0;
+      h2 = ((h2 * 37) + c) >>> 0;
+    }
+    let t = (h1.toString(36) + h2.toString(36)).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    while (t.length < 8) t += 'X';
+    return ('Bili_' + t).slice(0, 16);
+  },
+  // 请求 B站 授权（内嵌页面里会弹出授权框），拿到资料后用 B站 昵称
+  async loginBili() {
+    if (typeof Toy === 'undefined' || !Toy || typeof Toy.profile !== 'function') throw new Error('B站授权登录要在哔哩哔哩 Toy 或内嵌页面里用');
+    let p;
+    try {
+      p = await Toy.profile();
+    } catch (e) {
+      const why = typeof Toy.explain === 'function' ? (Toy.explain(e) || '') : '';
+      const err = new Error('B站授权没有完成：' + (why || (e && e.message) || '没有拿到授权'));
+      err.toy = e;
+      throw err;
+    }
+    if (!p || !(p.nickname || '').trim()) throw new Error('没有拿到 B站 昵称，请先在 B站 登录并同意授权');
+    return this.useBiliProfile(p);
+  },
+  // 写回授权资料：显示 / 游戏内名 = B站 昵称；云端 token = ASCII 别名
+  useBiliProfile(p) {
+    const nick = String(p && p.nickname || '').trim().slice(0, 24);
+    if (!nick) throw new Error('没有拿到 B站 昵称，请先在 B站 登录并同意授权');
+    const oid = String(p && p.toyOpenId || '');
+    const name = nick.slice(0, 16);
+    this.data.bili = { openId: oid, nickname: nick, avatar: String(p && p.avatar || '') };
+    this.data.name = name;
+    const old = String(this.data.tokenName || '');
+    if (!ACCOUNT_NAME_RE.test(old) || old === DEFAULT_NAME) this.data.tokenName = this.biliTokenName(oid || nick);
     this.syncToken();
     this.save();
-    if (typeof game !== 'undefined' && game && game.player) game.player.name = n;
+    this.appliedFor = '';
+    if (typeof game !== 'undefined' && game && game.player) game.player.name = name;
     if (typeof game !== 'undefined' && game && game.net && game.net.sendLook) {
       try {
         game.net.sendLook();
       } catch (e) {}
     }
-    return n;
+    return this.data;
+  },
+  // 改名已经删掉：玩家名只能用 B站 授权登录后的昵称
+  setName() {
+    throw new Error('玩家名由 B站 授权决定，不能自己改');
   },
 
   // ---- 皮肤 ----
@@ -156,10 +199,7 @@ const Account = {
   async update(fields) {
     if (fields && typeof fields === 'object') {
       for (const k in fields) {
-        if (k === 'name') {
-          this.setName(fields[k]);
-          continue;
-        }
+        if (k === 'name') continue; // 改名已经删掉（B站授权决定）
         if (k === 'skin') this.data.skin = Object.assign({}, this.data.skin, fields.skin);
         else this.data[k] = fields[k];
       }
@@ -195,6 +235,7 @@ const Account = {
     } catch (e) {}
     this.data = {
       name: DEFAULT_NAME,
+      tokenName: DEFAULT_NAME,
       skin: {},
       settings: {},
       createdAt: Date.now()
@@ -316,99 +357,105 @@ function unlockCelebrate(g, got) {
   if (g && g.ui && g.ui.message) g.ui.message('已解锁：' + (got || []).join('、'), '#FFD24A');
 }
 
-// ---- 玩家名：任何一处要“登录”的地方，都变成填离线玩家名 ----
-class LoginScreen extends FormScreen {
-  constructor(game, then) {
-    super(game, '离线账户');
+// ---- 登录：B站授权登录（弹授权框，用 B站 昵称；不能自己改名）----
+class LoginScreen extends MenuScreen {
+  constructor(game, then, cancel) {
+    super(game, 'B站授权登录');
     this.then = then;
+    this.cancel = cancel;
+    this.busy = false;
+    this.msg = '';
     this.titleY = 24;
-    this.name = Account.name;
   }
   layout() {
     const u = this.game.ui,
       cx = u.w / 2;
-    this.fields = {};
-    this.widgets = [];
-    this.addField('name', cx - 100, Math.floor(u.h / 2) - 20, 200, '玩家名（3–16 位，字母 / 数字 / 下划线）', 16, v => v.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16));
-    this.widgets.push({
+    this.widgets = [{
       x: cx - 100,
-      y: Math.floor(u.h / 2) + 16,
+      y: Math.floor(u.h / 2) - 6,
       w: 200,
       h: 20,
       gold: true,
-      label: '开始游戏',
-      onClick: () => this.ok()
+      enabled: !this.busy,
+      label: this.busy ? '正在等待 B站 授权…' : '哔哩哔哩授权登录',
+      onClick: () => this.go()
     }, {
       x: cx - 100,
-      y: u.h - 30,
+      y: Math.floor(u.h / 2) + 22,
       w: 200,
       h: 20,
       label: '返回',
       onClick: () => this.back()
-    });
+    }];
   }
-  ok() {
+  async go() {
+    if (this.busy) return;
+    this.busy = true;
+    this.msg = '';
+    this.layout();
     try {
-      Account.setName(this.name);
+      await Account.loginBili();
+      this.busy = false;
+      if (this.game.ui.hideInput) this.game.ui.hideInput();
+      const t = this.then;
+      if (t) t(); else this.game.ui.open(new TitleScreen(this.game));
     } catch (e) {
-      this.say(e.message, true);
-      return;
+      this.busy = false;
+      this.msg = e && e.message || 'B站授权没有完成';
+      this.layout();
     }
-    const t = this.then;
-    this.game.ui.hideInput();
-    if (t) t();else this.game.ui.open(new TitleScreen(this.game));
   }
   drawExtra(ui) {
-    this.drawFields(ui);
-    Font.center(ui.ctx, '这一版不需要登录：填个名字就能玩，存档保存在这台设备上', ui.w / 2, Math.floor(ui.h / 2) - 44, '#A0A0A0');
+    Font.center(ui.ctx, '使用哔哩哔哩账号授权登录，玩家名用你的 B站 昵称', ui.w / 2, Math.floor(ui.h / 2) - 58, '#FB7299');
+    Font.center(ui.ctx, '点下面的按钮，在弹出的授权框里点「接受」', ui.w / 2, Math.floor(ui.h / 2) - 42, '#A0A0A0');
+    if (this.msg) Font.center(ui.ctx, String(this.msg).slice(0, 44), ui.w / 2, Math.floor(ui.h / 2) + 54, '#FF8080');
   }
   back() {
-    this.game.ui.hideInput();
-    this.game.ui.open(new TitleScreen(this.game));
+    if (this.game.ui.hideInput) this.game.ui.hideInput();
+    if (this.cancel) this.cancel(); else this.game.ui.open(new TitleScreen(this.game));
   }
 }
 
-class AccountScreen extends FormScreen {
+// ---- 账号：显示 B站 授权资料（不能自己改名，只能重新授权 / 清空）----
+class AccountScreen extends MenuScreen {
   constructor(game, parent) {
-    super(game, '账号（离线）');
+    super(game, '账号');
     this.parent = parent;
-    this.name = Account.name;
     this.confirm = null;
+    this.busy = false;
+    this.msg = '';
     this.titleY = 20;
   }
   layout() {
     const u = this.game.ui,
       cx = u.w / 2,
       g = this.game;
-    this.fields = {};
-    this.widgets = [];
-    this.addField('name', cx - 100, 64, 200, '玩家名（3–16 位，字母 / 数字 / 下划线）', 16, v => v.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16));
-    this.widgets.push({
+    this.widgets = [{
       x: cx - 100,
-      y: 96,
+      y: 88,
       w: 96,
       h: 20,
-      gold: this.name !== Account.name,
-      enabled: this.name !== Account.name,
-      label: '保存名字',
-      onClick: () => this.saveName()
+      gold: true,
+      enabled: !this.busy,
+      label: this.busy ? '授权中…' : 'B站授权登录',
+      onClick: () => this.relogin()
     }, {
       x: cx + 4,
-      y: 96,
+      y: 88,
       w: 96,
       h: 20,
       label: '皮肤和装饰',
       onClick: () => g.ui.open(new WardrobeScreen(g, this))
     }, {
       x: cx - 100,
-      y: 124,
+      y: 116,
       w: 200,
       h: 20,
       label: '云端存档…',
       onClick: () => g.ui.open(new CloudScreen(g, this))
     }, {
       x: cx - 100,
-      y: 152,
+      y: 144,
       w: 200,
       h: 20,
       label: this.confirm === 'del' ? '真的要清空？点一下确定' : '清空本机的账户数据',
@@ -420,17 +467,20 @@ class AccountScreen extends FormScreen {
       h: 20,
       label: '完成',
       onClick: () => this.back()
-    });
+    }];
   }
-  saveName() {
-    const old = Account.name;
+  async relogin() {
+    if (this.busy) return;
+    this.busy = true;
+    this.msg = '';
+    this.layout();
     try {
-      Account.setName(this.name);
+      await Account.loginBili();
+      this.msg = '已用 B站 账号授权：' + Account.name;
     } catch (e) {
-      this.say(e.message, true);
-      return;
+      this.msg = e && e.message || 'B站授权没有完成';
     }
-    this.say(old !== Account.name ? '已改名为 ' + Account.name + '（云存档按名字区分，改名后是另一份云端存档）' : '名字没变');
+    this.busy = false;
     this.layout();
   }
   async wipe() {
@@ -441,19 +491,43 @@ class AccountScreen extends FormScreen {
     }
     this.confirm = null;
     await Account.remove();
-    this.name = Account.name;
-    this.say('已清空：账户名回到默认，皮肤选择也清掉了（存档不受影响）');
+    this.msg = '已清空本机的账户数据（存档不受影响）';
     this.layout();
   }
   drawExtra(ui) {
-    this.drawFields(ui);
-    Font.center(ui.ctx, '离线账户：不需要登录，没有三连 / 关注这些门槛', ui.w / 2, 44, '#A0A0A0');
+    const b = Account.data && Account.data.bili;
+    if (b) {
+      Font.center(ui.ctx, 'B站昵称：' + b.nickname, ui.w / 2, 44, '#FB7299');
+      Font.center(ui.ctx, '玩家名：' + Account.name + '（由 B站 授权决定，不能自己改）', ui.w / 2, 62, '#A0A0A0');
+    } else {
+      Font.center(ui.ctx, '还没有 B站 授权，现在用的是默认名字 ' + Account.name, ui.w / 2, 44, '#A0A0A0');
+      Font.center(ui.ctx, '点「B站授权登录」，在授权框里点「接受」后使用你的 B站 昵称', ui.w / 2, 62, '#A0A0A0');
+    }
+    if (this.msg) Font.center(ui.ctx, String(this.msg).slice(0, 48), ui.w / 2, 176, '#E8B830');
   }
   back() {
-    this.game.ui.hideInput();
+    if (this.game.ui.hideInput) this.game.ui.hideInput();
     this.game.ui.open(this.parent || new TitleScreen(this.game));
   }
 }
+
+// 进入游戏时（嵌在 B站 Toy / 我们自己的包装页里）：自动请求一次 B站 授权 —— 会弹出账号授权框
+(function autoBiliAuth() {
+  try {
+    if (window.top === window) return; // 不在内嵌页面里：不打扰（本地直接打开时保持默认名字）
+    if (typeof Toy === 'undefined' || !Toy || typeof Toy.profile !== 'function') return;
+    if (Account.data && Account.data.bili) return;
+    if (sessionStorage.getItem('tmc-bili-asked') === '1') return;
+    sessionStorage.setItem('tmc-bili-asked', '1');
+    setTimeout(() => {
+      Account.loginBili().then(() => {
+        try {
+          if (typeof game !== 'undefined' && game && game.ui && game.ui.screen && game.ui.screen instanceof TitleScreen) game.ui.screen.layout();
+        } catch (e) {}
+      }).catch(() => {});
+    }, 1000);
+  } catch (e) {}
+})();
 
 // “解锁”界面已经没用了：所有装饰都是直接可用的。留着这个类是为了其他界面还能打开它
 class UnlockScreen extends MenuScreen {

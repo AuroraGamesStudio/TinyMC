@@ -419,8 +419,7 @@ class WardrobeScreen extends FormScreen {
     this.tab = 'skin';
     this.page = 0;
     this.mojang = s.skin && s.skin.startsWith('m:') ? s.skin.slice(2) : '';
-    // 离线账户：玩家名就在这个界面里改
-    this.playerName = Account.name;
+    // 玩家名由 B站 授权决定，这个界面不再提供改名
     this.list = [];
     this.yaw = 0.5;
     this.drag = null;
@@ -569,17 +568,7 @@ class WardrobeScreen extends FormScreen {
         enabled: !this.busy,
         onClick: () => this.useMojang()
       });
-      // 离线账户的玩家名：和原版的离线模式一样，自己填
-      this.addField('playerName', x0, yy + 84, W - 64, '游戏里的玩家名（离线账户）', 16, v => v.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16));
-      this.widgets.push({
-        x: x0 + W - 60,
-        y: yy + 84,
-        w: 60,
-        h: 20,
-        gold: (this.playerName || '') !== Account.name && (this.playerName || '').length >= 3,
-        label: '改名',
-        onClick: () => this.saveName()
-      });
+      // （玩家名由 B站 授权登录决定，这里不放改名输入框了）
     } else if (this.tab === 'cape') {
       const items = [{
         id: null,
@@ -700,24 +689,6 @@ class WardrobeScreen extends FormScreen {
     }
     this.busy = false;
     if (this.game.ui.screen === this) this.layout();
-  }
-  // 改玩家名（离线账户）
-  saveName() {
-    const n = String(this.playerName || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
-    if (n.length < 3) {
-      this.say('玩家名要 3–16 位，只能用英文字母、数字和下划线', true);
-      this.layout();
-      return;
-    }
-    try {
-      const old = Account.name;
-      Account.setName(n);
-      this.playerName = Account.name;
-      this.say(old === Account.name ? '玩家名没变' : '玩家名已改成 ' + Account.name + '（云存档按名字区分）');
-    } catch (e) {
-      this.say(e.message, true);
-    }
-    this.layout();
   }
   async useMojang() {
     const n = nameOnly(this.mojang || '');

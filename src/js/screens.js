@@ -260,22 +260,23 @@ class TitleScreen extends MenuScreen {
       onClick: () => toggleFullscreen()
     } : null].filter(Boolean);
     // the account (top left) and, until everything is unlocked, the way to unlock it (top right)
-    if (Account.loggedIn) this.widgets.push({
+    const bili = Account.data && Account.data.bili;
+    if (Account.loggedIn && bili) this.widgets.push({
       x: 4,
       y: 4,
-      w: Math.min(120, Font.width(Account.name) + 30),
+      w: Math.min(120, Font.width(bili.nickname || Account.name) + 30),
       h: 18,
-      label: fitText(Account.name, 110),
-      tip: ['账号：游戏名、识别码、退出登录'],
+      label: fitText(bili.nickname || Account.name, 110),
+      tip: ['账号：B站 授权昵称（不能自己改名）'],
       onClick: () => g.ui.open(new AccountScreen(g, this))
     });else this.widgets.push({
       x: 4,
       y: 4,
-      w: 60,
+      w: 96,
       h: 18,
       gold: true,
-      label: '登录',
-      tip: [],
+      label: 'B站授权登录',
+      tip: ['使用哔哩哔哩账号授权登录'],
       onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new TitleScreen(g))))
     });
     if (Account.loggedIn && !Account.allUnlocked()) this.widgets.push({

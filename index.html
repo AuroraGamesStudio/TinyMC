@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script src="https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>
 <script>
 /* 进度接管：在取 payload.bin 之前就先给用户真实反馈，避免长时间 0% */
 (function () {
@@ -259,7 +260,7 @@
     }
     try {
       setPhase('正在下载资源');
-      var res = await fetch('payload.bin?v=20261216f', { cache: 'default' });
+      var res = await fetch('payload.bin?v=20261216g', { cache: 'default' });
       if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
       var total = Number(res.headers.get('Content-Length')) || 0;
       var parts = [], got = 0;

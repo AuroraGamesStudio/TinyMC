@@ -414,6 +414,8 @@ def build_toy(html):
     src_block = files.pop("js/toy-sources.js", "window.__TOY_SRC={};window.__TOY_UNITS2=[];")
     page = page.replace('<head>', '<head><script id="tinymc-src">' + src_block.replace("</script>", "") + '</script>', 1)
     page = page.replace('</body>', '<script id="tinymc-loader">\n' + LOADER_JS + '</script>\n</body>', 1)
+    # B站 Toy 官方 JS SDK：toy.js 优先通过它走 B站 授权登录（window.toy.getUserProfile 等）
+    page = page.replace('<head>', '<head><script src="https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>', 1)
     files["index.html"] = page
     # Toy 包里没有的几样可选资源：做成空占位，免得 404（emoji 图集 / 预设皮肤 / 方块状态 / 音效事件表）
     files["js/emoji.webp"] = ""
