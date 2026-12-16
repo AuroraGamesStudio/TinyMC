@@ -742,6 +742,7 @@ function shareholdersAction(action, name, display) {
   const st = shareLoad();
   const i = st.list.findIndex(x => String(x.name).toLowerCase() === name.toLowerCase());
   const dsp = String(display || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
+  if (i >= 0 && dsp && st.list[i].display !== dsp) { st.list[i].display = dsp; shareSave(); }
   if (action === 'me') return i >= 0 ? { in: true, name: st.list[i].display || st.list[i].name, no: st.list[i].no } : { in: false };
   if (action === 'join') {
     if (i >= 0) {

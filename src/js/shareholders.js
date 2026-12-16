@@ -65,7 +65,7 @@ const Share = {
       return;
     }
     try {
-      this.me = await Account.api('/api/account/shareholders/me', {});
+      this.me = await Account.api('/api/account/shareholders/me', { displayName: Account.name });
     } catch (e) {}
   },
   async join() {
