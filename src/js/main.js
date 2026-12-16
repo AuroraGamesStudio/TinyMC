@@ -8,12 +8,6 @@ function bindInput(g) {
     ui = g.ui;
   const locked = () => document.pointerLockElement === canvas;
   window.addEventListener('keydown', e => {
-    // 诊断日志：按 E / T 时把「按键有没有到游戏里、当时的界面状态」打一行到控制台，方便排查按键无效
-    if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyT' || e.key === 'e' || e.key === 't')) {
-      try {
-        console.log('[TMC-KEY]', 'code=' + JSON.stringify(e.code), 'key=' + JSON.stringify(e.key), 'state=' + g.state, 'screen=' + (ui.screen ? ui.screen.constructor && ui.screen.constructor.name || 'screen' : 'none'), 'active=' + (document.activeElement && (document.activeElement.id || document.activeElement.tagName)), 'inputBox=' + (ui.inputBox ? 1 : 0), 'locked=' + (document.pointerLockElement ? 1 : 0), 'touch=' + (typeof touchOn === 'function' && touchOn(g) ? 1 : 0), 'keys=' + JSON.stringify((g.settings && g.settings.keys) || {}).slice(0, 160));
-      } catch (err) {}
-    }
     // 只有「正在显示的输入框」（聊天栏 / 表单）才拦截按键；输入框已经收起（inputBox 为空）却还残留焦点时，
     // 不能让整个键盘失灵：清掉焦点，继续处理这次按键
     if (document.activeElement === ui.input) {

@@ -253,6 +253,9 @@ const Account = {
     const s = this.data && this.data.settings;
     if (!s || typeof game === 'undefined' || !game || !game.settings || this.appliedFor === this.name) return;
     this.appliedFor = this.name;
+    // 名下同步的键位也过滤一次同源其它游戏（猫猫激战）写进去的那套键位，避免把 E/T 又盖坏
+    const fk = s.keys;
+    if (fk && typeof fk === 'object' && ((fk.inventory === 'KeyI' ? 1 : 0) + (fk.chat === 'Enter' ? 1 : 0) + (fk.swapOffhand === 'KeyG' ? 1 : 0) + (fk.companion === 'KeyJ' ? 1 : 0)) >= 2) delete s.keys;
     for (const k of ACCOUNT_SETTINGS) if (s[k] !== undefined) game.settings[k] = s[k];
     game.saveSettings && game.saveSettings();
   },

@@ -130,7 +130,21 @@ class Game {
   }
   loadSettings() {
     try {
-      return JSON.parse(localStorage.getItem('mcjs-settings') || '{}');
+      const saved = JSON.parse(localStorage.getItem('mcjs-settings') || '{}');
+      // 同一个域（bilibilitoy.com）下的「猫猫激战」等其它游戏共用 localStorage 的 mcjs-settings：
+      // 它们写进 keys 的另一套键位（inventory=KeyI、chat=Enter、swapOffhand=KeyG、companion=KeyJ……）
+      // 会让本作的 E / T 按了没反应 → 检测到那套键位就重置为默认键位
+      const fk = saved && saved.keys;
+      if (fk && typeof fk === 'object') {
+        const foreign = (fk.inventory === 'KeyI' ? 1 : 0) + (fk.chat === 'Enter' ? 1 : 0) + (fk.swapOffhand === 'KeyG' ? 1 : 0) + (fk.companion === 'KeyJ' ? 1 : 0);
+        if (foreign >= 2) {
+          saved.keys = {};
+          try {
+            localStorage.setItem('mcjs-settings', JSON.stringify(saved));
+          } catch (e2) {}
+        }
+      }
+      return saved;
     } catch (e) {
       return {};
     }
