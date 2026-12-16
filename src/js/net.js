@@ -2688,11 +2688,6 @@ class MultiplayerScreen extends FormScreen {
         this.game.ui.open(new DirectConnectScreen(this.game, this));
       }
     });
-    this.widgets.push({
-      x: 4, y: 4, w: 110, h: 22, gold: true, label: '原版 Java 服',
-      tip: ['连接原版 Minecraft Java 服务器 / TinyCat 直连'],
-      onClick: () => { this.game.ui.hideInput(); this.game.ui.open(window.__tmcMakeExternal(this.game, this)); }
-    });
     if (this.field) this.focus(this.field);
   }
   okName() {
@@ -5089,7 +5084,7 @@ Game.prototype.requestMode = function (m) {
   };
 })();
 
-// ===== 原版 Minecraft Java 服务器 / TinyCat 直连（并入本体，不再走模组注入）=====
+// ===== 原版 Minecraft Java 服务器 / TinyCat 直连（本体内置）=====
 // ============================================================================================
 // 原版 Minecraft Java 服务器连接（离线模式 · 网关自动识别版本）
 // 浏览器不能直连 TCP：服务器端 mcbridge.js（mineflayer）连目标服务器，把地形/聊天转成 JSON 推过来；
@@ -5346,329 +5341,134 @@ Game.prototype.requestMode = function (m) {
     query() {
       var self = this, h = this.parseHost();
       if (!h.host) { this.say('先填服务器地址', true); return; }
-      function finish(j, directUrl) {
+      var direct = !!h.direct;
+      if (!direct && !RoomService.base()) { this.say('没有配置服务器地址（js/netconfig.js）', true); return; }
+      this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
+      var url = direct ? (h.direct + '/api/status') : (RoomService.base() + '/api/mc/status?host=' + encodeURIComponent(h.host) + '&port=' + h.port);
+      fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
         self.busy = false;
         if (!j || !j.ok) { self.status = null; self.layout(); self.say('查询失败：' + ((j && j.error) || '服务器没响应'), true); return; }
-        self.status = j; self.host = directUrl || h.full;
-        try { localStorage.setItem(LS_HOST, self.host); } catch (e) {}
-        self.layout(); self.say((directUrl ? '直连 ' : '') + '查询成功：' + (j.version || '?') + ' · 在线 ' + (j.players ? j.players.online + '/' + j.players.max : '?'));
-      }
-      this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
-      if (h.direct) {
-        fetch(h.direct + '/api/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { finish(j, h.direct); }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
-        return;
-      }
-      // 没填协议：先探测是不是 TinyCat 直连服务（https → http），不是再走原版 Java 网关
-      function fetchJson(url, ms) {
-        return new Promise(function (resolve, reject) {
-          var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          var tm = ctl ? setTimeout(function () { ctl.abort(); }, ms) : null;
-          fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) { return r.json(); }).then(function (j) { if (tm) clearTimeout(tm); resolve(j); }, function (e) { if (tm) clearTimeout(tm); reject(e); });
-        });
-      }
-      var probe = function (idx) {
-        if (idx >= 2) {
-          if (!RoomService.base()) { self.busy = false; self.layout(); self.say('查询失败：不是 TinyCat 直连服务，且没有配置网关地址', true); return; }
-          fetch(RoomService.base() + '/api/mc/status?host=' + encodeURIComponent(h.host) + '&port=' + h.port, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { finish(j, null); }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
-          return;
-        }
-        var du = (idx === 0 ? 'https://' : 'http://') + h.full;
-        fetchJson(du + '/api/status', 5000).then(function (j) {
-          if (j && j.ok && (j.name === 'TinyCat' || j.name === 'TinyCat Paper')) { finish(j, du); return; }
-          probe(idx + 1);
-        }, function () { probe(idx + 1); });
-      };
-      probe(0);
+        self.status = j; self.host = h.direct || h.full;
+        try { localStorage.setItem(LS_HOST, h.full); } catch (e) {}
+        self.layout(); self.say('查询成功：' + (j.version || '?') + ' · 在线 ' + (j.players ? j.players.online + '/' + j.players.max : '?'));
+      }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
     }
-    enter() { try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(new TitleScreen(this.game)); }
+    enter() {
+      var self = this, h = this.parseHost();
+      if (!this.pname || this.pname.length < 3) { this.say('离线玩家名至少 3 个字符', true); return; }
+      try { localStorage.setItem(LS_NAME, this.pname); } catch (e) {}
+      var direct = !!h.direct, base = direct ? h.direct : RoomService.base(); if (!base) { this.say('没有配置服务器地址', true); return; }
+      try { this.game.ui.hideInput(); } catch (e) {}
+      this.busy = true; this.layout(); this.say(direct ? '正在直连 TinyCat 服务器…' : '正在连接网关…');
+      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.ready = false; ext.entMap = null; ext.entities = []; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.api = direct ? '/api' : '/api/mc'; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
+      fetch(base + (direct ? '/api/session' : '/api/mc/session'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: h.full, name: this.pname }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (ext.game !== self.game || ext.stopped) return;
+          if (!j || !j.ok || !j.sid) { ext.active = false; self.busy = false; if (self.game.ui.screen === self) self.say('网关创建会话失败：' + ((j && j.error) || '未知错误'), true); return; }
+          ext.sid = j.sid; ext.seq = 0;
+          if (self.game.ui.screen === self) self.say('已连上网关，正在进入 ' + h.full + ' …');
+          ext.poll();
+        })
+        .catch(function (e) { ext.active = false; self.busy = false; if (self.game.ui.screen === self) self.say('无法连接网关：' + (e && e.message || e), true); });
+    }
+    startWorld(m) {
+      var self = this, g = this.game;
+      Promise.resolve().then(function () { return g.createWorld('原版服 · ' + String(self.host).slice(0, 20), '20261216', 'survival', false, {}); }).then(function () {
+        var tries = 0;
+        (function waitPlay() {
+          if (g.state === 'play' && g.world && g.player) {
+            ext.ready = true; ext.enteredPlay = true;
+            try {
+              var p = g.player, py = mapY(m.y); if (py < 0) py = mapY(64);
+              p.pos = [m.x, py + 2, m.z]; if (p.prev) p.prev = [m.x, py + 2, m.z]; if ('vy' in p) p.vy = 0;
+            } catch (e) {}
+            try { g.ui.message('已连接到原版服务器（' + m.version + '）—— 地形来自服务器，按 T 聊天会发到服务器', '#7FFF7F'); } catch (e) {}
+            ext.schedule();
+            return;
+          }
+          if (++tries > 240) { self.say('进入本地世界超时', true); return; }
+          setTimeout(waitPlay, 100);
+        })();
+      }).catch(function (e) { self.say('创建本地世界失败：' + (e && e.message || e), true); });
+    }
     drawExtra(ui) {
       this.drawFields(ui);
-      Font.center(ui.ctx, '用 B站 昵称当玩家名（不能自己改名）', ui.w / 2, 44, '#FB7299');
-      Font.center(ui.ctx, '① 点「去获取识别码」→ 在 B站 Toy 里授权并复制识别码', ui.w / 2, 62, '#A0A0A0');
-      Font.center(ui.ctx, '② 粘贴到上面 → 点「用识别码登录」；或者点「离线游玩」', ui.w / 2, 78, '#A0A0A0');
+      var c = ui.ctx, cx = ui.w / 2, y = 138, x = cx - 170;
+      if (this.status) {
+        Font.draw(c, '版本：' + (this.status.version || '?') + '（协议 ' + (this.status.protocol || '?') + '）', x, y, '#7FFF7F');
+        var pl = this.status.players; Font.draw(c, pl ? '在线人数：' + pl.online + ' / ' + pl.max : '在线人数：?', x, y + 16, '#E0E0E0');
+        Font.draw(c, 'MOTD：' + String(this.status.motd || '').replace(/\n/g, ' ').slice(0, 44), x, y + 32, '#A0A0A0');
+      } else {
+        Font.draw(c, '支持离线模式（online-mode=false）的原版 Java 服务器', x, y, '#A0A0A0');
+        Font.draw(c, '版本由网关自动识别（能连到哪版取决于服务器端网关支持）', x, y + 16, '#808080');
+      }
+      Font.draw(c, '进入后：地形来自服务器；按 T 聊天会发到服务器；不能挖方块/用背包', x, y + 56, '#808080');
     }
   }
-  if (typeof LoginGateScreen !== 'undefined') window.LoginGateScreen = LoginGateScreen;
+  window.ExternalServerScreen = ExternalServerScreen;
 
-  // ------------------------------------------------------------------ 启动钩子：未登录先弹登录引导；模组安装/重载后回到原来的界面
-  var gateDone = false;
+  // 外服背包（只读展示，数据来自原版服务器的玩家背包）
+  class ExternalInventoryScreen extends FormScreen {
+    constructor(game, parent) {
+      super(game, '原版服务器背包');
+      this.parent = parent; this.titleY = 20;
+      this.layout();
+    }
+    layout() {
+      var self = this;
+      this.fields = {};
+      this.widgets = [{ x: 4, y: this.game.ui.h - 24, w: 64, h: 20, label: '返回', onClick: function () { self.back(); } }];
+    }
+    drawExtra(ui) {
+      var c = ui.ctx, cx = ui.w / 2, x = cx - 170, y = 48;
+      var items = window.__tmcExternal.inv || [];
+      Font.draw(c, '背包物品（' + items.length + ' 组，来自原版服务器）', x, y, '#FFFFFF'); y += 20;
+      if (!items.length) Font.draw(c, '（背包是空的，或者服务器还没同步过来）', x, y, '#A0A0A0');
+      for (var i = 0; i < items.length && i < 16; i++) {
+        var it = items[i];
+        Font.draw(c, (it.d || it.name) + ' × ' + it.n + '  [槽位 ' + it.slot + ']', x, y, '#E0E0E0'); y += 15;
+      }
+      Font.draw(c, '按 E 或左上角按钮关闭；切回物品栏用引擎默认界面', x, 20 + 0, '#808080');
+    }
+  }
+  window.ExternalInventoryScreen = ExternalInventoryScreen;
+  window.__tmcMakeExternal = function (g, p) { return new ExternalServerScreen(g, p); };
+  try {
+    var _origPressAction = pressAction;
+    pressAction = function (g, act, e) {
+      if (act === 'inventory' && ext.active && ext.ready && g === ext.game) { g.ui.open(new ExternalInventoryScreen(g, null)); return true; }
+      return _origPressAction(g, act, e);
+    };
+  } catch (e) {}
+
+  // 挖方块 / 放方块：外服世界里按住左键挖准星方块、右键往准星方块面上放（发给网关 → 原版服务器执行）
   setInterval(function () {
     try {
-      if (typeof game === 'undefined' || !game || !game.ui || game.state !== 'title') return;
-      if (!(game.ui.screen instanceof TitleScreen)) return;
-      try {
-        var res = sessionStorage.getItem('tmc-resume-mod');
-        if (res) {
-          sessionStorage.removeItem('tmc-resume-mod');
-          if (res === 'store' && window.ModStoreScreen) { game.ui.open(new window.ModStoreScreen(game, null)); return; }
-          if (res === 'mine' && window.MyModsScreen) { game.ui.open(new window.MyModsScreen(game, null)); return; }
-        }
-      } catch (e) {}
-      if (!gateDone) {
-        gateDone = true;
-        var bili = Account.data && Account.data.bili;
-        var skip = '';
-        try { skip = sessionStorage.getItem('tmc-gate-skip') || ''; } catch (e) {}
-        if (!bili && !skip) game.ui.open(new window.LoginGateScreen(game));
-      }
+      if (!ext.active || !ext.ready || !ext.game) return;
+      var g = ext.game; if (g.state !== 'play' || g.net) return;
+      if (g.ui && g.ui.screen) return;
+      var rm = g.rawMouse, t = g.target; if (!rm || !t || !t.pos) return;
+      var now = Date.now(), key = t.pos[0] + ',' + t.pos[1] + ',' + t.pos[2];
+      if (rm[0]) {
+        if (ext._dk !== key) { ext._dk = key; ext._dt = now; ext._dsent = false; }
+        else if (!ext._dsent && now - (ext._dt || 0) >= 650) { ext._dsent = true; ext.send({ t: 'dig', x: t.pos[0], y: t.pos[1], z: t.pos[2] }); }
+      } else { ext._dk = ''; ext._dsent = false; }
+      if (rm[2]) { if (now - (ext._pt || 0) > 700) { ext._pt = now; ext.send({ t: 'place', x: t.pos[0], y: t.pos[1], z: t.pos[2], face: t.face | 0 }); } }
     } catch (e) {}
-  }, 500);
+  }, 150);
 
-  // ------------------------------------------------------------------ 房间语音（整间房一起讲话：走现有的 WebRTC 数据通道传音频帧）
-  var Voice = window.TmVoice = {
-    mic: false, listen: true, ctx: null, stream: null, proc: null, playCtx: null, queues: {},
-    async ensureMic() {
-      if (this.ctx) return;
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('这个浏览器不支持麦克风');
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      var AC = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new AC();
-      var src = this.ctx.createMediaStreamSource(this.stream);
-      var proc = this.proc = this.ctx.createScriptProcessor(2048, 1, 1);
-      var ratio = this.ctx.sampleRate / 16000, acc = [];
-      var self = this;
-      proc.onaudioprocess = function (ev) {
-        if (!self.mic) return;
-        var inp = ev.inputBuffer.getChannelData(0), out = [];
-        for (var i = 0; i < inp.length; i += ratio) {
-          var s = 0, n = 0, end = Math.min(inp.length, i + ratio);
-          for (var j = i; j < end; j++) { s += inp[j]; n++; }
-          out.push(s / Math.max(1, n));
-        }
-        for (var k = 0; k < out.length; k++) { var v = Math.max(-1, Math.min(1, out[k])); acc.push(v < 0 ? v * 0x8000 : v * 0x7fff); }
-        while (acc.length >= 320) {
-          var chunk = acc.splice(0, 320);
-          var frame = new Uint8Array(1 + 640);
-          frame[0] = 0x56;
-          var dv = new DataView(frame.buffer);
-          for (var q = 0; q < 320; q++) dv.setInt16(1 + q * 2, chunk[q] | 0, true);
-          self.send(frame);
-        }
-      };
-      src.connect(proc);
-      proc.connect(this.ctx.destination);
-    },
-    send(frame) {
-      var g = typeof game !== 'undefined' && game; if (!g) return;
-      if (g.p2pHost) { g.p2pHost.peers.forEach(function (p) { try { if (p.link) p.link.send(frame); } catch (e) {} }); return; }
-      if (g.p2pGuest && g.p2pGuest.link) { try { g.p2pGuest.link.send(frame); } catch (e) {} }
-    },
-    async toggleMic() {
-      var g = typeof game !== 'undefined' && game;
-      if (!g || !(g.p2pHost || g.p2pGuest)) { try { g.ui.message('开麦要在本地房间里用（进世界 → Esc → 开房间 或 加入朋友的房间）', '#FFD24A'); } catch (e) {} return; }
-      if (!this.mic) {
-        try { await this.ensureMic(); this.mic = true; try { g.ui.message('麦克风：已开启（房间里所有人都会听到）', '#55FF55'); } catch (e) {} }
-        catch (e) { try { g.ui.message('打不开麦克风：' + (e && e.message || e), '#FF5555'); } catch (x) {} }
-      } else { this.mic = false; try { g.ui.message('麦克风：已关闭', '#A0A0A0'); } catch (e) {} }
-    },
-    toggleListen() {
-      this.listen = !this.listen;
+  // 多人游戏界面左上角加一个「原版 Java 服」入口
+  try {
+    var _mpLayout = MultiplayerScreen.prototype.layout;
+    MultiplayerScreen.prototype.layout = function () {
+      var r = _mpLayout.call(this);
       try {
-        var g = typeof game !== 'undefined' && game;
-        if (g && g.ui) g.ui.message('收听：' + (this.listen ? '已开启' : '已关闭（听不到别人的麦克风）'), '#A0A0A0');
-      } catch (e) {}
-    },
-    play(frame, key) {
-      if (!this.listen || frame.length < 3) return;
-      try {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!this.playCtx) this.playCtx = new AC();
-        if (this.playCtx.state === 'suspended') this.playCtx.resume();
-        var n = (frame.length - 1) >> 1;
-        var buf = this.playCtx.createBuffer(1, n, 16000);
-        var ch = buf.getChannelData(0), dv = new DataView(frame.buffer, frame.byteOffset);
-        for (var i = 0; i < n; i++) ch[i] = dv.getInt16(1 + i * 2, true) / 32768;
-        var src = this.playCtx.createBufferSource();
-        src.buffer = buf; src.connect(this.playCtx.destination);
-        var now = this.playCtx.currentTime, t = Math.max(now + 0.02, this.queues[key] || 0);
-        if (t > now + 0.6) t = now + 0.05;
-        src.start(t);
-        this.queues[key] = t + n / 16000;
-      } catch (e) {}
-    },
-    hostFrame(p, frame) {
-      this.play(frame, 'g' + p.id);
-      var g = typeof game !== 'undefined' && game;
-      if (g && g.p2pHost) g.p2pHost.peers.forEach(function (o) {
-        if (o !== p && o.link) { try { o.link.send(frame); } catch (e) {} }
-      });
-    },
-    guestFrame(frame) { this.play(frame, 'host'); }
-  };
-  (function hookVoiceFrames() {
-    if (typeof LocalHost === 'undefined' || typeof LocalGuest === 'undefined') { setTimeout(hookVoiceFrames, 500); return; }
-    if (LocalHost.prototype.__tmcVoiceHook) return;
-    LocalHost.prototype.__tmcVoiceHook = true;
-    var hOn = LocalHost.prototype.onMsg, gOn = LocalGuest.prototype.onMsg;
-    LocalHost.prototype.onMsg = function (p, m) {
-      if (m instanceof Uint8Array && m[0] === 0x56) { Voice.hostFrame(p, m); return; }
-      return hOn.call(this, p, m);
-    };
-    LocalGuest.prototype.onMsg = function (m) {
-      if (m instanceof Uint8Array && m[0] === 0x56) { Voice.guestFrame(m); return; }
-      return gOn.call(this, m);
-    };
-  })();
-  // HUD 左上角两个按钮：麦（开/关）、收听（开/关）
-  (function hookVoiceHUD() {
-    if (typeof UI === 'undefined' || !UI.prototype || !UI.prototype.drawHUD) { setTimeout(hookVoiceHUD, 500); return; }
-    if (UI.prototype.__tmcVoiceHud) return;
-    UI.prototype.__tmcVoiceHud = true;
-    var oHud = UI.prototype.drawHUD;
-    UI.prototype.drawHUD = function () {
-      var r = oHud.apply(this, arguments);
-      try {
-        var g = this.game;
-        if (!g || g.state !== 'play' || !(g.p2pHost || g.p2pGuest)) return r;
-        var c = this.ctx;
-        function box(x, on) {
-          c.fillStyle = on ? 'rgba(20,60,20,0.75)' : 'rgba(0,0,0,0.55)';
-          c.fillRect(x, 20, 14, 14);
-          c.strokeStyle = on ? '#7FD87F' : 'rgba(200,200,200,0.6)';
-          c.lineWidth = 1; c.strokeRect(x + 0.5, 20.5, 13, 13);
-          if (!on) { c.strokeStyle = '#FF6666'; c.beginPath(); c.moveTo(x + 3, 23); c.lineTo(x + 11, 31); c.stroke(); }
-        }
-        // 麦克风
-        box(2, Voice.mic);
-        c.fillStyle = Voice.mic ? '#FFFFFF' : '#BBBBBB';
-        c.fillRect(7, 23, 4, 6); c.fillRect(6, 29, 6, 1); c.fillRect(8, 30, 2, 2);
-        // 收听（小喇叭）
-        box(18, Voice.listen);
-        c.fillStyle = Voice.listen ? '#FFFFFF' : '#BBBBBB';
-        c.fillRect(21, 26, 2, 3); c.fillRect(20, 25, 1, 5);
-        c.fillRect(23, 24, 1, 6); c.fillRect(24, 22, 1, 10);
+        var self = this;
+        this.widgets = (this.widgets || []).filter(function (w) { return !(w && w.label === '原版 Java 服'); });
+        this.widgets.push({ x: 4, y: 4, w: 92, h: 18, gold: true, label: '原版 Java 服', tip: ['连接原版 Minecraft Java 服务器（离线模式，自动识别版本）'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new ExternalServerScreen(self.game, self)); } });
       } catch (e) {}
       return r;
     };
-    // 点击左上角的两个按钮（指针没锁定时：触屏 / 自由鼠标；锁定时按 Esc 到暂停界面里也能点）
-    function hookCanvas() {
-      var g = typeof game !== 'undefined' && game;
-      if (!g || !g.canvas || g.canvas.__tmcVoiceClick) return;
-      g.canvas.__tmcVoiceClick = true;
-      function onDown(ev) {
-        try {
-          if (document.pointerLockElement === g.canvas) return;
-          if (!(g.p2pHost || g.p2pGuest) || g.state !== 'play' || g.ui.screen) return;
-          var r = g.canvas.getBoundingClientRect();
-          var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX),
-            cy = (ev.touches && ev.touches[0] ? ev.touches[0].clientY : ev.clientY);
-          var x = (cx - r.left) * g.ui.dpr / g.ui.scale, y = (cy - r.top) * g.ui.dpr / g.ui.scale;
-          if (y >= 18 && y <= 36) {
-            if (x >= 1 && x <= 17) { ev.preventDefault(); ev.stopImmediatePropagation(); Voice.toggleMic(); return; }
-            if (x >= 17 && x <= 33) { ev.preventDefault(); ev.stopImmediatePropagation(); Voice.toggleListen(); return; }
-          }
-        } catch (e) {}
-      }
-      g.canvas.addEventListener('mousedown', onDown, true);
-      g.canvas.addEventListener('touchstart', onDown, { capture: true, passive: false });
-    }
-    var iv = setInterval(hookCanvas, 800);
-    setTimeout(function () { clearInterval(iv); }, 30000);
-    hookCanvas();
-  })();
-  // 暂停菜单里也放这两个开关（鼠标被锁定时按 Esc 就能点）
-  if (typeof PauseScreen !== 'undefined' && PauseScreen.prototype && PauseScreen.prototype.layout) {
-    var pLay = PauseScreen.prototype.layout;
-    PauseScreen.prototype.layout = function () {
-      var r = pLay.call(this);
-      try {
-        var g = this.game;
-        if (!(g.p2pHost || g.p2pGuest)) return r;
-        var u = g.ui;
-        this.widgets.push({
-          x: 6, y: u.h - 30, w: 108, h: 18, gold: true, label: function () { return '麦克风：' + (Voice.mic ? '开' : '关'); },
-          tip: ['房间里所有人都能听到（整间房一起讲话）'], onClick: function () { Voice.toggleMic(); }
-        }, {
-          x: 118, y: u.h - 30, w: 108, h: 18, label: function () { return '收听：' + (Voice.listen ? '开' : '关'); },
-          tip: ['关掉后听不到别人的麦克风'], onClick: function () { Voice.toggleListen(); }
-        });
-      } catch (e) {}
-      return r;
-    };
-  }
-
-  // ------------------------------------------------------------------ 所有输入框：按住说话（语音转文字）
-  (function hookSpeechButtons() {
-    if (typeof UI === 'undefined' || !UI.prototype || !UI.prototype.showInput) { setTimeout(hookSpeechButtons, 500); return; }
-    if (UI.prototype.__tmcSpeech) return;
-    UI.prototype.__tmcSpeech = true;
-    var P = UI.prototype, oShow = P.showInput, oHide = P.hideInput;
-    var btn = null, rec = null, holding = false, baseValue = '', finalText = '', curUi = null;
-    function ensure() {
-      if (btn) return btn;
-      btn = document.createElement('div');
-      btn.id = 'tmc-mic-btn';
-      btn.textContent = '🎤';
-      btn.title = '按住说话（语音转文字）';
-      btn.style.cssText = 'position:absolute;z-index:9999;display:none;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fb7299;color:#fff;font-size:12px;line-height:22px;text-align:center;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;box-shadow:0 1px 4px rgba(0,0,0,.45)';
-      var host = (curUi && curUi.input && curUi.input.parentNode) || document.body;
-      host.appendChild(btn);
-      btn.addEventListener('pointerdown', function (ev) { ev.preventDefault(); ev.stopPropagation(); startSpeech(); });
-      btn.addEventListener('pointerup', function (ev) { ev.preventDefault(); stopSpeech(); });
-      btn.addEventListener('pointercancel', function () { stopSpeech(); });
-      btn.addEventListener('pointerleave', function () { if (holding) stopSpeech(); });
-      btn.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
-      return btn;
-    }
-    function startSpeech() {
-      if (!curUi) return;
-      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { try { curUi.message && curUi.message('这个浏览器不支持语音识别（电脑版 Edge / Chrome 可以用）', '#FF8080'); } catch (e) {} return; }
-      try {
-        rec = new SR();
-        rec.lang = 'zh-CN'; rec.interimResults = true; rec.continuous = true;
-        var el = curUi.input;
-        baseValue = el.value || ''; finalText = '';
-        rec.onresult = function (ev) {
-          var fin = '', interim = '';
-          for (var i = 0; i < ev.results.length; i++) {
-            var t = ev.results[i][0] ? ev.results[i][0].transcript : '';
-            if (ev.results[i].isFinal) fin += t; else if (i >= ev.resultIndex) interim += t;
-          }
-          finalText = fin;
-          el.value = (baseValue + fin + interim);
-          if (el.maxLength > 0 && el.value.length > el.maxLength) el.value = el.value.slice(0, el.maxLength);
-          if (el.oninput) el.oninput();
-        };
-        rec.onerror = function (e) {
-          try { if (curUi && curUi.message && e && e.error && e.error !== 'no-speech' && e.error !== 'aborted') curUi.message('语音识别出错：' + e.error, '#FF8080'); } catch (x) {}
-        };
-        rec.onend = function () {
-          if (holding) { try { rec.start(); } catch (e) {} }
-          else if (btn) { btn.textContent = '🎤'; btn.style.background = '#fb7299'; }
-        };
-        holding = true; rec.start();
-        btn.textContent = '●'; btn.style.background = '#e53935';
-      } catch (e) { holding = false; }
-    }
-    function stopSpeech() {
-      if (!holding && !rec) return;
-      holding = false;
-      if (rec) { try { rec.stop(); } catch (e) {} }
-      rec = null;
-      try { if (btn) { btn.textContent = '🎤'; btn.style.background = '#fb7299'; } } catch (e) {}
-      try { if (curUi && curUi.input && curUi.input.oninput) curUi.input.oninput(); } catch (e) {}
-    }
-    function place(ui) {
-      var b = ensure(), box = ui.inputBox;
-      if (!box) { b.style.display = 'none'; return; }
-      b.style.display = 'flex';
-      b.style.left = Math.round((box.x + box.w) * (ui.scale / ui.dpr) - 24) + 'px';
-      b.style.top = Math.round(box.y * (ui.scale / ui.dpr) + (box.h * (ui.scale / ui.dpr) - 22) / 2) + 'px';
-    }
-    P.showInput = function (x, y, w, h, value, onEnter, opts) {
-      curUi = this;
-      var r = oShow.apply(this, arguments);
-      try { place(this); } catch (e) {}
-      return r;
-    };
-    P.hideInput = function () {
-      stopSpeech();
-      try { if (btn) btn.style.display = 'none'; } catch (e) {}
-      return oHide.apply(this, arguments);
-    };
-  })();
-  window.__tmcMakeExternal = function (g, p) { return new ExternalServerScreen(g, p); };
+  } catch (e) {}
 })();
-
-
