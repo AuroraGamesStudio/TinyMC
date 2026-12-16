@@ -5473,6 +5473,7 @@ Game.prototype.requestMode = function (m) {
       }).catch(function (e) { self.say('创建本地世界失败：' + (e && e.message || e), true); });
     }
     drawExtra(ui) {
+      this.drawFields(ui);
       const c = ui.ctx, x = Math.max(8, ui.w / 2 - 150), y = 186;
       Font.draw(c, '完成后会出现在多人游戏列表，点「进入」直接连接', x, y, '#808080');
     }
