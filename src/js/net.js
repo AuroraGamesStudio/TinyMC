@@ -5464,7 +5464,19 @@ Game.prototype.requestMode = function (m) {
             ext.ready = true; ext.enteredPlay = true;
             try {
               var p = g.player, py = mapY(m.y); if (py < 0) py = mapY(64);
-              p.pos = [m.x, py + 2, m.z]; if (p.prev) p.prev = [m.x, py + 2, m.z]; if ('vy' in p) p.vy = 0;
+              var sp2 = [m.x, py + 2, m.z];
+              p.spawn = sp2.slice(); // 本地死亡后也复活在服务器地表，而不是虚空底部
+              p.pos = [m.x, sp2[1] + 30, m.z]; if (p.prev) p.prev = [m.x, sp2[1] + 30, m.z]; if ('vy' in p) p.vy = 0;
+              // 等服务器方块铺完再落地（否则空世界里会直接掉进虚空）
+              var hold = setInterval(function () {
+                if (!ext.active || ext.game !== g || ext.ready !== true) { clearInterval(hold); return; }
+                if (ext.queue.length <= 1500 && ext.deferred.length <= 800) {
+                  clearInterval(hold);
+                  try { p.pos = sp2.slice(); p.prev = sp2.slice(); if ('vy' in p) p.vy = 0; g.ui.message('地形加载完成，已落地', '#7FFF7F'); } catch (e) {}
+                  return;
+                }
+                try { p.pos = [m.x, sp2[1] + 30, m.z]; p.prev = [m.x, sp2[1] + 30, m.z]; if ('vy' in p) p.vy = 0; } catch (e) {}
+              }, 120);
             } catch (e) {}
             try { g.ui.message('已连接到原版服务器（' + m.version + '）—— 地形来自服务器，按 T 聊天会发到服务器', '#7FFF7F'); } catch (e) {}
             ext.schedule();
