@@ -5209,7 +5209,7 @@ Game.prototype.requestMode = function (m) {
         fetch(this.base + (this.api || '/api/mc') + '/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ sid: this.sid }, o)), keepalive: true }).catch(function () {});
       } catch (e) {}
     },
-    close: function () { this.clearEntities();
+    close: function () { try { window.__tmcVoidWorld = false; } catch (e) {} this.clearEntities();
       var had = this.sid, base = this.base;
       this.active = false; this.ready = false; this.stopped = true; this.sid = null; this.polling = false;
       if (had && base) { try { fetch(base + (this.api || '/api/mc') + '/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: had, t: 'quit' }), keepalive: true }).catch(function () {}); } catch (e) {} }
@@ -5342,9 +5342,12 @@ Game.prototype.requestMode = function (m) {
 
   class ExternalServerScreen extends FormScreen {
     constructor(game, parent) {
-      super(game, '原版 Java 服务器');
+      super(game, '添加服务器');
       this.parent = parent; this.titleY = 20;
-      try { this.host = localStorage.getItem(LS_HOST) || DEFAULT_HOST; } catch (e) { this.host = DEFAULT_HOST; }
+      try { this.host = localStorage.getItem(LS_HOST) || ''; } catch (e) { this.host = ''; }
+      if (this.host.indexOf('play.catmeowgo.top') >= 0) this.host = 'http://hn.frp.one:40796';
+      try { this.sname = localStorage.getItem('tmc-ext-last-name') || ''; } catch (e) { this.sname = ''; }
+      try { this.resPack = localStorage.getItem('tmc-ext-pack') || '询问'; } catch (e) { this.resPack = '询问'; }
       var nm = '';
       try { if (typeof Account !== 'undefined' && Account.loggedIn && Account.name) nm = String(Account.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16); } catch (e) {}
       try { nm = localStorage.getItem(LS_NAME) || nm; } catch (e) {}
@@ -5353,15 +5356,27 @@ Game.prototype.requestMode = function (m) {
     }
     layout() {
       var u = this.game.ui, cx = u.w / 2, self = this; this.fields = {};
-      this.addField('host', cx - 170, 56, 230, '服务器地址：mc.example.com:25565 或 TinyCat 的 http(s)://地址', 110, function (v) { return String(v).replace(/[^A-Za-z0-9._:\-\[\]/]/g, '').slice(0, 110); });
-      this.addField('pname', cx - 170, 104, 160, '离线玩家名（3-16 位英文/数字/下划线）', 16, nameOnly);
+      this.addField('sname', cx - 170, 40, 340, '服务器名称', 32, function (v) { return String(v).slice(0, 32); });
+      this.addField('host', cx - 170, 96, 340, '服务器地址', 110, function (v) { return String(v).replace(/[^A-Za-z0-9._:\-\[\]/]/g, '').slice(0, 110); });
       this.widgets = [
-        { x: cx + 68, y: 56, w: 100, h: 20, label: '查询服务器', enabled: !this.busy, onClick: function () { self.query(); } },
-        { x: cx + 68, y: 104, w: 100, h: 20, gold: true, label: '进入服务器', enabled: !this.busy && !!this.status, onClick: function () { self.enter(); } },
-        { x: 4, y: u.h - 24, w: 64, h: 20, label: '返回', onClick: function () { self.back(); } }
+        { x: cx - 170, y: 152, w: 340, h: 20, label: '服务器资源包：' + this.resPack, onClick: function () { self.resPack = self.resPack === '询问' ? '启用' : (self.resPack === '启用' ? '禁用' : '询问'); try { localStorage.setItem('tmc-ext-pack', self.resPack); } catch (e) {} self.layout(); } },
+        { x: cx - 170, y: 222, w: 340, h: 20, gold: true, label: '完成', enabled: !!String(this.host || '').trim(), onClick: function () { self.submit(); } },
+        { x: cx - 170, y: 250, w: 340, h: 20, label: '取消', onClick: function () { self.back(); } }
       ];
     }
-    submit() { this.query(); }
+    submit() {
+      var h = this.parseHost();
+      if (!h.host) { this.say('请输入服务器地址', true); return; }
+      var raw = String(this.host || '').trim(), name = String(this.sname || '').trim() || h.full;
+      var list = [];
+      try { list = JSON.parse(localStorage.getItem('tmc-ext-servers') || '[]'); } catch (e) { list = []; }
+      if (!Array.isArray(list)) list = []; else list = list.filter(function (x) { return x && x.addr && x.addr !== 'http://sh.3.frp.one:34054' && x.addr !== 'http://bj.2.frp.one:34054'; });
+      var i = list.findIndex(function (x) { return x && x.addr === raw; });
+      if (i >= 0) list[i] = { name: name, addr: raw }; else list.push({ name: name, addr: raw });
+      try { localStorage.setItem('tmc-ext-servers', JSON.stringify(list)); localStorage.setItem(LS_HOST, raw); localStorage.setItem('tmc-ext-last-name', String(this.sname || '')); } catch (e) {}
+      var p = this.parent;
+      try { if (p && p.load) p.load(); p = p || new MultiplayerScreen(this.game); this.game.ui.open(p); } catch (e) {}
+    }
     parseHost() {
       var raw = String(this.host || '').trim();
       var dm = /^(https?:\/\/[^\s]+)$/i.exec(raw);
@@ -5441,7 +5456,7 @@ Game.prototype.requestMode = function (m) {
     }
     startWorld(m) {
       var self = this, g = this.game;
-      Promise.resolve().then(function () { return g.createWorld('原版服 · ' + String(self.host).slice(0, 20), '20261216', 'survival', false, {}); }).then(function () {
+      Promise.resolve().then(function () { try { window.__tmcVoidWorld = true; } catch (e) {} return g.createWorld('原版服 · ' + String(self.host).slice(0, 20), '0', 'survival', true, {}); }).then(function () {
         var tries = 0;
         (function waitPlay() {
           if (g.state === 'play' && g.world && g.player) {

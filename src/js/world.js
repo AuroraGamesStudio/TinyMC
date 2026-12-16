@@ -825,6 +825,16 @@ class World {
     // vanilla classic flat: bedrock, 2 dirt, grass (flatTop 3); older superflat worlds: stone up to 56, 3 dirt, grass at 60
     const ch = new Chunk(cx, cz).beginFlat(),
       top = this.flatTop || 60;
+    // 纯服务端世界（外服）：本地不生成任何地形，所有方块由服务器下发
+    if (typeof window !== 'undefined' && window.__tmcVoidWorld) {
+      for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+        ch.biome[z * 16 + x] = BI.PLAINS;
+        this.tintFor(this.grassMap, 0.3, 0.2, ch.grass, (z * 16 + x) * 3);
+        this.tintFor(this.foliageMap, 0.3, 0.2, ch.foliage, (z * 16 + x) * 3);
+      }
+      ch.recount();
+      return ch;
+    }
     for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
       for (let y = 0; y <= top; y++) ch.blocks[y << 8 | z << 4 | x] = y === 0 ? 6 : y < top - 3 ? 1 : y < top ? 3 : 2;
       ch.biome[z * 16 + x] = BI.PLAINS;
