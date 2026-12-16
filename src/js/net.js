@@ -5356,12 +5356,11 @@ Game.prototype.requestMode = function (m) {
     }
     layout() {
       var u = this.game.ui, cx = u.w / 2, self = this; this.fields = {};
-      this.addField('sname', cx - 170, 40, 340, '服务器名称', 32, function (v) { return String(v).slice(0, 32); });
-      this.addField('host', cx - 170, 96, 340, '服务器地址', 110, function (v) { return String(v).replace(/[^A-Za-z0-9._:\-\[\]/]/g, '').slice(0, 110); });
+      this.addField('sname', cx - 150, 34, 300, '服务器名称', 32, function (v) { return String(v).slice(0, 32); });
+      this.addField('host', cx - 150, 90, 300, '服务器地址', 110, function (v) { return String(v).replace(/[^A-Za-z0-9._:\-\[\]/]/g, '').slice(0, 110); });
       this.widgets = [
-        { x: cx - 170, y: 152, w: 340, h: 20, label: '服务器资源包：' + this.resPack, onClick: function () { self.resPack = self.resPack === '询问' ? '启用' : (self.resPack === '启用' ? '禁用' : '询问'); try { localStorage.setItem('tmc-ext-pack', self.resPack); } catch (e) {} self.layout(); } },
-        { x: cx - 170, y: 222, w: 340, h: 20, gold: true, label: '完成', enabled: !!String(this.host || '').trim(), onClick: function () { self.submit(); } },
-        { x: cx - 170, y: 250, w: 340, h: 20, label: '取消', onClick: function () { self.back(); } }
+        { x: cx - 150, y: 150, w: 300, h: 20, gold: true, label: '完成', enabled: !!String(this.host || '').trim(), onClick: function () { self.submit(); } },
+        { x: cx - 150, y: 178, w: 300, h: 20, label: '取消', onClick: function () { self.back(); } }
       ];
     }
     submit() {
@@ -5475,17 +5474,8 @@ Game.prototype.requestMode = function (m) {
       }).catch(function (e) { self.say('创建本地世界失败：' + (e && e.message || e), true); });
     }
     drawExtra(ui) {
-      this.drawFields(ui);
-      var c = ui.ctx, cx = ui.w / 2, y = 138, x = cx - 170;
-      if (this.status) {
-        Font.draw(c, '版本：' + (this.status.version || '?') + '（协议 ' + (this.status.protocol || '?') + '）', x, y, '#7FFF7F');
-        var pl = this.status.players; Font.draw(c, pl ? '在线人数：' + pl.online + ' / ' + pl.max : '在线人数：?', x, y + 16, '#E0E0E0');
-        Font.draw(c, 'MOTD：' + String(this.status.motd || '').replace(/\n/g, ' ').slice(0, 44), x, y + 32, '#A0A0A0');
-      } else {
-        Font.draw(c, '支持离线模式（online-mode=false）的原版 Java 服务器', x, y, '#A0A0A0');
-        Font.draw(c, '版本由网关自动识别（能连到哪版取决于服务器端网关支持）', x, y + 16, '#808080');
-      }
-      Font.draw(c, '进入后：地形来自服务器；按 T 聊天会发到服务器；不能挖方块/用背包', x, y + 56, '#808080');
+      const c = ui.ctx, x = Math.max(8, ui.w / 2 - 150), y = 186;
+      Font.draw(c, '完成后会出现在多人游戏列表，点「进入」直接连接', x, y, '#808080');
     }
   }
   window.ExternalServerScreen = ExternalServerScreen;
