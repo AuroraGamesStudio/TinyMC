@@ -5050,6 +5050,10 @@ function netRecipe(o) {
 })();
 // the game mode on a server: an operator's switch (F3 + F4 / F3 + N, the pause menu) asks the server (/gamemode)
 Game.prototype.requestMode = function (m) {
+  if (window.__tmcExternal && window.__tmcExternal.active && window.__tmcExternal.ready) {
+    window.__tmcExternal.send({ t: 'chat', text: '/gamemode ' + m });
+    return;
+  }
   if (!this.net) {
     this.setMode(m);
     return;

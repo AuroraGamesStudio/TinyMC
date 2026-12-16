@@ -49,7 +49,7 @@ function bindInput(g) {
         return;
       }
       if (code === 'KeyN' || code === 'F4') {
-        if (!g.cheats && !g.net) {
+        if (!g.cheats && !g.net && !(window.__tmcExternal && window.__tmcExternal.active)) {
           ui.message('[调试]：无法切换游戏模式；没有权限', '#FF5555');
           return;
         }

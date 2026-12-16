@@ -1788,6 +1788,7 @@ class LocalRoomStatusScreen extends MenuScreen {
   PauseScreen.prototype.layout = function () {
     lay.call(this);
     const g = this.game;
+    if (window.__tmcExternal && window.__tmcExternal.active) return;
     if (g.net || g.p2pGuest) return;
     const b = this.widgets.find(w => typeof w.label === 'function' && String(w.label()).startsWith('模式：'));
     if (!b) return;

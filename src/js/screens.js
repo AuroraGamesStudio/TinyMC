@@ -1307,8 +1307,8 @@ class PauseScreen extends MenuScreen {
       w: roomMode ? 204 : 98,
       h: 20,
       label: () => '模式：' + MODE_NAMES[g.mode],
-      enabled: !!g.cheats || !!g.net,
-      tip: g.cheats || g.net ? ['生存 → 创造 → 旁观（也可按 F3 + F4）'] : ['需要开启“允许命令”'],
+      enabled: !!g.cheats || !!g.net || !!(window.__tmcExternal && window.__tmcExternal.active),
+      tip: (g.cheats || g.net || (window.__tmcExternal && window.__tmcExternal.active)) ? ['生存 → 创造 → 旁观（也可按 F3 + F4）'] : ['需要开启“允许命令”'],
       onClick: () => g.requestMode(MODE_NEXT[g.mode])
     }, {
       x: cx - 102,
