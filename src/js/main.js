@@ -8,7 +8,14 @@ function bindInput(g) {
     ui = g.ui;
   const locked = () => document.pointerLockElement === canvas;
   window.addEventListener('keydown', e => {
-    if (document.activeElement === ui.input) return;
+    // 只有「正在显示的输入框」（聊天栏 / 表单）才拦截按键；输入框已经收起（inputBox 为空）却还残留焦点时，
+    // 不能让整个键盘失灵：清掉焦点，继续处理这次按键
+    if (document.activeElement === ui.input) {
+      if (ui.inputBox) return;
+      try {
+        ui.input.blur();
+      } catch (err) {}
+    }
     Sound.init();
     const code = e.code;
     if (code === 'Escape' && !e.repeat) g.escHeld = performance.now();
