@@ -2250,18 +2250,18 @@
     send: function (o) {
       try {
         if (!this.sid || !this.base) return;
-        fetch(this.base + '/api/mc/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ sid: this.sid }, o)), keepalive: true }).catch(function () {});
+        fetch(this.base + (this.api || '/api/mc') + '/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ sid: this.sid }, o)), keepalive: true }).catch(function () {});
       } catch (e) {}
     },
     close: function () { this.clearEntities();
       var had = this.sid, base = this.base;
       this.active = false; this.ready = false; this.stopped = true; this.sid = null; this.polling = false;
-      if (had && base) { try { fetch(base + '/api/mc/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: had, t: 'quit' }), keepalive: true }).catch(function () {}); } catch (e) {} }
+      if (had && base) { try { fetch(base + (this.api || '/api/mc') + '/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: had, t: 'quit' }), keepalive: true }).catch(function () {}); } catch (e) {} }
     },
     poll: function () {
       if (this.stopped || !this.active || !this.sid || this.polling) return;
       var self = this, sid = this.sid; this.polling = true;
-      fetch(this.base + '/api/mc/poll?sid=' + encodeURIComponent(sid) + '&since=' + this.seq + '&wait=12000', { cache: 'no-store' })
+      fetch(this.base + (this.api || '/api/mc') + '/poll?sid=' + encodeURIComponent(sid) + '&since=' + this.seq + '&wait=12000', { cache: 'no-store' })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           self.polling = false;
@@ -2356,7 +2356,7 @@
     }
     layout() {
       var u = this.game.ui, cx = u.w / 2, self = this; this.fields = {};
-      this.addField('host', cx - 170, 56, 230, '服务器地址（域名或 IP，可带 :端口，如 mc.example.com:25565）', 64, function (v) { return String(v).replace(/[^A-Za-z0-9._:\-\[\]]/g, '').slice(0, 64); });
+      this.addField('host', cx - 170, 56, 230, '服务器地址：mc.example.com:25565 或 TinyCat 的 http(s)://地址', 110, function (v) { return String(v).replace(/[^A-Za-z0-9._:\-\[\]/]/g, '').slice(0, 110); });
       this.addField('pname', cx - 170, 104, 160, '离线玩家名（3-16 位英文/数字/下划线）', 16, nameOnly);
       this.widgets = [
         { x: cx + 68, y: 56, w: 100, h: 20, label: '查询服务器', enabled: !this.busy, onClick: function () { self.query(); } },
@@ -2366,7 +2366,10 @@
     }
     submit() { this.query(); }
     parseHost() {
-      var s = String(this.host || '').trim().replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
+      var raw = String(this.host || '').trim();
+      var dm = /^(https?:\/\/[^\s]+)$/i.exec(raw);
+      if (dm) { var d = dm[1].replace(/\/+$/, ''); return { host: d, port: 0, full: d.replace(/^https?:\/\//i, ''), direct: d }; }
+      var s = raw.replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
       var host = s, port = 25565; var m = /^\[([^\]]+)\](?::(\d+))?$/.exec(s) || /^([^:]+)(?::(\d+))?$/.exec(s);
       if (m) { host = m[1]; if (m[2]) port = +m[2]; }
       return { host: host, port: port, full: host + (port && port !== 25565 ? ':' + port : '') };
@@ -2374,13 +2377,14 @@
     query() {
       var self = this, h = this.parseHost();
       if (!h.host) { this.say('先填服务器地址', true); return; }
-      if (!RoomService.base()) { this.say('没有配置服务器地址（js/netconfig.js）', true); return; }
+      var direct = !!h.direct;
+      if (!direct && !RoomService.base()) { this.say('没有配置服务器地址（js/netconfig.js）', true); return; }
       this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
-      var url = RoomService.base() + '/api/mc/status?host=' + encodeURIComponent(h.host) + '&port=' + h.port;
+      var url = direct ? (h.direct + '/api/status') : (RoomService.base() + '/api/mc/status?host=' + encodeURIComponent(h.host) + '&port=' + h.port);
       fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
         self.busy = false;
         if (!j || !j.ok) { self.status = null; self.layout(); self.say('查询失败：' + ((j && j.error) || '服务器没响应'), true); return; }
-        self.status = j; self.host = h.full;
+        self.status = j; self.host = h.direct || h.full;
         try { localStorage.setItem(LS_HOST, h.full); } catch (e) {}
         self.layout(); self.say('查询成功：' + (j.version || '?') + ' · 在线 ' + (j.players ? j.players.online + '/' + j.players.max : '?'));
       }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
@@ -2389,11 +2393,11 @@
       var self = this, h = this.parseHost();
       if (!this.pname || this.pname.length < 3) { this.say('离线玩家名至少 3 个字符', true); return; }
       try { localStorage.setItem(LS_NAME, this.pname); } catch (e) {}
-      var base = RoomService.base(); if (!base) { this.say('没有配置服务器地址', true); return; }
+      var direct = !!h.direct, base = direct ? h.direct : RoomService.base(); if (!base) { this.say('没有配置服务器地址', true); return; }
       try { this.game.ui.hideInput(); } catch (e) {}
-      this.busy = true; this.layout(); this.say('正在连接网关…');
-      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.ready = false; ext.entMap = null; ext.entities = []; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
-      fetch(base + '/api/mc/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: h.full, name: this.pname }) })
+      this.busy = true; this.layout(); this.say(direct ? '正在直连 TinyCat 服务器…' : '正在连接网关…');
+      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.ready = false; ext.entMap = null; ext.entities = []; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.api = direct ? '/api' : '/api/mc'; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
+      fetch(base + (direct ? '/api/session' : '/api/mc/session'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: h.full, name: this.pname }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           if (ext.game !== self.game || ext.stopped) return;
