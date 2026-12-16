@@ -118,6 +118,7 @@ const Account = {
     const tc = String(p && p.tokenName || '');
     const name = nick.slice(0, 16);
     this.data.bili = { openId: oid, nickname: nick, avatar: String(p && p.avatar || '') };
+    if (p && p.code && /^[A-Z0-9]{12}$/.test(String(p.code))) this.data.bili.code = String(p.code);
     this.data.name = name;
     const old = String(this.data.tokenName || '');
     if (tc && ACCOUNT_NAME_RE.test(tc)) this.data.tokenName = tc;
@@ -133,12 +134,26 @@ const Account = {
     }
     return this.data;
   },
-  // 识别码登录：识别码由公开 Toy「TinyMC 识别码」在 B站 授权后本机算出：TM1.<base64url(B站昵称)>.<云身份>
-  // 解码出 B站 昵称 + 云存档 / 联机用的 ASCII 身份（和直接 B站 授权算出来的完全一样）
-  useBiliCode(raw) {
-    const code = String(raw || '').trim().replace(/\s+/g, '');
-    const m = /^TM1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_]{3,16})$/.exec(code);
-    if (!m) throw new Error('识别码格式不对：应该是 TM1.xxx.Bili_xxx 这样（重新从 TinyMC 识别码 Toy 复制一遍）');
+  // 识别码登录：12 位字母数字短识别码（存在服务器里：识别码 Toy 授权后 5 秒登记 code → {B站昵称, 云身份}）
+  // 也兼容老格式长识别码：TM1.<base64url(B站昵称)>.<云身份>
+  async useBiliCode(raw) {
+    const code = String(raw || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (/^[A-Z0-9]{12}$/.test(code)) {
+      let r;
+      try {
+        const base = (typeof CloudService !== 'undefined' && CloudService.base()) || '';
+        if (!base) throw new Error('没有配置服务器');
+        const f = await fetch(base + '/api/code/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+        r = await f.json();
+      } catch (e) {
+        throw new Error('连不上服务器，识别码登录失败：' + ((e && e.message) || e));
+      }
+      if (!r || !r.ok) throw new Error((r && r.error) || '没有这个识别码');
+      if (!r.name || !r.token) throw new Error('服务器上的识别码数据不对');
+      return this.useBiliProfile({ nickname: r.name, toyOpenId: '', tokenName: String(r.token), avatar: '', code });
+    }
+    const m = /^TM1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_]{3,16})$/.exec(String(raw || '').trim());
+    if (!m) throw new Error('识别码不对：应该是 12 位字母数字（在「TinyMC 识别码」Toy 里获取，生成 5 秒后再登录）');
     let nick = '';
     try {
       let b = m[1].replace(/-/g, '+').replace(/_/g, '/');
@@ -149,6 +164,49 @@ const Account = {
     } catch (e) { nick = ''; }
     if (!nick) throw new Error('识别码里没有读出昵称，请重新复制完整的识别码');
     return this.useBiliProfile({ nickname: nick, toyOpenId: m[2], avatar: '', tokenName: m[2] });
+  },
+  // 网页里直接输入 B站 用户名登录：按名字算出 12 位识别码 → 登记到服务器（撞码会换发新码）→ 用这个码登录
+  async nameCodeLogin(nameRaw) {
+    const nick = String(nameRaw || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+    if (!nick) throw new Error('先输入你的 B站 用户名');
+    const token = this.biliTokenName('name:' + nick.toLowerCase());
+    // 由名字确定性生成 12 位（字母+数字）
+    const CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let h1 = 2166136261, h2 = 123456789;
+    const str = 'tinymc-name:' + nick.toLowerCase();
+    for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = (Math.imul(h2, 31) + c) >>> 0; }
+    let out = '', x1 = h1, x2 = h2;
+    for (let i = 0; i < 12; i++) {
+      out += CH[((i % 2 ? x2 : x1) >>> 0) % 32];
+      x1 = (Math.imul(x1, 1103515245) + 12345) >>> 0;
+      x2 = (Math.imul(x2, 22695477) + 1) >>> 0;
+    }
+    if (!/[0-9]/.test(out)) out = out.slice(0, 11) + '7';
+    if (!/[A-Z]/.test(out)) out = 'A' + out.slice(1);
+    let code = out;
+    try {
+      const base = (typeof CloudService !== 'undefined' && CloudService.base()) || '';
+      if (base && typeof fetch === 'function') {
+        const f = await fetch(base + '/api/code/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: nick, token }) });
+        const j = await f.json();
+        if (j && j.ok && /^[A-Z0-9]{12}$/.test(String(j.code || ''))) code = String(j.code);
+      }
+    } catch (e) {}
+    return this.useBiliProfile({ nickname: nick, toyOpenId: '', tokenName: token, avatar: '', code });
+  },
+  // 当前账号的识别码：短码优先（12 位字母数字）；没有短码时退回老格式长码
+  biliCode() {
+    try {
+      const b = this.data && this.data.bili;
+      if (!b) return '';
+      if (b.code && /^[A-Z0-9]{12}$/.test(b.code)) return b.code;
+      const tn = this.data.tokenName || '';
+      if (!b.nickname || !ACCOUNT_NAME_RE.test(tn)) return '';
+      const bytes = new TextEncoder().encode(String(b.nickname).slice(0, 24));
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return 'TM1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.' + tn;
+    } catch (e) { return ''; }
   },
   // 改名已经删掉：玩家名只能用 B站 授权登录后的昵称
   setName() {
@@ -415,9 +473,9 @@ class LoginScreen extends FormScreen {
   submit() {
     this.useCode();
   }
-  useCode() {
+  async useCode() {
     try {
-      Account.useBiliCode(this.code);
+      await Account.useBiliCode(this.code);
     } catch (e) {
       this.say((e && e.message) || '识别码不对', true);
       return;

@@ -1458,8 +1458,8 @@
     }
     submit() { this.login(); }
     login() {
-      try { Account.useBiliCode(this.code); this.enter(); }
-      catch (e) { this.say((e && e.message) || '识别码不对', true); }
+      var self = this;
+      Promise.resolve().then(function () { return Account.useBiliCode(self.code); }).then(function () { self.enter(); }, function (e) { self.say((e && e.message) || '识别码不对', true); });
     }
     offline() { try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(new window.OfflineNameScreen(this.game)); }
     enter() { try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(new TitleScreen(this.game)); }
@@ -1828,7 +1828,8 @@
       var code = this.code || '（还没有登录）';
       var lines = [];
       for (var i = 0; i < code.length; i += 32) lines.push(code.slice(i, i + 32));
-      for (var k = 0; k < Math.min(lines.length, 4); k++) Font.center(c, lines[k], cx, 76 + k * 11, '#9BE89B');
+      if (/^[A-Z0-9]{12}$/.test(code)) Font.center(c, code, cx, 78, '#9BE89B', 2, 1, true);
+      else for (var k = 0; k < Math.min(lines.length, 4); k++) Font.center(c, lines[k], cx, 76 + k * 11, '#9BE89B');
       Font.center(c, '记下或点「复制识别码」保存：换设备/别的入口粘贴它就能登录', cx, 132, '#A0A0A0');
       Font.center(c, '同一个 B站 账号的识别码不变，里面没有密码', cx, 146, '#808080');
       if (this.note) Font.center(c, this.note, cx, 164, '#E8B830');
@@ -1929,9 +1930,10 @@
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || d.type !== 'tinymc-code' || !d.code) return;
-    try { Account.useBiliCode(String(d.code)); } catch (err) { return; }
-    try { closeBiliEmbed(); } catch (err3) {}
-    try { if (typeof game !== 'undefined' && game && game.ui) game.ui.open(new CodeResultScreen(game)); } catch (err2) {}
+    Promise.resolve().then(function () { return Account.useBiliCode(String(d.code)); }).then(function () {
+      try { closeBiliEmbed(); } catch (err3) {}
+      try { if (typeof game !== 'undefined' && game && game.ui) game.ui.open(new CodeResultScreen(game)); } catch (err2) {}
+    }, function () {});
   });
 
   // 登录引导界面：加「B站一键登录」
@@ -2056,18 +2058,13 @@
     }, 1300);
   };
   G.nameLogin = function () {
+    var self = this;
     var name = String(this.gateName || '').trim().replace(/\s+/g, ' ').slice(0, 16);
     if (!name.length) { this.say('先输入你的 B站 用户名', true); return; }
-    try {
-      // 和识别码同一格式：昵称 + 由昵称确定性算出的云身份（同一个名字每次算出来都一样）
-      var tk = Account.biliTokenName('name:' + name.toLowerCase());
-      var bytes = new TextEncoder().encode(name), bin = '';
-      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      var code = 'TM1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.' + tk;
-      Account.useBiliCode(code);
-      try { this.game.ui.hideInput(); } catch (e) {}
-      this.game.ui.open(new window.CodeResultScreen(this.game));
-    } catch (e) { this.say((e && e.message) || '生成失败', true); }
+    Promise.resolve().then(function () { return Account.nameCodeLogin(name); }).then(function () {
+      try { self.game.ui.hideInput(); } catch (e) {}
+      self.game.ui.open(new window.CodeResultScreen(self.game));
+    }, function (e) { self.say((e && e.message) || '生成失败', true); });
   };
   G.toyLogin = function () {
     var self = this;
@@ -2127,8 +2124,8 @@
       Font.center(ui.ctx, '当前在 B站 Toy 里：可以直接 B站 登录（授权后自动用 B站 昵称并生成识别码）', cx, 44, '#FB7299');
       Font.center(ui.ctx, '也可以选择离线登录（自己想一个名字，不能用云存档）', cx, 62, '#A0A0A0');
     } else if (this._env === 'web') {
-      Font.center(ui.ctx, '输入你的 B站 用户名，本地生成识别码并直接登录（玩家名 = 你输入的名字）', cx, 44, '#FB7299');
-      Font.center(ui.ctx, '登录后会显示你的识别码，记下或复制它，换设备粘贴「用识别码登录」也能登', cx, 62, '#A0A0A0');
+      Font.center(ui.ctx, '输入你的 B站 用户名 → 自动生成 12 位识别码并直接登录（玩家名 = 你输入的名字）', cx, 44, '#FB7299');
+      Font.center(ui.ctx, '登录后会显示你的 12 位识别码，记下或复制它，换设备粘贴「用识别码登录」也能登', cx, 62, '#A0A0A0');
     }
   };
 
