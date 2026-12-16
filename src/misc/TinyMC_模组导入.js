@@ -1326,7 +1326,7 @@
       try {
         if (!this.widgets.some(function (w) { return w && w.label === '世界大厅'; })) {
           var self = this;
-          this.widgets.push({ x: 4, y: 26, w: 84, h: 16, gold: true, label: '世界大厅', tip: ['所有玩家一起聊天的公共频道'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new LobbyScreen(self.game, self)); } });
+          this.widgets.push({ x: 70, y: 26, w: 84, h: 18, gold: true, label: '世界大厅', tip: ['所有玩家一起聊天的公共频道'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new LobbyScreen(self.game, self)); } });
         }
       } catch (e) {}
       return r;
