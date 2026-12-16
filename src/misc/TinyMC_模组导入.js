@@ -2189,6 +2189,37 @@
       if (!id && nm) this.stats.unknown[nm] = (this.stats.unknown[nm] || 0) + 1;
       c[nm] = id; return id;
     },
+    syncEntities: function () {
+      var g = this.game; if (!g || !g.world || g.state !== 'play') return;
+      if (typeof NetPlayer === 'undefined' || typeof createMob === 'undefined') return;
+      var list = this.entities || [], map = this.entMap || (this.entMap = new Map()), seen = {};
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i]; if (!m || m.id == null) continue;
+        if (m.k !== 'player' && m.k !== 'mob') continue;
+        var py = mapY(m.y); if (py < 0) py = mapY(64);
+        var e = map.get(m.id);
+        if (!e) {
+          try {
+            if (m.k === 'player') { e = new NetPlayer(g, m.x, py, m.z, m.n || '玩家'); e.customName = m.n || '玩家'; }
+            else { if (typeof NET_MOBS === 'undefined' || !NET_MOBS.has(m.n)) continue; e = createMob(g, m.n, m.x, py, m.z); }
+            e.netId = m.id; e.remote = true; e.persistent = true; e.alwaysTick = true; e.tick = netEntityTick;
+            e.netPos = [m.x, py, m.z]; e.lerpN = 2;
+            e.netYaw = e.yaw = e.bodyYaw = e.prevBodyYaw = toYaw(m.yaw || 0); e.netPitch = 0; e.hurt = function () { return false; };
+            g.entities.push(e); map.set(m.id, e);
+          } catch (err) { continue; }
+        } else {
+          e.netPos = [m.x, py, m.z]; e.lerpN = 2; e.netYaw = toYaw(m.yaw || 0);
+        }
+        seen[m.id] = 1;
+      }
+      var self = this;
+      map.forEach(function (e, id) { if (!seen[id]) { try { e.dead = true; var k = g.entities.indexOf(e); if (k >= 0) g.entities.splice(k, 1); } catch (err) { } map.delete(id); } });
+    },
+    clearEntities: function () {
+      var g = this.game, map = this.entMap;
+      if (map && g && g.entities) map.forEach(function (e) { try { e.dead = true; var k = g.entities.indexOf(e); if (k >= 0) g.entities.splice(k, 1); } catch (err) { } });
+      this.entMap = null; this.entities = [];
+    },
     applyOne: function (x, sy, z, nm) {
       var g = this.game; if (!g || !g.world) return false;
       var id = nm ? this.idOf(nm) : 0; if (nm && !id) return true;
@@ -2222,7 +2253,7 @@
         fetch(this.base + '/api/mc/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ sid: this.sid }, o)), keepalive: true }).catch(function () {});
       } catch (e) {}
     },
-    close: function () {
+    close: function () { this.clearEntities();
       var had = this.sid, base = this.base;
       this.active = false; this.ready = false; this.stopped = true; this.sid = null; this.polling = false;
       if (had && base) { try { fetch(base + '/api/mc/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: had, t: 'quit' }), keepalive: true }).catch(function () {}); } catch (e) {} }
@@ -2286,7 +2317,7 @@
         return;
       }
       if (m.t === 'state') { ext.health = m.health; ext.food = m.food; return; }
-      if (m.t === 'entities') { ext.entities = m.list || []; return; }
+      if (m.t === 'entities') { ext.entities = m.list || []; ext.syncEntities(); return; }
       if (m.t === 'inv') { ext.inv = m.items || []; return; }
       if (m.t === 'chat' || m.t === 'sys') {
         var game = ext.game;
@@ -2361,7 +2392,7 @@
       var base = RoomService.base(); if (!base) { this.say('没有配置服务器地址', true); return; }
       try { this.game.ui.hideInput(); } catch (e) {}
       this.busy = true; this.layout(); this.say('正在连接网关…');
-      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.ready = false; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
+      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.ready = false; ext.entMap = null; ext.entities = []; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
       fetch(base + '/api/mc/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: h.full, name: this.pname }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {
