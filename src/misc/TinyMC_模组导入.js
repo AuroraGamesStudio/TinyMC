@@ -2399,6 +2399,977 @@
     query() {
       var self = this, h = this.parseHost();
       if (!h.host) { this.say('先填服务器地址', true); return; }
+      function finish(j, directUrl) {
+        self.busy = false;
+        if (!j || !j.ok) { self.status = null; self.layout(); self.say('查询失败：' + ((j && j.error) || '服务器没响应'), true); return; }
+        self.status = j; self.host = directUrl || h.full;
+        try { localStorage.setItem(LS_HOST, self.host); } catch (e) {}
+        self.layout(); self.say((directUrl ? '直连 ' : '') + '查询成功：' + (j.version || '?') + ' · 在线 ' + (j.players ? j.players.online + '/' + j.players.max : '?'));
+      }
+      this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
+      if (h.direct) {
+        fetch(h.direct + '/api/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { finish(j, h.direct); }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
+        return;
+      }
+      // 没填协议：先探测是不是 TinyCat 直连服务（https → http），不是再走原版 Java 网关
+      function fetchJson(url, ms) {
+        return new Promise(function (resolve, reject) {
+          var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          var tm = ctl ? setTimeout(function () { ctl.abort(); }, ms) : null;
+          fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) { return r.json(); }).then(function (j) { if (tm) clearTimeout(tm); resolve(j); }, function (e) { if (tm) clearTimeout(tm); reject(e); });
+        });
+      }
+      var probe = function (idx) {
+        if (idx >= 2) {
+          if (!RoomService.base()) { self.busy = false; self.layout(); self.say('查询失败：不是 TinyCat 直连服务，且没有配置网关地址', true); return; }
+          fetch(RoomService.base() + '/api/mc/status?host=' + encodeURIComponent(h.host) + '&port=' + h.port, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { finish(j, null); }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
+          return;
+        }
+        var du = (idx === 0 ? 'https://' : 'http://') + h.full;
+        fetchJson(du + '/api/status', 5000).then(function (j) {
+          if (j && j.ok && (j.name === 'TinyCat' || j.name === 'TinyCat Paper')) { finish(j, du); return; }
+          probe(idx + 1);
+        }, function () { probe(idx + 1); });
+      };
+      probe(0);
+    }
+    enter() { try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(new TitleScreen(this.game)); }
+    drawExtra(ui) {
+      this.drawFields(ui);
+      Font.center(ui.ctx, '用 B站 昵称当玩家名（不能自己改名）', ui.w / 2, 44, '#FB7299');
+      Font.center(ui.ctx, '① 点「去获取识别码」→ 在 B站 Toy 里授权并复制识别码', ui.w / 2, 62, '#A0A0A0');
+      Font.center(ui.ctx, '② 粘贴到上面 → 点「用识别码登录」；或者点「离线游玩」', ui.w / 2, 78, '#A0A0A0');
+    }
+  }
+  window.LoginGateScreen = LoginGateScreen;
+
+  // ------------------------------------------------------------------ 启动钩子：未登录先弹登录引导；模组安装/重载后回到原来的界面
+  var gateDone = false;
+  setInterval(function () {
+    try {
+      if (typeof game === 'undefined' || !game || !game.ui || game.state !== 'title') return;
+      if (!(game.ui.screen instanceof TitleScreen)) return;
+      try {
+        var res = sessionStorage.getItem('tmc-resume-mod');
+        if (res) {
+          sessionStorage.removeItem('tmc-resume-mod');
+          if (res === 'store' && window.ModStoreScreen) { game.ui.open(new window.ModStoreScreen(game, null)); return; }
+          if (res === 'mine' && window.MyModsScreen) { game.ui.open(new window.MyModsScreen(game, null)); return; }
+        }
+      } catch (e) {}
+      if (!gateDone) {
+        gateDone = true;
+        var bili = Account.data && Account.data.bili;
+        var skip = '';
+        try { skip = sessionStorage.getItem('tmc-gate-skip') || ''; } catch (e) {}
+        if (!bili && !skip) game.ui.open(new LoginGateScreen(game));
+      }
+    } catch (e) {}
+  }, 500);
+
+  // ------------------------------------------------------------------ 房间语音（整间房一起讲话：走现有的 WebRTC 数据通道传音频帧）
+  var Voice = window.TmVoice = {
+    mic: false, listen: true, ctx: null, stream: null, proc: null, playCtx: null, queues: {},
+    async ensureMic() {
+      if (this.ctx) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('这个浏览器不支持麦克风');
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      var AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+      var src = this.ctx.createMediaStreamSource(this.stream);
+      var proc = this.proc = this.ctx.createScriptProcessor(2048, 1, 1);
+      var ratio = this.ctx.sampleRate / 16000, acc = [];
+      var self = this;
+      proc.onaudioprocess = function (ev) {
+        if (!self.mic) return;
+        var inp = ev.inputBuffer.getChannelData(0), out = [];
+        for (var i = 0; i < inp.length; i += ratio) {
+          var s = 0, n = 0, end = Math.min(inp.length, i + ratio);
+          for (var j = i; j < end; j++) { s += inp[j]; n++; }
+          out.push(s / Math.max(1, n));
+        }
+        for (var k = 0; k < out.length; k++) { var v = Math.max(-1, Math.min(1, out[k])); acc.push(v < 0 ? v * 0x8000 : v * 0x7fff); }
+        while (acc.length >= 320) {
+          var chunk = acc.splice(0, 320);
+          var frame = new Uint8Array(1 + 640);
+          frame[0] = 0x56;
+          var dv = new DataView(frame.buffer);
+          for (var q = 0; q < 320; q++) dv.setInt16(1 + q * 2, chunk[q] | 0, true);
+          self.send(frame);
+        }
+      };
+      src.connect(proc);
+      proc.connect(this.ctx.destination);
+    },
+    send(frame) {
+      var g = typeof game !== 'undefined' && game; if (!g) return;
+      if (g.p2pHost) { g.p2pHost.peers.forEach(function (p) { try { if (p.link) p.link.send(frame); } catch (e) {} }); return; }
+      if (g.p2pGuest && g.p2pGuest.link) { try { g.p2pGuest.link.send(frame); } catch (e) {} }
+    },
+    async toggleMic() {
+      var g = typeof game !== 'undefined' && game;
+      if (!g || !(g.p2pHost || g.p2pGuest)) { try { g.ui.message('开麦要在本地房间里用（进世界 → Esc → 开房间 或 加入朋友的房间）', '#FFD24A'); } catch (e) {} return; }
+      if (!this.mic) {
+        try { await this.ensureMic(); this.mic = true; try { g.ui.message('麦克风：已开启（房间里所有人都会听到）', '#55FF55'); } catch (e) {} }
+        catch (e) { try { g.ui.message('打不开麦克风：' + (e && e.message || e), '#FF5555'); } catch (x) {} }
+      } else { this.mic = false; try { g.ui.message('麦克风：已关闭', '#A0A0A0'); } catch (e) {} }
+    },
+    toggleListen() {
+      this.listen = !this.listen;
+      try {
+        var g = typeof game !== 'undefined' && game;
+        if (g && g.ui) g.ui.message('收听：' + (this.listen ? '已开启' : '已关闭（听不到别人的麦克风）'), '#A0A0A0');
+      } catch (e) {}
+    },
+    play(frame, key) {
+      if (!this.listen || frame.length < 3) return;
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!this.playCtx) this.playCtx = new AC();
+        if (this.playCtx.state === 'suspended') this.playCtx.resume();
+        var n = (frame.length - 1) >> 1;
+        var buf = this.playCtx.createBuffer(1, n, 16000);
+        var ch = buf.getChannelData(0), dv = new DataView(frame.buffer, frame.byteOffset);
+        for (var i = 0; i < n; i++) ch[i] = dv.getInt16(1 + i * 2, true) / 32768;
+        var src = this.playCtx.createBufferSource();
+        src.buffer = buf; src.connect(this.playCtx.destination);
+        var now = this.playCtx.currentTime, t = Math.max(now + 0.02, this.queues[key] || 0);
+        if (t > now + 0.6) t = now + 0.05;
+        src.start(t);
+        this.queues[key] = t + n / 16000;
+      } catch (e) {}
+    },
+    hostFrame(p, frame) {
+      this.play(frame, 'g' + p.id);
+      var g = typeof game !== 'undefined' && game;
+      if (g && g.p2pHost) g.p2pHost.peers.forEach(function (o) {
+        if (o !== p && o.link) { try { o.link.send(frame); } catch (e) {} }
+      });
+    },
+    guestFrame(frame) { this.play(frame, 'host'); }
+  };
+  (function hookVoiceFrames() {
+    if (typeof LocalHost === 'undefined' || typeof LocalGuest === 'undefined') { setTimeout(hookVoiceFrames, 500); return; }
+    if (LocalHost.prototype.__tmcVoiceHook) return;
+    LocalHost.prototype.__tmcVoiceHook = true;
+    var hOn = LocalHost.prototype.onMsg, gOn = LocalGuest.prototype.onMsg;
+    LocalHost.prototype.onMsg = function (p, m) {
+      if (m instanceof Uint8Array && m[0] === 0x56) { Voice.hostFrame(p, m); return; }
+      return hOn.call(this, p, m);
+    };
+    LocalGuest.prototype.onMsg = function (m) {
+      if (m instanceof Uint8Array && m[0] === 0x56) { Voice.guestFrame(m); return; }
+      return gOn.call(this, m);
+    };
+  })();
+  // HUD 左上角两个按钮：麦（开/关）、收听（开/关）
+  (function hookVoiceHUD() {
+    if (typeof UI === 'undefined' || !UI.prototype || !UI.prototype.drawHUD) { setTimeout(hookVoiceHUD, 500); return; }
+    if (UI.prototype.__tmcVoiceHud) return;
+    UI.prototype.__tmcVoiceHud = true;
+    var oHud = UI.prototype.drawHUD;
+    UI.prototype.drawHUD = function () {
+      var r = oHud.apply(this, arguments);
+      try {
+        var g = this.game;
+        if (!g || g.state !== 'play' || !(g.p2pHost || g.p2pGuest)) return r;
+        var c = this.ctx;
+        function box(x, on) {
+          c.fillStyle = on ? 'rgba(20,60,20,0.75)' : 'rgba(0,0,0,0.55)';
+          c.fillRect(x, 20, 14, 14);
+          c.strokeStyle = on ? '#7FD87F' : 'rgba(200,200,200,0.6)';
+          c.lineWidth = 1; c.strokeRect(x + 0.5, 20.5, 13, 13);
+          if (!on) { c.strokeStyle = '#FF6666'; c.beginPath(); c.moveTo(x + 3, 23); c.lineTo(x + 11, 31); c.stroke(); }
+        }
+        // 麦克风
+        box(2, Voice.mic);
+        c.fillStyle = Voice.mic ? '#FFFFFF' : '#BBBBBB';
+        c.fillRect(7, 23, 4, 6); c.fillRect(6, 29, 6, 1); c.fillRect(8, 30, 2, 2);
+        // 收听（小喇叭）
+        box(18, Voice.listen);
+        c.fillStyle = Voice.listen ? '#FFFFFF' : '#BBBBBB';
+        c.fillRect(21, 26, 2, 3); c.fillRect(20, 25, 1, 5);
+        c.fillRect(23, 24, 1, 6); c.fillRect(24, 22, 1, 10);
+      } catch (e) {}
+      return r;
+    };
+    // 点击左上角的两个按钮（指针没锁定时：触屏 / 自由鼠标；锁定时按 Esc 到暂停界面里也能点）
+    function hookCanvas() {
+      var g = typeof game !== 'undefined' && game;
+      if (!g || !g.canvas || g.canvas.__tmcVoiceClick) return;
+      g.canvas.__tmcVoiceClick = true;
+      function onDown(ev) {
+        try {
+          if (document.pointerLockElement === g.canvas) return;
+          if (!(g.p2pHost || g.p2pGuest) || g.state !== 'play' || g.ui.screen) return;
+          var r = g.canvas.getBoundingClientRect();
+          var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX),
+            cy = (ev.touches && ev.touches[0] ? ev.touches[0].clientY : ev.clientY);
+          var x = (cx - r.left) * g.ui.dpr / g.ui.scale, y = (cy - r.top) * g.ui.dpr / g.ui.scale;
+          if (y >= 18 && y <= 36) {
+            if (x >= 1 && x <= 17) { ev.preventDefault(); ev.stopImmediatePropagation(); Voice.toggleMic(); return; }
+            if (x >= 17 && x <= 33) { ev.preventDefault(); ev.stopImmediatePropagation(); Voice.toggleListen(); return; }
+          }
+        } catch (e) {}
+      }
+      g.canvas.addEventListener('mousedown', onDown, true);
+      g.canvas.addEventListener('touchstart', onDown, { capture: true, passive: false });
+    }
+    var iv = setInterval(hookCanvas, 800);
+    setTimeout(function () { clearInterval(iv); }, 30000);
+    hookCanvas();
+  })();
+  // 暂停菜单里也放这两个开关（鼠标被锁定时按 Esc 就能点）
+  if (typeof PauseScreen !== 'undefined' && PauseScreen.prototype && PauseScreen.prototype.layout) {
+    var pLay = PauseScreen.prototype.layout;
+    PauseScreen.prototype.layout = function () {
+      var r = pLay.call(this);
+      try {
+        var g = this.game;
+        if (!(g.p2pHost || g.p2pGuest)) return r;
+        var u = g.ui;
+        this.widgets.push({
+          x: 6, y: u.h - 30, w: 108, h: 18, gold: true, label: function () { return '麦克风：' + (Voice.mic ? '开' : '关'); },
+          tip: ['房间里所有人都能听到（整间房一起讲话）'], onClick: function () { Voice.toggleMic(); }
+        }, {
+          x: 118, y: u.h - 30, w: 108, h: 18, label: function () { return '收听：' + (Voice.listen ? '开' : '关'); },
+          tip: ['关掉后听不到别人的麦克风'], onClick: function () { Voice.toggleListen(); }
+        });
+      } catch (e) {}
+      return r;
+    };
+  }
+
+  // ------------------------------------------------------------------ 所有输入框：按住说话（语音转文字）
+  (function hookSpeechButtons() {
+    if (typeof UI === 'undefined' || !UI.prototype || !UI.prototype.showInput) { setTimeout(hookSpeechButtons, 500); return; }
+    if (UI.prototype.__tmcSpeech) return;
+    UI.prototype.__tmcSpeech = true;
+    var P = UI.prototype, oShow = P.showInput, oHide = P.hideInput;
+    var btn = null, rec = null, holding = false, baseValue = '', finalText = '', curUi = null;
+    function ensure() {
+      if (btn) return btn;
+      btn = document.createElement('div');
+      btn.id = 'tmc-mic-btn';
+      btn.textContent = '🎤';
+      btn.title = '按住说话（语音转文字）';
+      btn.style.cssText = 'position:absolute;z-index:9999;display:none;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fb7299;color:#fff;font-size:12px;line-height:22px;text-align:center;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;box-shadow:0 1px 4px rgba(0,0,0,.45)';
+      var host = (curUi && curUi.input && curUi.input.parentNode) || document.body;
+      host.appendChild(btn);
+      btn.addEventListener('pointerdown', function (ev) { ev.preventDefault(); ev.stopPropagation(); startSpeech(); });
+      btn.addEventListener('pointerup', function (ev) { ev.preventDefault(); stopSpeech(); });
+      btn.addEventListener('pointercancel', function () { stopSpeech(); });
+      btn.addEventListener('pointerleave', function () { if (holding) stopSpeech(); });
+      btn.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+      return btn;
+    }
+    function startSpeech() {
+      if (!curUi) return;
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { try { curUi.message && curUi.message('这个浏览器不支持语音识别（电脑版 Edge / Chrome 可以用）', '#FF8080'); } catch (e) {} return; }
+      try {
+        rec = new SR();
+        rec.lang = 'zh-CN'; rec.interimResults = true; rec.continuous = true;
+        var el = curUi.input;
+        baseValue = el.value || ''; finalText = '';
+        rec.onresult = function (ev) {
+          var fin = '', interim = '';
+          for (var i = 0; i < ev.results.length; i++) {
+            var t = ev.results[i][0] ? ev.results[i][0].transcript : '';
+            if (ev.results[i].isFinal) fin += t; else if (i >= ev.resultIndex) interim += t;
+          }
+          finalText = fin;
+          el.value = (baseValue + fin + interim);
+          if (el.maxLength > 0 && el.value.length > el.maxLength) el.value = el.value.slice(0, el.maxLength);
+          if (el.oninput) el.oninput();
+        };
+        rec.onerror = function (e) {
+          try { if (curUi && curUi.message && e && e.error && e.error !== 'no-speech' && e.error !== 'aborted') curUi.message('语音识别出错：' + e.error, '#FF8080'); } catch (x) {}
+        };
+        rec.onend = function () {
+          if (holding) { try { rec.start(); } catch (e) {} }
+          else if (btn) { btn.textContent = '🎤'; btn.style.background = '#fb7299'; }
+        };
+        holding = true; rec.start();
+        btn.textContent = '●'; btn.style.background = '#e53935';
+      } catch (e) { holding = false; }
+    }
+    function stopSpeech() {
+      if (!holding && !rec) return;
+      holding = false;
+      if (rec) { try { rec.stop(); } catch (e) {} }
+      rec = null;
+      try { if (btn) { btn.textContent = '🎤'; btn.style.background = '#fb7299'; } } catch (e) {}
+      try { if (curUi && curUi.input && curUi.input.oninput) curUi.input.oninput(); } catch (e) {}
+    }
+    function place(ui) {
+      var b = ensure(), box = ui.inputBox;
+      if (!box) { b.style.display = 'none'; return; }
+      b.style.display = 'flex';
+      b.style.left = Math.round((box.x + box.w) * (ui.scale / ui.dpr) - 24) + 'px';
+      b.style.top = Math.round(box.y * (ui.scale / ui.dpr) + (box.h * (ui.scale / ui.dpr) - 22) / 2) + 'px';
+    }
+    P.showInput = function (x, y, w, h, value, onEnter, opts) {
+      curUi = this;
+      var r = oShow.apply(this, arguments);
+      try { place(this); } catch (e) {}
+      return r;
+    };
+    P.hideInput = function () {
+      stopSpeech();
+      try { if (btn) btn.style.display = 'none'; } catch (e) {}
+      return oHide.apply(this, arguments);
+    };
+  })();
+})();
+
+// ===========================================================================
+// 追加功能（第 4 批）：B站一键登录（弹窗拿授权→自动回传识别码→直接登录并展示/复制识别码）
+// ===========================================================================
+(function () {
+  if (window.__TMC_FEATURES4__) return;
+  window.__TMC_FEATURES4__ = true;
+  function b64url(str) {
+    var bytes = new TextEncoder().encode(str), bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  try {
+    if (typeof Account !== 'undefined' && !Account.biliCode) {
+      Account.biliCode = function () {
+        try {
+          var b = this.data && this.data.bili;
+          if (!b || !b.nickname) return '';
+          var tn = this.data.tokenName || '';
+          if (!/^[A-Za-z0-9_]{3,16}$/.test(tn)) return '';
+          return 'TM1.' + b64url(String(b.nickname).slice(0, 24)) + '.' + tn;
+        } catch (e) { return ''; }
+      };
+    }
+  } catch (e) {}
+
+  // 识别码展示 / 复制界面
+  class CodeResultScreen extends MenuScreen {
+    constructor(game, onDone) {
+      super(game, '我的识别码');
+      this.onDone = onDone || null;
+      this.titleY = 14;
+      this.note = '';
+      this.code = (typeof Account !== 'undefined' && Account.biliCode && Account.biliCode()) || '';
+      this.layout();
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, self = this;
+      this.widgets = [{
+        x: cx - 104, y: u.h - 44, w: 100, h: 20, gold: true, label: '复制识别码',
+        onClick: function () { self.copy(); }
+      }, {
+        x: cx + 4, y: u.h - 44, w: 100, h: 20, label: '好的',
+        onClick: function () { self.done(); }
+      }];
+    }
+    copy() {
+      var self = this;
+      function done(ok) { self.note = ok ? '已复制识别码 ✓' : '复制失败：请长按/手动选中识别码复制'; if (self.game.ui.screen === self) self.layout(); }
+      function fallback() {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = self.code; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+          document.body.removeChild(ta); done(ok);
+        } catch (e) { done(false); }
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(this.code).then(function () { done(true); }, fallback);
+        else fallback();
+      } catch (e) { fallback(); }
+    }
+    done() {
+      var cb = this.onDone;
+      this.game.ui.open(new TitleScreen(this.game));
+      if (cb) { try { cb(); } catch (e) {} }
+    }
+    drawExtra(ui) {
+      var c = ui.ctx, cx = ui.w / 2;
+      var b = typeof Account !== 'undefined' && Account.data && Account.data.bili;
+      Font.center(c, '已登录：' + (b && b.nickname ? b.nickname : (Account.name || '')), cx, 40, '#FB7299');
+      drawCard(c, cx - 150, 58, 300, 66, true);
+      Font.center(c, '你的识别码：', cx, 62, '#FFD24A');
+      var code = this.code || '（还没有登录）';
+      var lines = [];
+      for (var i = 0; i < code.length; i += 32) lines.push(code.slice(i, i + 32));
+      if (/^[A-Z0-9]{8,12}$/.test(code)) Font.center(c, code, cx, 78, '#9BE89B', 2, 1, true);
+      else for (var k = 0; k < Math.min(lines.length, 4); k++) Font.center(c, lines[k], cx, 76 + k * 11, '#9BE89B');
+      Font.center(c, '记下或点「复制识别码」保存：换设备/别的入口粘贴它就能登录', cx, 132, '#A0A0A0');
+      Font.center(c, '同一个 B站 账号的识别码不变，里面没有密码', cx, 146, '#808080');
+      if (this.note) Font.center(c, this.note, cx, 164, '#E8B830');
+    }
+  }
+  window.CodeResultScreen = CodeResultScreen;
+
+  function openBiliPopup() {
+    try {
+      var w = window.open('https://www.bilibili.com/toy/tinymc-code/index.html', 'tmc_code_popup', 'width=520,height=680,menubar=no,toolbar=no,location=no,resizable=yes');
+      return !!w;
+    } catch (e) { return false; }
+  }
+  window.openBiliPopup = openBiliPopup;
+  // ---- 页面内嵌 iframe 版：直接把识别码 Toy 嵌在游戏里（bilibili.com 域，保留浏览器登录态）----
+  var EMB_ID = 'tmc-bili-emb';
+  function closeBiliEmbed() {
+    try { var old = document.getElementById(EMB_ID); if (old && old.parentNode) old.parentNode.removeChild(old); } catch (e) {}
+  }
+  function openBiliEmbed(returnScreen) {
+    try {
+      closeBiliEmbed();
+      var d = document.createElement('div');
+      d.id = EMB_ID;
+      d.style.cssText = 'position:fixed;inset:0;z-index:99998;background:#12101a;display:flex;flex-direction:column;';
+      var bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;gap:8px;padding:8px 10px;align-items:center;background:#1c1726;color:#fff;font:14px/1.4 "PingFang SC","Microsoft YaHei",sans-serif;';
+      var tip = document.createElement('span');
+      tip.style.flex = '1';
+      tip.textContent = '点下面页面里的「授权 B站 账号并获取识别码」，授权后会自动登录；也可以点右边「我点好了」';
+      var mk = function (text, bg) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.textContent = text;
+        b.style.cssText = 'font:inherit;font-weight:700;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;color:#fff;background:' + bg;
+        return b;
+      };
+      var ok = mk('我点好了', '#fb7299');
+      var cancel = mk('取消', '#3a3145');
+      bar.appendChild(tip); bar.appendChild(ok); bar.appendChild(cancel);
+      var fr = document.createElement('iframe');
+      fr.id = 'tmc-bili-emb-frame';
+      fr.src = 'https://www.bilibili.com/toy/tinymc-code/index.html';
+      fr.setAttribute('allow', 'clipboard-write; clipboard-read');
+      fr.style.cssText = 'flex:1;width:100%;border:0;background:#12101a;';
+      d.appendChild(bar); d.appendChild(fr);
+      document.body.appendChild(d);
+      ok.onclick = function () {
+        var got = (typeof Account !== 'undefined' && Account.biliCode && Account.biliCode()) || '';
+        if (got) { closeBiliEmbed(); try { game.ui.open(new CodeResultScreen(game)); } catch (e) {} }
+        else { tip.textContent = '还没收到识别码：请先在下面点「授权 B站 账号并获取识别码」并点「接受」，显示出识别码后会自动登录'; tip.style.color = '#FF8080'; }
+      };
+      cancel.onclick = function () {
+        closeBiliEmbed();
+        try { if (returnScreen && game.ui.screen === returnScreen) returnScreen.layout(); } catch (e) {}
+      };
+    } catch (e) {}
+  }
+  window.openBiliEmbed = openBiliEmbed; window.closeBiliEmbed = closeBiliEmbed;
+
+  // ---- 离线登录：必须自己想一个名字（不能用默认名字），不能云存档 ----
+  class OfflineNameScreen extends FormScreen {
+    constructor(game, parent) {
+      super(game, '离线登录');
+      this.parent = parent || null;
+      this.titleY = 20;
+      this.playerName = '';
+      this.layout();
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+      this.fields = {};
+      this.addField('playerName', cx - 110, hy - 14, 220, '离线名字（3–16 位，英文字母 / 数字 / 下划线）', 16, function (v) { return v.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16); });
+      this.widgets = [{
+        x: cx - 110, y: hy + 14, w: 220, h: 20, gold: true, label: '开始离线游玩',
+        onClick: function () { self.ok(); }
+      }, {
+        x: cx - 110, y: u.h - 30, w: 220, h: 20, label: '返回',
+        onClick: function () { self.back(); }
+      }];
+    }
+    submit() { this.ok(); }
+    ok() {
+      try {
+        Account.setOfflineName(this.playerName);
+      } catch (e) { this.say((e && e.message) || '名字不合格', true); return; }
+      try { this.game.ui.hideInput(); } catch (e) {}
+      this.game.ui.open(new TitleScreen(this.game));
+    }
+    back() { try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(this.parent || new TitleScreen(this.game)); }
+    drawExtra(ui) {
+      this.drawFields(ui);
+      Font.center(ui.ctx, '离线登录：自己想一个名字，不能用默认名字', ui.w / 2, 44, '#FFD24A');
+      Font.center(ui.ctx, '离线登录不能使用云存档；以后可以用「识别码登录」换成 B站 昵称并开启云存档', ui.w / 2, 62, '#A0A0A0');
+    }
+  }
+  window.OfflineNameScreen = OfflineNameScreen;
+  // 弹窗里的识别码 Toy 授权后把识别码 postMessage 回来 → 自动登录 + 展示识别码
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.type !== 'tinymc-code' || !d.code) return;
+    Promise.resolve().then(function () { return Account.useBiliCode(String(d.code)); }).then(function () {
+      try { closeBiliEmbed(); } catch (err3) {}
+      try { if (typeof game !== 'undefined' && game && game.ui) game.ui.open(new CodeResultScreen(game)); } catch (err2) {}
+    }, function () {});
+  });
+
+  // 登录引导界面：加「B站一键登录」
+  if (window.LoginGateScreen && window.LoginGateScreen.prototype) {
+    window.LoginGateScreen.prototype.layout = function () {
+      var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+      this.fields = {};
+      this.addField('code', cx - 124, hy - 14, 248, '识别码（点上面的按钮自动获取，或去 Toy 里复制）', 400);
+      this.widgets = [{
+        x: cx - 124, y: hy + 14, w: 248, h: 22, gold: true, label: 'B站一键登录（自动获取识别码）',
+        onClick: function () {
+          if (openBiliPopup()) { self.note = '在弹出的 B站 页面里点「授权」→ 会自动回传识别码并登录，窗口自己关掉'; self.noteColor = '#FFD24A'; }
+          else { self.note = '弹窗被挡住了：允许弹窗，或用下面的「去获取识别码」'; self.noteColor = '#FF8080'; }
+        }
+      }, {
+        x: cx - 124, y: hy + 42, w: 120, h: 20, label: this.busy ? '…' : '用识别码登录',
+        onClick: function () { self.login(); }
+      }, {
+        x: cx + 4, y: hy + 42, w: 120, h: 20, label: '去获取识别码',
+        onClick: function () {
+          try { window.open('https://www.bilibili.com/toy/tinymc-code/index.html', '_blank', 'noopener'); } catch (e) {}
+          self.note = '新页面里点「授权 B站 账号并获取识别码」→ 复制识别码 → 回来粘贴';
+          self.noteColor = '#FFD24A';
+        }
+      }, {
+        x: cx - 124, y: hy + 68, w: 248, h: 20, label: '离线登录（自己起个名字，无云存档）',
+        onClick: function () { self.offline(); }
+      }];
+      this.noteColor = this.noteColor || '#A0A0A0';
+    };
+  }
+
+  // 「识别码登录」界面：加「B站一键获取」按钮
+  if (typeof LoginScreen !== 'undefined' && LoginScreen.prototype && LoginScreen.prototype.layout) {
+    var lLay = LoginScreen.prototype.layout;
+    LoginScreen.prototype.layout = function () {
+      var r = lLay.call(this);
+      try {
+        var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+        var b = this.widgets.find(function (w) { return w && w.label === '用识别码登录'; });
+        if (b) { b.x = cx - 104; b.w = 100; }
+        if (!this.widgets.some(function (w) { return w && w.label === 'B站一键获取'; })) {
+          this.widgets.push({
+            x: cx + 4, y: hy + 6, w: 100, h: 20, gold: true, label: 'B站一键获取',
+            onClick: function () {
+              if (openBiliPopup()) self.say('在弹出的 B站 页面里点「授权」即可自动登录');
+              else self.say('弹窗被挡住了，允许弹窗再试', true);
+            }
+          });
+        }
+      } catch (e) {}
+      return r;
+    };
+  }
+
+  // 账号界面：加「我的识别码…」
+  if (typeof AccountScreen !== 'undefined' && AccountScreen.prototype && AccountScreen.prototype.layout) {
+    var aLay = AccountScreen.prototype.layout;
+    AccountScreen.prototype.layout = function () {
+      var r = aLay.call(this);
+      try {
+        var u = this.game.ui, self = this;
+        if (!this.widgets.some(function (w) { return w && w.label === '我的识别码…'; })) {
+          this.widgets.push({
+            x: 6, y: u.h - 30, w: 110, h: 18, label: '我的识别码…',
+            onClick: function () {
+              var code = Account.biliCode && Account.biliCode();
+              if (!code) { self.msg = '还没有登录：先用 B站 一键登录或识别码登录一次'; self.layout(); return; }
+              self.game.ui.open(new CodeResultScreen(self.game));
+            }
+          });
+          var cloudBtn = this.widgets.find(function (w) { return w && w.label === '云端存档…'; });
+          if (cloudBtn && !cloudBtn.__tmcGuarded) {
+            var origClick = cloudBtn.onClick;
+            cloudBtn.__tmcGuarded = true;
+            cloudBtn.onClick = function () {
+              if (!Account.biliLoggedIn) { self.msg = '离线登录不能用云存档：请先用「用识别码登录…」或 B站 一键登录'; self.layout(); return; }
+              origClick();
+            };
+          }
+        }
+      } catch (e) {}
+      return r;
+    };
+  }
+})();
+
+// ===========================================================================
+// 追加功能（第 5 批）：登录引导改造
+//   - 不在 bilibili.com（自建壳 / 普通网页）：直接输入 B站 用户名 → 本地算出识别码并登录
+//   - 在 bilibili.com 官方 Toy 里（父页面会应答 toy-sdk-rpc 的 hello）：B站 登录（SDK 授权）或 离线登录
+// ===========================================================================
+(function () {
+  if (window.__TMC_FEATURES5__) return;
+  window.__TMC_FEATURES5__ = true;
+  if (!window.LoginGateScreen || !window.LoginGateScreen.prototype) return;
+  var G = window.LoginGateScreen.prototype;
+  G._initEnv = function () {
+    var self = this;
+    if (this._env) return;
+    this._env = 'probing';
+    var done = false;
+    function onMsg(e) {
+      var d = e && e.data;
+      if (d && d.ns === 'toy-sdk-rpc' && d.type === 'hello') ok();
+    }
+    function ok() {
+      if (done) return;
+      done = true;
+      self._env = 'toy';
+      try { window.removeEventListener('message', onMsg); } catch (e) {}
+      try { self.layout(); } catch (e) {}
+    }
+    window.addEventListener('message', onMsg);
+    try { window.parent.postMessage({ ns: 'toy-sdk-rpc', type: 'ready' }, '*'); } catch (e) {}
+    setTimeout(function () {
+      if (done) return;
+      done = true;
+      try { window.removeEventListener('message', onMsg); } catch (e) {}
+      self._env = 'web';
+      try { self.layout(); } catch (e) {}
+    }, 1300);
+  };
+  G.nameLogin = function () {
+    var self = this;
+    var name = String(this.gateName || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+    if (!name.length) { this.say('先输入你的 B站 用户名', true); return; }
+    Promise.resolve().then(function () { return Account.nameCodeLogin(name); }).then(function () {
+      try { self.game.ui.hideInput(); } catch (e) {}
+      self.game.ui.open(new window.CodeResultScreen(self.game));
+    }, function (e) { self.say((e && e.message) || '生成失败', true); });
+  };
+  G.toyLogin = function () {
+    var self = this;
+    if (typeof Toy === 'undefined' || !Toy || typeof Toy.profile !== 'function') { this.say('当前不在 B站 Toy 页面里', true); return; }
+    this.say('正在等待 B站 授权（在弹出的授权框里点「接受」）…');
+    var pr = null;
+    try { pr = Toy.profile(); } catch (e) {}
+    if (!pr) { this.say('B站 登录不可用', true); return; }
+    if (pr.catch) pr.catch(function () {});
+    pr.then(function (p) {
+      if (!p || !p.nickname) throw new Error('没有拿到 B站 昵称');
+      Account.useBiliProfile(p);
+      try { self.game.ui.hideInput(); } catch (e) {}
+      self.game.ui.open(new window.CodeResultScreen(self.game));
+    }, function (e) {
+      self.say('B站 登录没有完成：' + ((e && e.message) || e), true);
+      try { if (typeof game !== 'undefined' && game && game.ui.screen === self) self.layout(); } catch (x) {}
+    });
+  };
+  G.layout = function () {
+    this._initEnv();
+    var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+    this.fields = {};
+    this.noteColor = this.noteColor || '#A0A0A0';
+    if (this._env === 'probing') {
+      this.widgets = [];
+      return;
+    }
+    if (this._env === 'toy') {
+      // 在 bilibili.com 官方 Toy 里：B站 登录 或 离线登录
+      this.widgets = [{
+        x: cx - 124, y: hy - 10, w: 248, h: 22, gold: true, label: 'B站 登录（授权后用 B站 昵称）',
+        onClick: function () { self.toyLogin(); }
+      }, {
+        x: cx - 124, y: hy + 18, w: 248, h: 20, label: '离线登录（自己起个名字，无云存档）',
+        onClick: function () { self.offline(); }
+      }];
+      return;
+    }
+    // 不在 bilibili.com 里：输入 B站 用户名 → 生成识别码并登录
+    this.addField('gateName', cx - 124, hy - 26, 248, 'B站 用户名（输入后自动生成识别码并登录，玩家名就是它）', 32, function (v) { return v.slice(0, 16); });
+    this.widgets = [{
+      x: cx - 124, y: hy + 2, w: 248, h: 22, gold: true, label: '生成识别码并登录',
+      onClick: function () { self.nameLogin(); }
+    }, {
+      x: cx - 124, y: hy + 30, w: 248, h: 20, label: '离线登录（自己起个名字，无云存档）',
+      onClick: function () { self.offline(); }
+    }];
+  };
+  G.submit = function () {
+    if (this._env === 'web') this.nameLogin();
+  };
+  G.drawExtra = function (ui) {
+    if (this._env === 'web') this.drawFields(ui);
+    var cx = ui.w / 2;
+    if (this._env === 'toy') {
+      Font.center(ui.ctx, '当前在 B站 Toy 里：可以直接 B站 登录（授权后自动用 B站 昵称并生成识别码）', cx, 44, '#FB7299');
+      Font.center(ui.ctx, '也可以选择离线登录（自己想一个名字，不能用云存档）', cx, 62, '#A0A0A0');
+    } else if (this._env === 'web') {
+      Font.center(ui.ctx, '输入你的 B站 用户名 → 自动生成 8 位识别码并直接登录（玩家名 = 你输入的名字）', cx, 44, '#FB7299');
+      Font.center(ui.ctx, '登录后会显示你的 8 位识别码，记下或复制它，换设备粘贴「用识别码登录」也能登', cx, 62, '#A0A0A0');
+    }
+  };
+
+  // 识别码登录界面：去掉旧的「B站一键获取」弹窗按钮（网页里改用输入 B站 用户名）
+  if (typeof LoginScreen !== 'undefined' && LoginScreen.prototype && LoginScreen.prototype.layout) {
+    var lLay = LoginScreen.prototype.layout;
+    LoginScreen.prototype.layout = function () {
+      var r = lLay.call(this);
+      try {
+        this.widgets = (this.widgets || []).filter(function (w) { return !(w && w.label === 'B站一键获取'); });
+        var b = this.widgets.find(function (w) { return w && w.label === '用识别码登录'; });
+        if (b) { var cx = this.game.ui.w / 2; b.x = cx - 100; b.w = 200; }
+      } catch (e) {}
+      return r;
+    };
+  }
+})();
+// ============================================================================================
+// 原版 Minecraft Java 服务器连接（离线模式 · 网关自动识别版本）
+// 浏览器不能直连 TCP：服务器端 mcbridge.js（mineflayer）连目标服务器，把地形/聊天转成 JSON 推过来；
+// 浏览器端走和 /api 同样的 HTTPS 长轮询（/api/mc/session、/api/mc/poll、/api/mc/cmd），不依赖 WebSocket。
+// 客户端在本地的平坦世界（256 高，MIN_Y=0）里铺上地形方块，走动用本地物理，聊天发给服务器。
+// ============================================================================================
+(function () {
+  'use strict';
+  if (window.__tmcExternalJavaLoaded) return; window.__tmcExternalJavaLoaded = true;
+  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name', DEFAULT_HOST = 'https://play.catmeowgo.top';
+  function mapY(sy) {
+    try {
+      if (typeof MIN_Y === 'number' && typeof HEIGHT === 'number') {
+        var ty = sy - MIN_Y;
+        return (ty >= 0 && ty < HEIGHT) ? ty : -1;
+      }
+    } catch (e) {}
+    return (sy >= 0 && sy < 256) ? sy : -1;
+  }
+  var ext = window.__tmcExternal = {
+    active: false, game: null, screen: null, queue: [], deferred: [], applying: false, ready: false, spawn: null, health: null, food: null,
+    stats: { blocks: 0, unknown: {} }, _idcache: {},
+    base: '', sid: null, seq: 0, polling: false, stopped: false,
+    idOf: function (nm) {
+      var c = this._idcache; if (nm in c) return c[nm];
+      var id = 0;
+      try {
+        if (typeof BID !== 'undefined') {
+          id = BID[nm] || 0;
+          if (!id) {
+            var tries = [];
+            if (nm.indexOf('waxed_') === 0) tries.push(nm.slice(6));
+            if (nm === 'grass_block') tries.push('grass');
+            if (nm === 'short_grass') tries.push('grass', 'tall_grass');
+            if (nm === 'flowing_water') tries.push('water');
+            if (nm === 'flowing_lava') tries.push('lava');
+            if (nm === 'snow') tries.push('snow_layer');
+            if (nm === 'wall_torch') tries.push('torch');
+            if (/^potted_/.test(nm)) tries.push('flower_pot');
+            for (var i = 0; i < tries.length && !id; i++) id = BID[tries[i]] || 0;
+          }
+        }
+      } catch (e) {}
+      if (!id && nm) this.stats.unknown[nm] = (this.stats.unknown[nm] || 0) + 1;
+      c[nm] = id; return id;
+    },
+    syncEntities: function () {
+      var g = this.game; if (!g || !g.world || g.state !== 'play') return;
+      if (typeof NetPlayer === 'undefined' || typeof createMob === 'undefined') return;
+      var list = this.entities || [], map = this.entMap || (this.entMap = new Map()), seen = {};
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i]; if (!m || m.id == null) continue;
+        if (m.k === 'item') {
+          var iy = mapY(m.y); if (iy < 0) iy = mapY(64);
+          var ie = map.get(m.id);
+          if (!ie) {
+            try {
+              if (typeof ItemEntity === 'undefined' || typeof ITEM_KEY === 'undefined' || ITEM_KEY[m.n] === undefined) continue;
+              ie = new ItemEntity(g, m.x, iy, m.z, { id: ITEM_KEY[m.n], count: 1 }, [0, 0, 0]);
+              ie.netId = m.id; ie.remote = true; ie.persistent = true; ie.alwaysTick = true; ie.tick = netItemTick; ie.pickup = 1e9;
+              ie.netPos = [m.x, iy, m.z]; ie.lerpN = 3; g.entities.push(ie); map.set(m.id, ie);
+            } catch (e) { continue; }
+          } else { ie.netPos = [m.x, iy, m.z]; ie.lerpN = 3; }
+          seen[m.id] = 1; continue;
+        }
+        if (m.k !== 'player' && m.k !== 'mob') continue;
+        var py = mapY(m.y); if (py < 0) py = mapY(64);
+        var e = map.get(m.id);
+        if (!e) {
+          try {
+            if (m.k === 'player') { e = new NetPlayer(g, m.x, py, m.z, m.n || '玩家'); e.customName = m.n || '玩家'; }
+            else { if (typeof NET_MOBS === 'undefined' || !NET_MOBS.has(m.n)) continue; e = createMob(g, m.n, m.x, py, m.z); }
+            e.netId = m.id; e.remote = true; e.persistent = true; e.alwaysTick = true; e.tick = netEntityTick;
+            e.netPos = [m.x, py, m.z]; e.lerpN = 3;
+            e.netYaw = e.yaw = e.bodyYaw = e.prevBodyYaw = toYaw(m.yaw || 0); e.netPitch = 0; e.hurt = function () { return false; };
+            g.entities.push(e); map.set(m.id, e);
+          } catch (err) { continue; }
+        } else {
+          e.netPos = [m.x, py, m.z]; e.lerpN = 3; e.netYaw = toYaw(m.yaw || 0);
+        }
+        seen[m.id] = 1;
+      }
+      var self = this;
+      map.forEach(function (e, id) { if (!seen[id]) { try { e.dead = true; var k = g.entities.indexOf(e); if (k >= 0) g.entities.splice(k, 1); } catch (err) { } map.delete(id); } });
+    },
+    clearEntities: function () {
+      var g = this.game, map = this.entMap;
+      if (map && g && g.entities) map.forEach(function (e) { try { e.dead = true; var k = g.entities.indexOf(e); if (k >= 0) g.entities.splice(k, 1); } catch (err) { } });
+      this.entMap = null; this.entities = [];
+    },
+    applyOne: function (x, sy, z, nm) {
+      var g = this.game; if (!g || !g.world) return false;
+      var id = nm ? this.idOf(nm) : 0; if (nm && !id) return true;
+      var ty = mapY(sy); if (ty < 0) return true;
+      try { if (g.world.getChunk && !g.world.getChunk((x | 0) >> 4, (z | 0) >> 4)) return false; } catch (e) { return false; }
+      try { g.world.setBlock(x | 0, ty, z | 0, id, 0, 1); if (id) this.stats.blocks++; } catch (e) { return false; }
+      return true;
+    },
+    schedule: function () {
+      if (this.applying) return; var self = this; this.applying = true;
+      (function step() {
+        if (!self.ready || !self.game || self.game.state !== 'play') {
+          if (self.queue.length && self.active) { requestAnimationFrame(step); return; }
+          self.applying = false; return;
+        }
+        var n = 0, q = self.queue;
+        while (q.length && n < 600) { var e = q.shift(); if (self.applyOne(e[0], e[1], e[2], e[3]) === false) self.deferred.push(e); n++; }
+        // 区块还没在本地世界里加载出来的方块先攒着，等玩家被传送到服务器出生点、区块加载好再补上
+        if (self.deferred.length) {
+          var d = self.deferred, keep = [], m = 0;
+          for (; m < d.length && m < 1500; m++) { if (self.applyOne(d[m][0], d[m][1], d[m][2], d[m][3]) === false) keep.push(d[m]); }
+          if (m < d.length) keep = keep.concat(d.slice(m));
+          self.deferred = keep;
+        }
+        if (q.length || self.deferred.length) requestAnimationFrame(step); else self.applying = false;
+      })();
+    },
+    send: function (o) {
+      try {
+        if (!this.sid || !this.base) return;
+        fetch(this.base + (this.api || '/api/mc') + '/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ sid: this.sid }, o)), keepalive: true }).catch(function () {});
+      } catch (e) {}
+    },
+    close: function () { this.clearEntities();
+      var had = this.sid, base = this.base;
+      this.active = false; this.ready = false; this.stopped = true; this.sid = null; this.polling = false;
+      if (had && base) { try { fetch(base + (this.api || '/api/mc') + '/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: had, t: 'quit' }), keepalive: true }).catch(function () {}); } catch (e) {} }
+    },
+    poll: function () {
+      if (this.stopped || !this.active || !this.sid || this.polling) return;
+      var self = this, sid = this.sid; this.polling = true;
+      fetch(this.base + (this.api || '/api/mc') + '/poll?sid=' + encodeURIComponent(sid) + '&since=' + this.seq + '&wait=12000', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          self.polling = false;
+          if (self.stopped || !self.active || self.sid !== sid) return;
+          if (!j || j.gone || j.ok === false) {
+            self.active = false; self.ready = false; self.sid = null;
+            if (self.screen && self.game && self.game.ui && self.game.ui.screen === self.screen) { self.screen.busy = false; self.screen.say('与网关的连接已断开', true); }
+            return;
+          }
+          var msgs = j.msgs || [];
+          for (var i = 0; i < msgs.length; i++) { try { self.dispatch(msgs[i]); } catch (e) {} }
+          self.seq = (typeof j.next === 'number') ? j.next : self.seq + msgs.length;
+          self.poll();
+        })
+        .catch(function () {
+          self.polling = false;
+          if (self.stopped || !self.active || self.sid !== sid) return;
+          setTimeout(function () { self.poll(); }, 1500);
+        });
+    },
+    dispatch: function (m) {
+      if (!m || typeof m !== 'object') return;
+      var self = this, screen = this.screen, onScreen = screen && this.game && this.game.ui && this.game.ui.screen === screen;
+      if (m.t === 'log') { if (onScreen) screen.say(m.msg || ''); return; }
+      if (m.t === 'error') { if (onScreen) { screen.busy = false; screen.say('出错：' + (m.msg || ''), true); } ext.active = false; return; }
+      if (m.t === 'kicked') { ext.active = false; if (onScreen) { screen.busy = false; screen.say('被服务器踢出：' + (m.reason || ''), true); } return; }
+      if (m.t === 'end') { ext.active = false; ext.ready = false; if (onScreen && m.reason !== 'quit' && m.reason !== 'bye') { screen.busy = false; screen.say('已断开' + (m.reason ? '：' + m.reason : ''), true); } return; }
+      if (m.t === 'spawn') { ext.spawn = m; if (onScreen) screen.say('已进入世界（' + m.version + '），正在生成世界…（这一步可能要几秒）'); screen.startWorld(m); return; }
+      if (m.t === 'chunk') {
+        var data = m.data, pal = m.pal;
+        for (var i = 0; i < data.length; i += 4) ext.queue.push([data[i], data[i + 1], data[i + 2], pal[data[i + 3]]]);
+        if (ext.ready) ext.schedule(); return;
+      }
+      if (m.t === 'digfx') {
+        try { var gx = ext.game; if (gx && gx.particles && gx.world) { var wy = mapY(m.y); var old = gx.world.getBlock(m.x, wy, m.z); if (old) gx.particles.blockBreak(m.x, wy, m.z, old, 0); } } catch (e) {}
+        return;
+      }
+      if (m.t === 'block') {
+        if (ext.ready) ext.applyOne(m.x, m.y, m.z, (m.name === 'air' || m.name === 'cave_air' || m.name === 'void_air') ? '' : m.name);
+        return;
+      }
+      if (m.t === 'death') {
+        var gd = ext.game;
+        if (gd && gd.state === 'play') {
+          try { gd.onPlayerDeath && gd.onPlayerDeath(null); } catch (e) {}
+          try { gd.ui.message('你在原版服务器里死亡了', '#FF5555'); } catch (e) {}
+        }
+        return;
+      }
+      if (m.t === 'respawn') {
+        var gr = ext.game;
+        if (gr && gr.state === 'play') {
+          try { gr.respawn && gr.respawn(); } catch (e) {}
+          try { var pr = gr.player, pyr = mapY(m.y); if (pyr < 0) pyr = mapY(64); pr.pos = [m.x, pyr + 2, m.z]; if (pr.prev) pr.prev = [m.x, pyr + 2, m.z]; if ('vy' in pr) pr.vy = 0; } catch (e) {}
+          try { gr.ui.message('已重生', '#7FFF7F'); } catch (e) {}
+        }
+        return;
+      }
+      if (m.t === 'state') { ext.health = m.health; ext.food = m.food; return; }
+      if (m.t === 'entities') { ext.entities = m.list || []; ext.syncEntities(); return; }
+      if (m.t === 'inv') { ext.inv = m.items || []; return; }
+      if (m.t === 'chat' || m.t === 'sys') {
+        var game = ext.game;
+        if (game && game.state === 'play' && game.ui && game.ui.message) { try { game.ui.message(String(m.text || '').slice(0, 220), m.t === 'sys' ? '#AAAAAA' : '#FFFFFF'); } catch (e) {} }
+        return;
+      }
+    }
+  };
+  // 定时把当前位置报给服务端（区块实时流式加载 + 其他玩家看到你移动）
+  setInterval(function () {
+    if (!(ext.active && ext.ready && ext.enteredPlay && ext.game && ext.game.state === 'play')) return;
+    try { var p = ext.game.player.pos; ext.send({ t: 'pos', x: Math.round(p[0] * 10) / 10, y: Math.round(p[1] * 10) / 10, z: Math.round(p[2] * 10) / 10 }); } catch (e) {}
+  }, 700);
+  // 离开外服世界（回到标题界面）时断开连接
+  setInterval(function () {
+    if (ext.active && ext.enteredPlay && ext.game && ext.game.state === 'title') { ext.close(); ext.queue.length = 0; }
+  }, 1000);
+
+  // 聊天栏接管：外服世界里 T/命令都发给原版服务器
+  try {
+    var _origRunCommand = runCommand;
+    runCommand = function (g, text) {
+      if (ext.active && ext.ready && g === ext.game) {
+        text = String(text || '').trim(); if (!text) return;
+        ext.send({ t: 'chat', text: text }); return;
+      }
+      return _origRunCommand(g, text);
+    };
+  } catch (e) {}
+
+  class ExternalServerScreen extends FormScreen {
+    constructor(game, parent) {
+      super(game, '原版 Java 服务器');
+      this.parent = parent; this.titleY = 20;
+      try { this.host = localStorage.getItem(LS_HOST) || DEFAULT_HOST; } catch (e) { this.host = DEFAULT_HOST; }
+      var nm = '';
+      try { if (typeof Account !== 'undefined' && Account.loggedIn && Account.name) nm = String(Account.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16); } catch (e) {}
+      try { nm = localStorage.getItem(LS_NAME) || nm; } catch (e) {}
+      if (!nm || nm.length < 3) nm = 'Player' + Math.floor(Math.random() * 900 + 100);
+      this.pname = nm; this.status = null; this.busy = false;
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, self = this; this.fields = {};
+      this.addField('host', cx - 170, 56, 230, '服务器地址：mc.example.com:25565 或 TinyCat 的 http(s)://地址', 110, function (v) { return String(v).replace(/[^A-Za-z0-9._:\-\[\]/]/g, '').slice(0, 110); });
+      this.addField('pname', cx - 170, 104, 160, '离线玩家名（3-16 位英文/数字/下划线）', 16, nameOnly);
+      this.widgets = [
+        { x: cx + 68, y: 56, w: 100, h: 20, label: '查询服务器', enabled: !this.busy, onClick: function () { self.query(); } },
+        { x: cx + 68, y: 104, w: 100, h: 20, gold: true, label: '进入服务器', enabled: !this.busy && !!this.status, onClick: function () { self.enter(); } },
+        { x: 4, y: u.h - 24, w: 64, h: 20, label: '返回', onClick: function () { self.back(); } }
+      ];
+    }
+    submit() { this.query(); }
+    parseHost() {
+      var raw = String(this.host || '').trim();
+      var dm = /^(https?:\/\/[^\s]+)$/i.exec(raw);
+      if (dm) { var d = dm[1].replace(/\/+$/, ''); return { host: d, port: 0, full: d.replace(/^https?:\/\//i, ''), direct: d }; }
+      var s = raw.replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
+      var host = s, port = 25565; var m = /^\[([^\]]+)\](?::(\d+))?$/.exec(s) || /^([^:]+)(?::(\d+))?$/.exec(s);
+      if (m) { host = m[1]; if (m[2]) port = +m[2]; }
+      return { host: host, port: port, full: host + (port && port !== 25565 ? ':' + port : '') };
+    }
+    query() {
+      var self = this, h = this.parseHost();
+      if (!h.host) { this.say('先填服务器地址', true); return; }
       var direct = !!h.direct;
       if (!direct && !RoomService.base()) { this.say('没有配置服务器地址（js/netconfig.js）', true); return; }
       this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
