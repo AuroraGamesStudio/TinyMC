@@ -745,6 +745,30 @@ async function mojangSkin(name) {
   return val;
 }
 
+// ---- 模组商店：玩家上传的模组（dataJs / codeJs / textures）存在 clouddata/mods/<id>.json ----
+function modsStoreList() {
+  const dir = path.join(CONFIG.cloudDir, 'mods');
+  const out = [];
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.endsWith('.json')) continue;
+      const m = readJson(path.join(dir, f), null);
+      if (m && m.id) out.push({
+        id: m.id,
+        name: m.name || m.id,
+        author: m.author || '',
+        desc: m.desc || '',
+        version: m.version || '',
+        downloads: m.downloads | 0,
+        size: m.size || 0,
+        at: m.at || 0
+      });
+    }
+  } catch (e) {}
+  out.sort((a, b) => (b.downloads - a.downloads) || (b.at - a.at));
+  return out;
+}
+
 const server = http.createServer(async (req, res) => {
   let url;
   try {
@@ -920,6 +944,90 @@ const server = http.createServer(async (req, res) => {
     if (!who) return json(res, 401, { error: '没有身份（先在游戏里填玩家名）' });
     return json(res, 200, shareholdersAction(p.slice('/api/account/shareholders/'.length), who.name));
   }
+  // ---- 模组商店 ----
+  if (p === '/api/mods' && req.method === 'GET') {
+    const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+    let list = modsStoreList();
+    if (q) list = list.filter(m => (m.name + ' ' + m.desc + ' ' + m.author + ' ' + m.id).toLowerCase().includes(q));
+    return json(res, 200, { mods: list });
+  }
+  if (p === '/api/mods' && req.method === 'POST') {
+    try {
+      const raw = await readBody(req, 8 * 1024 * 1024);
+      const body = jsonBody(raw);
+      const who = identityOf(body._t);
+      if (!who) return json(res, 401, { error: '没有身份（先在「皮肤和装饰」里填玩家名）' });
+      const dataJs = typeof body.dataJs === 'string' ? body.dataJs : '';
+      const codeJs = typeof body.codeJs === 'string' ? body.codeJs : '';
+      if (!dataJs && !codeJs) return json(res, 400, { error: '模组里没有 data.js 或 code.js' });
+      const name = String(body.name || '').trim().slice(0, 30);
+      if (!name) return json(res, 400, { error: '模组要有名字' });
+      const id = String(body.id || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 32);
+      if (!/^[a-z][a-z0-9_]{1,31}$/.test(id)) return json(res, 400, { error: '模组 ID 要小写字母开头，只能有 a-z 0-9 _（2-32 位）' });
+      if (id === 'maomao') return json(res, 400, { error: '这个 ID 不能用' });
+      fs.mkdirSync(path.join(CONFIG.cloudDir, 'mods'), { recursive: true });
+      const file = path.join(CONFIG.cloudDir, 'mods', id + '.json');
+      const old = readJson(file, null);
+      if (old && String(old.by || '').toLowerCase() !== who.name.toLowerCase()) return json(res, 409, { error: '这个模组 ID 已经被别人用了，换一个 ID' });
+      const textures = {};
+      let tlen = 0;
+      if (body.textures && typeof body.textures === 'object') {
+        for (const k of Object.keys(body.textures).slice(0, 64)) {
+          const v = body.textures[k];
+          if (typeof v !== 'string') continue;
+          tlen += v.length;
+          if (tlen > 6 * 1024 * 1024) break;
+          textures[String(k).slice(0, 64)] = v.slice(0, 4 * 1024 * 1024);
+        }
+      }
+      const rec = {
+        id,
+        name,
+        desc: String(body.desc || '').slice(0, 300),
+        version: String(body.version || '1.0').slice(0, 20),
+        author: String(body.author || who.name).slice(0, 20),
+        dataJs: dataJs.slice(0, 2 * 1024 * 1024),
+        codeJs: codeJs.slice(0, 2 * 1024 * 1024),
+        textures,
+        by: who.name,
+        at: Date.now(),
+        downloads: old ? old.downloads | 0 : 0
+      };
+      rec.size = Buffer.byteLength(JSON.stringify(rec));
+      writeJson(file, rec);
+      return json(res, 200, { ok: true, id, size: rec.size });
+    } catch (e) {
+      return json(res, 500, { error: (e && e.message) || '上传失败' });
+    }
+  }
+  if (p.startsWith('/api/mods/')) {
+    const seg = p.slice('/api/mods/'.length).split('/');
+    const id = seg[0] || '', action = seg[1] || '';
+    if (!/^[a-z][a-z0-9_]{1,31}$/.test(id)) return json(res, 400, { error: '模组 ID 不对' });
+    const file = path.join(CONFIG.cloudDir, 'mods', id + '.json');
+    if (action === 'download') {
+      const m = readJson(file, null);
+      if (!m) return json(res, 404, { error: '商店里没有这个模组' });
+      m.downloads = (m.downloads | 0) + 1;
+      try { writeJson(file, m); } catch (e) {}
+      return json(res, 200, { mod: {
+        id: m.id, name: m.name, author: m.author || '', desc: m.desc || '', version: m.version || '',
+        dataJs: m.dataJs || '', codeJs: m.codeJs || '', textures: m.textures || {}
+      } });
+    }
+    if (action === 'delete') {
+      let raw = Buffer.alloc(0);
+      try { raw = await readBody(req, 65536); } catch (e) {}
+      const who = identityOf(jsonBody(raw)._t);
+      const m = readJson(file, null);
+      if (!m) return json(res, 404, { error: '商店里没有这个模组' });
+      if (!who || who.name.toLowerCase() !== String(m.by || '').toLowerCase()) return json(res, 403, { error: '只有上传的人能删除' });
+      try { fs.rmSync(file, { force: true }); } catch (e) {}
+      return json(res, 200, { ok: true });
+    }
+    return json(res, 404, { error: 'not found' });
+  }
+
   // 旧「服务器托管房间」的接口：这一版联机走本地房间（/p2p），这里给出明确提示
   if (p === '/api/capacity') {
     return json(res, 200, { max: 0, sizes: {}, reason: '这一版联机用「本地房间」：进单人世界后按 Esc →「开房间」' });

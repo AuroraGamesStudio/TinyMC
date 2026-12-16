@@ -742,6 +742,19 @@ def main():
 
 
     # 原文里 __GENWORKER_TAIL = "'use strict'... 的转义丢了（\. 变成了 .）：把开头那个 ' 补回 \'
+    # 模板里的「用户模组」加载器（数据段 / 代码段）读的是改名后的旧键 TinyMC-usermods：
+    # 那是同源猫猫激战写模组的地方。改成读当前键 tinymc-usermods（modapi / 模组导入 / 模组商店 用的），并跳过被禁用的模组
+    old_get = "JSON.parse(localStorage.getItem('TinyMC-usermods') || '[]') || []"
+    new_get = ("(JSON.parse(localStorage.getItem('tinymc-usermods') || '[]') || []).filter(function (m) { "
+               "try { return m && (JSON.parse(localStorage.getItem('tinymc-usermods-off') || '[]') || []).indexOf(m.id) < 0; } "
+               "catch (e) { return !!m; } })")
+    n_rep = new_html.count(old_get)
+    if n_rep:
+        new_html = new_html.replace(old_get, new_get)
+        print(f"用户模组加载器：改读 tinymc-usermods 并跳过已禁用模组（{n_rep} 处）")
+    else:
+        print("警告：没找到模板里的用户模组加载器旧键引用")
+
     bad = 'window.__GENWORKER_TAIL = "\''
     if bad in new_html:
         new_html = new_html.replace(bad, 'window.__GENWORKER_TAIL = "\\\'', 1)
