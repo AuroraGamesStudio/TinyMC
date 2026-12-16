@@ -2203,12 +2203,12 @@
             if (m.k === 'player') { e = new NetPlayer(g, m.x, py, m.z, m.n || '玩家'); e.customName = m.n || '玩家'; }
             else { if (typeof NET_MOBS === 'undefined' || !NET_MOBS.has(m.n)) continue; e = createMob(g, m.n, m.x, py, m.z); }
             e.netId = m.id; e.remote = true; e.persistent = true; e.alwaysTick = true; e.tick = netEntityTick;
-            e.netPos = [m.x, py, m.z]; e.lerpN = 2;
+            e.netPos = [m.x, py, m.z]; e.lerpN = 3;
             e.netYaw = e.yaw = e.bodyYaw = e.prevBodyYaw = toYaw(m.yaw || 0); e.netPitch = 0; e.hurt = function () { return false; };
             g.entities.push(e); map.set(m.id, e);
           } catch (err) { continue; }
         } else {
-          e.netPos = [m.x, py, m.z]; e.lerpN = 2; e.netYaw = toYaw(m.yaw || 0);
+          e.netPos = [m.x, py, m.z]; e.lerpN = 3; e.netYaw = toYaw(m.yaw || 0);
         }
         seen[m.id] = 1;
       }
