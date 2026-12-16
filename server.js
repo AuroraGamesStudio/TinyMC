@@ -573,6 +573,37 @@ function binary(res, code, buf) {
   res.end(buf);
 }
 
+// ---- Toy 内嵌令牌（给 catmeowgo.top/mc 页面用）----
+// B 站的 Toy 外壳页（www.bilibili.com/toy/newtinymc）被 iframe 嵌入时会强制跳回顶层；
+// 真正的游戏页在 www.bilibilitoy.com/toy/newtinymc/<版本>/index.html?_tk=...，只要求必须被 iframe 嵌入。
+// 这个 _tk 链接需要先用访问密码过 B 站的 /toy/verify，所以放在服务器上换（Cloudflare 的 IP 会被 412 风控）。
+const TOY_EMBED = { slug: 'newtinymc', password: 'catmeowgo', cache: { url: '', at: 0 } };
+async function mintToyToken() {
+  const now = Date.now();
+  if (TOY_EMBED.cache.url && now - TOY_EMBED.cache.at < 40000) return TOY_EMBED.cache.url;
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+  const page = 'https://www.bilibili.com/toy/' + TOY_EMBED.slug + '/index.html';
+  const vr = await fetch('https://www.bilibili.com/toy/verify', {
+    method: 'POST',
+    headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Referer: page, Origin: 'https://www.bilibili.com' },
+    body: 'slug=' + encodeURIComponent(TOY_EMBED.slug) + '&password=' + encodeURIComponent(TOY_EMBED.password),
+    signal: AbortSignal.timeout(8000)
+  });
+  const vt = await vr.text();
+  let vok = false;
+  try { const j = JSON.parse(vt); vok = !!(j && ((j.data && j.data.ok) || j.ok) && (j.code === 0 || j.code === undefined)); } catch (e) {}
+  if (!vok) throw new Error('verify failed ' + vr.status + ' ' + vt.slice(0, 120));
+  const setc = typeof vr.headers.getSetCookie === 'function' ? vr.headers.getSetCookie() : [];
+  const cookie = setc.map(c => c.split(';')[0]).join('; ');
+  const sr = await fetch(page, { headers: { 'User-Agent': UA, Referer: page, Cookie: cookie }, signal: AbortSignal.timeout(8000) });
+  const html = await sr.text();
+  const m = html.match(/https:\/\/www\.bilibilitoy\.com\/toy\/newtinymc\/[^"'\s]+\?_tk=[^"'\s]+/);
+  if (!m) throw new Error('token not found (status ' + sr.status + ', len ' + html.length + ')');
+  const u = m[0].replace(/&amp;/g, '&');
+  TOY_EMBED.cache = { url: u, at: now };
+  return u;
+}
+
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     const parts = [];
@@ -645,6 +676,16 @@ const server = http.createServer(async (req, res) => {
       memMB: Math.round(process.memoryUsage().rss / 1048576),
       cloud: CLOUD.ready
     });
+  }
+
+  // ---- Toy 内嵌令牌 ----
+  if (p === '/api/toytoken') {
+    try {
+      const u = await mintToyToken();
+      return json(res, 200, { ok: true, url: u });
+    } catch (e) {
+      return json(res, 200, { ok: false, error: String(e && e.message || e) });
+    }
   }
 
   // ---- 云存档 ----
