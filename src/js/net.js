@@ -5253,6 +5253,21 @@ Game.prototype.requestMode = function (m) {
       if (m.t === 'chunk') {
         var data = m.data, pal = m.pal;
         for (var i = 0; i < data.length; i += 4) ext.queue.push([data[i], data[i + 1], data[i + 2], pal[data[i + 3]]]);
+        // 地下深层填充（石头层一直铺到基岩上方），避免挖下去就是虚空
+        if (m.deep && m.deep.hs) {
+          try {
+            var dg = ext.game, stoneId = ext.idOf(m.deep.name || 'stone');
+            if (dg && dg.world && stoneId) {
+              var wd = dg.world, bx = m.cx * 16, bz = m.cz * 16;
+              for (var dlz = 0; dlz < 16; dlz++) for (var dlx = 0; dlx < 16; dlx++) {
+                var top = (m.deep.hs[dlz * 16 + dlx] | 0) - 25; if (top < 1) continue;
+                var wx2 = bx + dlx, wz2 = bz + dlz;
+                if (wd.getChunk && !wd.getChunk(wx2 >> 4, wz2 >> 4)) continue;
+                for (var y2 = 1; y2 <= top && y2 < 256; y2++) { try { wd.setBlock(wx2, y2, wz2, stoneId, 0, 1); } catch (e3) {} }
+              }
+            }
+          } catch (e2) {}
+        }
         if (ext.ready) ext.schedule(); return;
       }
       if (m.t === 'digfx') {
