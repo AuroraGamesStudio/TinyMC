@@ -109,39 +109,87 @@ const NewsBoard = {
       this.err = e.message;
     }
   },
-  // a paragraph with **bold** in it, wrapped to w: lines of runs [{ t, b }] (an unpaired ** stays as it is)
-  rich(para, w) {
-    const runs = [],
-      parts = String(para).split('**');
-    if (parts.length % 2 === 0) parts[parts.length - 2] += '**' + parts.pop();
-    parts.forEach((t, i) => {
-      if (t) runs.push({
-        t,
-        b: i % 2 === 1
-      });
-    });
-    const lines = [];
-    let line = [],
-      lw = 0;
-    for (const r of runs) for (const ch of r.t) {
+  // 行内 Markdown 解析：**加粗**、*斜体*、_斜体_、`代码`、[链接](url)、![图片](url)、~~删除线~~
+  inlineRuns(text) {
+    const runs = [];
+    const push = (t, style) => {
+      if (!t) return;
+      const last = runs[runs.length - 1];
+      if (last && last.style === style) last.t += t;else runs.push({ t, style });
+    };
+    const re = /(\*\*[^*]+\*\*|!\[[^\]]*\]\([^)]*\)|\[[^\]]*\]\([^)]*\)|`[^`]+`|~~[^~]+~~|\*[^*]+\*|_[^_]+_)/g;
+    let last = 0, m;
+    while ((m = re.exec(String(text || '')))) {
+      if (m.index > last) push(String(text).slice(last, m.index), 'plain');
+      const tok = m[0];
+      if (tok.startsWith('**')) push(tok.slice(2, -2), 'bold');
+      else if (tok.startsWith('![')) push('[' + (tok.match(/!\[([^\]]*)\]/)[1] || '图片') + ']', 'link');
+      else if (tok.startsWith('[')) push(tok.match(/\[([^\]]*)\]/)[1], 'link');
+      else if (tok.startsWith('`')) push(tok.slice(1, -1), 'code');
+      else if (tok.startsWith('~~')) push(tok.slice(2, -2), 'strike');
+      else push(tok.slice(1, -1), 'italic');
+      last = re.lastIndex;
+    }
+    if (last < String(text || '').length) push(String(text).slice(last), 'plain');
+    return runs;
+  },
+  // 把一行按宽度折行，保留各自的样式；kind/indent 随行一起带上
+  wrapLine(line, w) {
+    const out = [];
+    let cur = [], lw = 0;
+    for (const r of line.runs) for (const ch of r.t) {
       const cw = Font.width(ch);
-      if (lw + cw > w && line.length) {
-        lines.push(line);
-        line = [];
+      if (lw + cw > w && cur.length) {
+        out.push({ runs: cur, kind: line.kind, indent: line.indent });
+        cur = [];
         lw = 0;
       }
-      const last = line[line.length - 1];
-      if (last && last.b === r.b) last.t += ch;else line.push({
-        t: ch,
-        b: r.b
-      });
+      const last = cur[cur.length - 1];
+      if (last && last.style === r.style) last.t += ch;else cur.push({ t: ch, style: r.style });
       lw += cw;
     }
-    if (line.length) lines.push(line);
+    if (cur.length) out.push({ runs: cur, kind: line.kind, indent: line.indent });
+    return out;
+  },
+  // 整篇正文：识别标题 / 列表 / 引用 / 分隔线，折成渲染用的行（null 为空行）
+  parseBody(body, w) {
+    const lines = [];
+    for (const raw of String(body || '').split('\n')) {
+      let m;
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(raw)) {
+        lines.push(null);
+        continue;
+      }
+      let line = { runs: [], kind: null, indent: 0 };
+      if ((m = raw.match(/^\s{0,3}###\s+(.*)/))) line.kind = 'h3', line.runs = this.inlineRuns(m[1]);
+      else if ((m = raw.match(/^\s{0,3}##\s+(.*)/))) line.kind = 'h2', line.runs = this.inlineRuns(m[1]);
+      else if ((m = raw.match(/^\s{0,3}#\s+(.*)/))) line.kind = 'h1', line.runs = this.inlineRuns(m[1]);
+      else if ((m = raw.match(/^\s*[-*+]\s+(.*)/))) line.kind = 'bullet', line.indent = 4, line.runs = [{ t: '• ', style: 'plain' }, ...this.inlineRuns(m[1])];
+      else if ((m = raw.match(/^\s*\d+[.)]\s+(.*)/))) line.kind = 'order', line.indent = 4, line.runs = this.inlineRuns(raw.trim());
+      else if ((m = raw.match(/^\s*>\s?(.*)/))) line.kind = 'quote', line.indent = 4, line.runs = this.inlineRuns(m[1]);
+      else if (!raw.trim()) { lines.push(null); continue; }
+      else line.runs = this.inlineRuns(raw);
+      lines.push(...this.wrapLine(line, w));
+    }
     return lines;
   },
+  // 去掉 Markdown 标记后的纯文本（编辑预览用）
   plain(t) {
-    return String(t || '').replace(/\*\*/g, '');
+    return String(t || '')
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '[$1]')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/[*_`~]/g, '');
+  },
+  // 行内样式 / 块级类型对应的文字颜色
+  runColor(run, kind) {
+    if (run.style === 'code') return '#9FE8A0';
+    if (run.style === 'link') return '#6EC6FF';
+    if (run.style === 'bold') return '#FFD24A';
+    if (kind === 'h1' || kind === 'h2') return '#FFF0C8';
+    if (kind === 'quote') return '#B8B8B8';
+    if (run.style === 'strike') return '#808080';
+    if (run.style === 'italic') return '#D8D8D8';
+    return '#E8E8E8';
   },
   sorted(l) {
     return (l || []).slice().sort((a, b) => !!b.pin - !!a.pin || (b.at || 0) - (a.at || 0));
@@ -566,10 +614,7 @@ class NewsScreen extends MenuScreen {
     let y = 2;
     this.rows = [];
     for (const it of this.items()) {
-      const lines = [];
-      for (const para of String(it.body || '').split('\n')) {
-        if (!para.trim()) lines.push(null);else lines.push(...NewsBoard.rich(para, W));
-      }
+      const lines = NewsBoard.parseBody(it.body, W);
       const gh = it.gift && typeof Cosmetics !== 'undefined' && Cosmetics.info(it.gift) ? 32 : 0; // (the gift's row)
       const r = {
         it,
@@ -826,12 +871,13 @@ class NewsScreen extends MenuScreen {
       }
       if (r.gh) this.drawGift(ui, it, x0, y + 22, W, live);
       let ly = y + 23 + r.gh;
-      // (bold: gold, drawn twice half a pixel apart)
+      // (加粗：金色，错开半像素描两遍；其余样式按 Markdown 着色)
       for (const l of r.lines) {
-        let lx = x0;
-        if (l) for (const run of l) {
-          if (run.b) Font.draw(c, run.t, lx + 0.5, ly, '#FFD24A');
-          lx = Font.draw(c, run.t, lx, ly, run.b ? '#FFD24A' : '#E8E8E8');
+        let lx = x0 + (l ? (l.indent || 0) : 0);
+        if (l) for (const run of l.runs) {
+          const col = NewsBoard.runColor(run, l.kind);
+          if (run.style === 'bold') Font.draw(c, run.t, lx + 0.5, ly, col);
+          lx = Font.draw(c, run.t, lx, ly, col);
         }
         ly += 10;
       }
@@ -1273,7 +1319,7 @@ class NewsEditScreen extends FormScreen {
       b = this.box,
       body = this.ta ? this.ta.value : this.body;
     this.drawFields(ui);
-    Font.draw(c, fitText(`正文（可以分段，**两边加两个星号**是加粗，${body.length}/1000）`, b.w), b.x, b.y - 11, '#A0A0A0');
+    Font.draw(c, fitText(`正文支持 Markdown：# 标题、**加粗**、*斜体*、- 列表、[链接](url)、\`代码\`（${body.length}/1000）`, b.w), b.x, b.y - 11, '#A0A0A0');
     c.fillStyle = '#000';
     c.fillRect(b.x, b.y, b.w, b.h); // (behind the text box)
     for (const k of this.checks) {

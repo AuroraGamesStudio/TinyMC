@@ -669,9 +669,45 @@ const DEFAULT_NEWS = [{
   pin: true,
   imp: false,
   at: Date.parse('2026-12-16T00:00:00+08:00'),
-  body: '这一版 TinyMC Online 的联网功能都在自己的服务器上（api.catmeowgo.top/tinymc）：本地房间联机、云存档、公告、反馈、正版皮肤查询。\n想改公告内容，编辑服务器上的 clouddata/news.json（数组，字段 id/title/body/at/pin）。'
+  body: '这一版 TinyMC Online 的联网功能都在自己的服务器上（api.catmeowgo.top/tinymc）：本地房间联机、云存档、公告、反馈、正版皮肤查询。\n公告存放在服务器 `clouddata/news/` 目录下，**每条公告一个 .md 文件**，正文支持 Markdown 排版。'
 }];
+// 解析单条公告 .md：文件头用 --- 包裹的 key: value 写元数据，剩下的部分是 Markdown 正文
+function parseNewsMd(text, fileId) {
+  let meta = {}, body = String(text || '');
+  const m = body.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  if (m) {
+    for (const line of m[1].split(/\r?\n/)) {
+      const i = line.indexOf(':');
+      if (i > 0) meta[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    }
+    body = body.slice(m[0].length);
+  }
+  return {
+    id: meta.id || fileId,
+    title: meta.title || '',
+    at: Number(meta.at) || 0,
+    pin: meta.pin === '1' || meta.pin === 'true',
+    imp: meta.imp === '1' || meta.imp === 'true',
+    draft: meta.draft === '1' || meta.draft === 'true',
+    gift: meta.gift || null,
+    body: body.replace(/^\n+/, '')
+  };
+}
 function newsList() {
+  const dir = path.join(CONFIG.cloudDir, 'news');
+  const out = [];
+  try {
+    if (fs.existsSync(dir)) {
+      for (const f of fs.readdirSync(dir)) {
+        if (!/\.md$/i.test(f)) continue;
+        try {
+          out.push(parseNewsMd(fs.readFileSync(path.join(dir, f), 'utf8'), f.replace(/\.md$/i, '')));
+        } catch (e) {}
+      }
+    }
+  } catch (e) {}
+  if (out.length) return out;
+  // 兼容旧版 news.json
   const j = readJson(path.join(CONFIG.cloudDir, 'news.json'), null);
   if (Array.isArray(j)) return j;
   if (j && Array.isArray(j.list)) return j.list;
