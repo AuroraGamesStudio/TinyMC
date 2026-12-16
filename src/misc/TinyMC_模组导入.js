@@ -433,20 +433,24 @@
       this.layout();
     }
     layout() {
-      var u = this.game.ui, cx = u.w / 2, W = Math.min(240, u.w - 60), x = Math.floor(cx - W / 2);
+      var u = this.game.ui, cx = u.w / 2, W = Math.min(240, u.w - 24), x = Math.floor(cx - W / 2);
       this.fields = {};
-      var y = 60, self = this;
-      this.addField('name', x, y, W, '模组名称（必填）', 30); y += 34;
-      this.addField('id', x, y, W, '模组 ID（小写字母开头，a-z 0-9 _）', 32, function (v) { return v.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 32); }); y += 34;
-      this.addField('version', x, y, W, '版本（如 1.0）', 12); y += 34;
-      this.addField('author', x, y, W, '作者', 16); y += 34;
-      this.addField('desc', x, y, W, '简介', 100); y += 34;
+      var self = this;
+      // 紧凑排布：游戏界面只有约 240 高（按缩放算），要保证 5 个输入框 + 3 个按钮都在屏幕内
+      var rowH = u.h < 300 ? 26 : 30;
+      var y = 26;
+      this.addField('name', x, y, W, '模组名称（必填）', 30); y += rowH;
+      this.addField('id', x, y, W, '模组 ID（小写字母开头，a-z 0-9 _）', 32, function (v) { return v.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 32); }); y += rowH;
+      this.addField('version', x, y, W, '版本（如 1.0）', 12); y += rowH;
+      this.addField('author', x, y, W, '作者', 16); y += rowH;
+      this.addField('desc', x, y, W, '简介', 100); y += rowH + 2;
+      var bh = u.h < 300 ? 18 : 20, gap = u.h < 300 ? 3 : 5;
       this.widgets = [
-        { x: x, y: y + 6, w: W, h: 20, label: this.mod ? '已选：' + this.fileName + '（换一个）' : '选择模组文件（.tinymc / .zip / .js）', onClick: function () { self.pick(); } },
-        { x: x, y: y + 32, w: W, h: 20, gold: true, label: this.busy ? '正在上传…' : '上传到模组商店', onClick: function () { self.submit(); } },
-        { x: x, y: y + 58, w: W, h: 20, label: '返回', onClick: function () { self.back(); } }
+        { x: x, y: y, w: W, h: bh, label: this.mod ? '已选：' + fitText(this.fileName, W - 16) + '（换一个）' : '选择模组文件（.tinymc / .zip / .js）', onClick: function () { self.pick(); } },
+        { x: x, y: y + bh + gap, w: W, h: bh, gold: true, label: this.busy ? '正在上传…' : '上传到模组商店', onClick: function () { self.submit(); } },
+        { x: x, y: y + (bh + gap) * 2, w: W, h: bh, label: '返回', onClick: function () { self.back(); } }
       ];
-      this.fileY = y + 6;
+      this.fileY = y;
     }
     pick() {
       var self = this;
@@ -520,10 +524,14 @@
       });
     }
     drawExtra(ui) {
+      // 提示文字画在最底下一行（drawFields 自己的 note 位置会压到按钮，先藏起来）
+      var note = this.note, col = this.noteColor;
+      this.note = '';
       this.drawFields(ui);
-      if (this.note) Font.center(ui.ctx, fitText(this.note, ui.w - 16), ui.w / 2, ui.h - 44, this.noteColor);
+      this.note = note; this.noteColor = col;
+      if (note) Font.center(ui.ctx, fitText(note, ui.w - 16), ui.w / 2, ui.h - 11, col);
     }
-    back() { this.game.ui.hideInput && this.game.ui.hideInput(); this.game.ui.open(this.parent); }
+    back() { this.game.ui.hideInput && this.game.ui.hideInput(); this.game.ui.open(this.parent || new ModsScreen(this.game, null)); }
     onEsc() { this.back(); }
   }
 
@@ -571,4 +579,513 @@
   window.addEventListener('pointerdown', steal, true);
   setTimeout(steal, 300);
   setTimeout(steal, 1200);
+})();
+
+// ===========================================================================
+// 好友系统 UI —— 沿用「猫猫激战」的好友服务器（api.catmeowgo.top 的 /api/friends/*、/api/chat/*）
+// 只给 TinyMC 客户端加界面：身份用离线账户的玩家名（openId = tinymc:<玩家名>，同一名字任何设备同一好友码）
+// ===========================================================================
+(function () {
+  if (window.__TMC_FRIENDS__) return;
+  window.__TMC_FRIENDS__ = true;
+  var BASE = 'https://api.catmeowgo.top';
+
+  function identity() {
+    var name = (typeof Account !== 'undefined' && Account.name) || 'Steve';
+    return { openId: 'tinymc:' + name, name: name };
+  }
+  function fapi(path, body) {
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 12000) : null;
+    var opt = { method: body ? 'POST' : 'GET', cache: 'no-store' };
+    if (body) { opt.headers = { 'Content-Type': 'application/json' }; opt.body = JSON.stringify(body); }
+    if (ctl) opt.signal = ctl.signal;
+    return fetch(BASE + path, opt).then(function (r) {
+      return r.text().then(function (t) {
+        var d = {};
+        try { d = JSON.parse(t || '{}'); } catch (e) {}
+        if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+        return d;
+      });
+    }, function (e) {
+      if (e && e.name === 'AbortError') throw new Error('好友服务器超时');
+      throw new Error('好友服务器连不上：' + (e && e.message || e));
+    });
+  }
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
+    } catch (e) {}
+    return Promise.resolve(false);
+  }
+  function hhmm(at) {
+    var d = new Date(at || Date.now());
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+
+  // ------------------------------------------------------------------ 好友主页
+  class FriendsScreen extends MenuScreen {
+    constructor(game, parent) {
+      super(game, '好友');
+      this.parent = parent || null;
+      this.titleY = 6;
+      this.blurBg = false;
+      this.bgDim = 0.7;
+      this.loading = true;
+      this.error = '';
+      this.note = '';
+      this.me = identity();
+      this.code = '';
+      this.friends = [];
+      this.invites = [];
+      this.requests = [];
+      this.sent = [];
+      this.inputCode = '';
+      this.focusOn = false;
+      this.busy = false;
+      this.layout();
+      this.load();
+    }
+    back() {
+      this.stopBeat();
+      try { this.game.ui.hideInput(); } catch (e) {}
+      this.game.ui.open(this.parent || new TitleScreen(this.game));
+    }
+    onEsc() { this.back(); }
+    stopBeat() { if (this._beat) { clearInterval(this._beat); this._beat = null; } }
+    close() { this.stopBeat(); }
+    load(silent) {
+      var self = this;
+      if (!silent) { this.loading = true; this.error = ''; this.layout(); }
+      var id = this.me;
+      return fapi('/api/friends/profile', { openId: id.openId, name: id.name }).then(function (d) {
+        self.code = d.me && d.me.code || '';
+        self.friends = d.friends || [];
+        self.invites = d.invites || [];
+        self.requests = d.requests || [];
+        self.sent = d.sent || [];
+        self.error = '';
+      }, function (e) {
+        if (!silent) self.error = e && e.message || String(e);
+      }).then(function () {
+        self.loading = false;
+        if (self.game.ui.screen === self) self.layout();
+        if (!self._beat) self._beat = setInterval(function () {
+          try { if (self.game.ui.screen === self && !self.busy) self.load(true); } catch (e) {}
+        }, 25000);
+      });
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, W = Math.min(u.w - 16, 340), x = Math.floor(cx - W / 2);
+      this.x = x; this.W = W;
+      var self = this;
+      this.inputRect = { x: x, y: 36, w: W - 58, h: 18 };
+      this.copyBtn = { x: x + W - 46, y: 16, w: 46, h: 16, label: '复制', onClick: function () { self.copyCode(); } };
+      this.addBtn = { x: x + W - 54, y: 36, w: 54, h: 18, label: self.busy ? '…' : '添加', glowBlue: true, onClick: function () { self.addFriend(); } };
+      var by = u.h - 24, bh = 18;
+      this.widgets = [this.copyBtn, this.addBtn, {
+        x: x, y: by, w: 54, h: bh, label: '刷新', onClick: function () { self.load(); }
+      }, {
+        x: x + 58, y: by, w: W - 116, h: bh, glowBlue: self.requests.length > 0,
+        label: '好友申请' + (self.requests.length ? ' (' + self.requests.length + ')' : '') + (self.sent.length ? ' · 已发 ' + self.sent.length : ''),
+        onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new FriendRequestsScreen(self.game, self)); }
+      }, {
+        x: x + W - 54, y: by, w: 54, h: bh, label: '返回', onClick: function () { self.back(); }
+      }];
+      // 列表：先申请邀请，再好友
+      var top = 60, bottom = by - 4, rowH = 26, gap = 2;
+      var rows = [];
+      for (var i = 0; i < this.invites.length; i++) {
+        var inv = this.invites[i];
+        rows.push({
+          kind: 'inv', inv: inv, h: rowH,
+          joinBtn: { x: x + W - 50, y: top + rows.length * (rowH + gap) + 4, w: 46, h: 18, label: '加入', gold: true, onClick: (function (v) { return function () { self.joinInvite(v); }; })(inv) }
+        });
+      }
+      var maxFriends = Math.max(1, Math.floor((bottom - top) / (rowH + gap)) - rows.length);
+      this.friendRows = [];
+      for (var j = 0; j < Math.min(this.friends.length, maxFriends); j++) {
+        var f = this.friends[j], ry = top + rows.length * (rowH + gap);
+        var row = {
+          kind: 'friend', f: f, y: ry, h: rowH,
+          invBtn: { x: x + W - 104, y: ry + 4, w: 44, h: 18, label: '邀请', onClick: (function (v) { return function () { self.invite(v); }; })(f) },
+          chatBtn: { x: x + W - 57, y: ry + 4, w: 36, h: 18, label: '聊天', onClick: (function (v) { return function () { self.openChat(v); }; })(f) },
+          delBtn: { x: x + W - 18, y: ry + 4, w: 18, h: 18, label: '×', tip: ['删除好友'], onClick: (function (v) { return function () { self.removeFriend(v); }; })(f) }
+        };
+        rows.push(row); this.friendRows.push(row);
+      }
+      for (var k = 0; k < rows.length; k++) {
+        var r = rows[k];
+        if (r.joinBtn) this.widgets.push(r.joinBtn);
+        if (r.invBtn) { this.widgets.push(r.invBtn); this.widgets.push(r.chatBtn); this.widgets.push(r.delBtn); }
+      }
+    }
+    copyCode() {
+      if (!this.code) return;
+      var self = this;
+      copyText(this.code).then(function (ok) {
+        self.note = ok ? ('好友码 ' + self.code + ' 已复制，发给朋友吧') : ('好友码：' + self.code);
+      });
+    }
+    focusInput() {
+      var u = this.game.ui, r = this.inputRect, self = this;
+      this.focusOn = true;
+      u.showInput(r.x + 4, r.y + 4, r.w - 8, 12, this.inputCode, function () { self.addFriend(); }, {
+        onInput: function (v) { self.inputCode = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); },
+        onEsc: function () { self.back(); },
+        max: 12
+      });
+    }
+    addFriend() {
+      var self = this;
+      if (this.busy) return;
+      var code = String(this.inputCode || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (code.length < 6) { this.note = '好友码至少 6 位'; return; }
+      this.busy = true; this.note = '正在添加…'; this.layout();
+      fapi('/api/friends/add', { openId: this.me.openId, name: this.me.name, code: code }).then(function (d) {
+        self.friends = d.friends || self.friends;
+        self.invites = d.invites || self.invites;
+        self.requests = d.requests || self.requests;
+        self.sent = d.sent || self.sent;
+        var who = (d.friend && d.friend.name) || code;
+        self.note = d.already ? ('你们已经是好友：' + who) : d.pending ? ('好友申请已发给 ' + who + '，等对方同意') : ('已经加上 ' + who);
+        self.inputCode = '';
+        try { self.game.ui.hideInput(); } catch (e) {}
+        self.focusOn = false;
+      }, function (e) {
+        self.note = '添加失败：' + (e && e.message || e);
+      }).then(function () { self.busy = false; if (self.game.ui.screen === self) self.layout(); });
+    }
+    openChat(f) {
+      this.game.ui.hideInput();
+      this.game.ui.open(new FriendChatScreen(this.game, this, f, this.me));
+    }
+    invite(f) {
+      var self = this, g = this.game;
+      if (!f) return;
+      if (!g.p2pHost) {
+        this.note = '还没开房间：进一个单人世界 → 按 Esc →「开房间」，再回来点「邀请」';
+        return;
+      }
+      this.busy = true; this.note = '正在邀请…';
+      fapi('/api/friends/invite', { openId: this.me.openId, name: this.me.name, to: f.code, code: g.p2pHost.code }).then(function (d) {
+        self.note = '已邀请 ' + (f.name || '好友') + ' · 房间 ' + (d.code || g.p2pHost.code);
+      }, function (e) {
+        self.note = '邀请失败：' + (e && e.message || e);
+      }).then(function () { self.busy = false; if (self.game.ui.screen === self) self.layout(); });
+    }
+    joinInvite(inv) {
+      if (!inv || !inv.code) return;
+      this.stopBeat();
+      try { this.game.ui.hideInput(); } catch (e) {}
+      fapi('/api/friends/decline', { openId: this.me.openId, name: this.me.name, from: inv.from }).catch(function () {});
+      if (typeof joinLocalRoom === 'function') joinLocalRoom(this.game, inv.code, this.parent || this);
+    }
+    removeFriend(f) {
+      var self = this;
+      if (!f) return;
+      fapi('/api/friends/remove', { openId: this.me.openId, name: this.me.name, code: f.code }).then(function (d) {
+        self.friends = (d.friends || []).filter ? (d.friends || []) : self.friends.filter(function (x) { return x.code !== f.code; });
+        self.note = '已删除好友 ' + (f.name || f.code);
+        if (self.game.ui.screen === self) self.layout();
+      }, function (e) { self.note = '删除失败：' + (e && e.message || e); });
+    }
+    mouseDown(ui, mx, my, b) {
+      var r = this.inputRect;
+      if (b === 0 && r && mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) {
+        this.focusInput();
+        return;
+      }
+      super.mouseDown(ui, mx, my, b);
+    }
+    drawExtra(ui) {
+      var c = ui.ctx, x = this.x, W = this.W, cx = ui.w / 2, self = this;
+      c.fillStyle = 'rgba(0,0,0,0.55)';
+      c.fillRect(x - 4, 16, W + 8, ui.h - 40);
+      // 好友码
+      Font.draw(c, '我的好友码：' + (this.code || (this.loading ? '读取中…' : '未连接')) + '（' + this.me.name + '）', x, 20, '#FFFF55');
+      // 输入框
+      var r = this.inputRect;
+      ui.nine(this.focusOn ? 'text_field_hl' : 'text_field', r.x, r.y, r.w, r.h, 1);
+      if (!this.focusOn && !this.inputCode) Font.draw(c, '输入好友码，点「添加」…', r.x + 4, r.y + 5, '#808080');
+      // 列表
+      var rows = this.friendRows || [];
+      for (var i = 0; i < this.invites.length; i++) {
+        var inv = this.invites[i], iy = 60 + i * 28;
+        c.fillStyle = 'rgba(80,120,255,0.25)';
+        c.fillRect(x - 2, iy, W + 4, 26);
+        Font.draw(c, fitText((inv.name || '好友') + ' 邀请你加入房间 ' + (inv.code || ''), W - 56), x + 2, iy + 8, '#9FDCFF');
+      }
+      var off = this.invites.length;
+      for (var j = 0; j < rows.length; j++) {
+        var row = rows[j], f = row.f, ry = row.y;
+        var hov = ui.mouse.x >= x && ui.mouse.x < x + W && ui.mouse.y >= ry && ui.mouse.y < ry + row.h;
+        c.fillStyle = hov ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.35)';
+        c.fillRect(x - 2, ry, W + 4, row.h);
+        c.fillStyle = f.online ? '#55FF55' : '#777777';
+        c.fillRect(x + 2, ry + 10, 6, 6);
+        Font.draw(c, fitText(f.name || '好友', W - 128), x + 13, ry + 4, f.online ? '#FFFFFF' : '#B0B0B0');
+        Font.draw(c, f.online ? '在线' : '离线', x + 13, ry + 15, f.online ? '#7FD87F' : '#808080');
+      }
+      if (!this.loading && !this.error && !this.friends.length && !this.invites.length) {
+        Font.center(c, '还没有好友：把上面的好友码发给朋友，或输入朋友的码', cx, 120, '#A0A0A0');
+      }
+      if (this.loading && !this.code) Font.center(c, '正在读取好友列表…', cx, 120, '#A0A0A0');
+      if (this.error) Font.center(c, fitText(this.error, W), cx, 120, '#FF8080');
+      if (this.note) Font.center(c, fitText(this.note, ui.w - 12), cx, ui.h - 36, this.note.indexOf('失败') >= 0 || this.note.indexOf('还没') === 0 ? '#FF8080' : '#FFD24A');
+    }
+  }
+
+  // ------------------------------------------------------------------ 好友申请
+  class FriendRequestsScreen extends MenuScreen {
+    constructor(game, parent) {
+      super(game, '好友申请');
+      this.parent = parent || null;
+      this.titleY = 6;
+      this.blurBg = false;
+      this.bgDim = 0.7;
+      this.loading = true;
+      this.error = '';
+      this.note = '';
+      this.me = identity();
+      this.requests = [];
+      this.busy = false;
+      this.layout();
+      this.load();
+    }
+    back() {
+      try { this.game.ui.hideInput(); } catch (e) {}
+      this.game.ui.open(this.parent || new FriendsScreen(this.game, null));
+    }
+    onEsc() { this.back(); }
+    load() {
+      var self = this;
+      this.loading = true; this.error = ''; this.layout();
+      fapi('/api/friends/profile', { openId: this.me.openId, name: this.me.name }).then(function (d) {
+        self.requests = d.requests || [];
+        if (self.parent) { self.parent.requests = self.requests; self.parent.friends = d.friends || self.parent.friends; }
+      }, function (e) { self.error = e && e.message || String(e); }).then(function () {
+        self.loading = false;
+        if (self.game.ui.screen === self) self.layout();
+      });
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, W = Math.min(u.w - 16, 340), x = Math.floor(cx - W / 2), self = this;
+      this.x = x; this.W = W;
+      this.widgets = [{
+        x: x, y: u.h - 24, w: 54, h: 18, label: '刷新', onClick: function () { self.load(); }
+      }, {
+        x: x + W - 54, y: u.h - 24, w: 54, h: 18, label: '返回', onClick: function () { self.back(); }
+      }];
+      this.rows = [];
+      var top = 26, rowH = 28;
+      for (var i = 0; i < this.requests.length && top + i * rowH < u.h - 30; i++) {
+        var r = this.requests[i], ry = top + i * rowH;
+        this.rows.push({ r: r, y: ry, h: rowH,
+          ok: { x: x + W - 96, y: ry + 5, w: 44, h: 18, label: '同意', glowBlue: true, onClick: (function (v) { return function () { self.accept(v); }; })(r) },
+          no: { x: x + W - 48, y: ry + 5, w: 44, h: 18, label: '拒绝', onClick: (function (v) { return function () { self.decline(v); }; })(r) }
+        });
+        this.widgets.push(this.rows[i].ok, this.rows[i].no);
+      }
+    }
+    accept(r) {
+      var self = this;
+      if (this.busy) return;
+      this.busy = true; this.note = '正在同意…';
+      fapi('/api/friends/accept', { openId: this.me.openId, name: this.me.name, from: r.from }).then(function (d) {
+        self.requests = d.requests || self.requests.filter(function (x) { return x.from !== r.from; });
+        self.note = '已同意 ' + ((d.friend && d.friend.name) || r.name || '好友');
+        if (self.parent) { self.parent.friends = d.friends || self.parent.friends; self.parent.requests = self.requests; }
+      }, function (e) { self.note = '同意失败：' + (e && e.message || e); }).then(function () {
+        self.busy = false; if (self.game.ui.screen === self) self.layout();
+      });
+    }
+    decline(r) {
+      var self = this;
+      if (this.busy) return;
+      this.busy = true; this.note = '正在拒绝…';
+      fapi('/api/friends/decline', { openId: this.me.openId, name: this.me.name, from: r.from }).then(function (d) {
+        self.requests = d.requests || self.requests.filter(function (x) { return x.from !== r.from; });
+        self.note = '已拒绝 ' + (r.name || '好友申请');
+        if (self.parent) self.parent.requests = self.requests;
+      }, function (e) { self.note = '拒绝失败：' + (e && e.message || e); }).then(function () {
+        self.busy = false; if (self.game.ui.screen === self) self.layout();
+      });
+    }
+    drawExtra(ui) {
+      var c = ui.ctx, x = this.x, W = this.W, cx = ui.w / 2;
+      c.fillStyle = 'rgba(0,0,0,0.55)';
+      c.fillRect(x - 4, 16, W + 8, ui.h - 40);
+      if (this.loading) Font.center(c, '正在读取申请…', cx, 110, '#A0A0A0');
+      else if (this.error) Font.center(c, fitText(this.error, W), cx, 110, '#FF8080');
+      else if (!this.rows.length) Font.center(c, '没有新的好友申请', cx, 110, '#A0A0A0');
+      for (var i = 0; i < this.rows.length; i++) {
+        var row = this.rows[i], r = row.r;
+        c.fillStyle = 'rgba(0,0,0,0.35)';
+        c.fillRect(x - 2, row.y, W + 4, row.h);
+        Font.draw(c, fitText(r.name || '玩家', W - 104), x + 4, row.y + 4, '#FFFFFF');
+        Font.draw(c, '好友码 ' + (r.from || ''), x + 4, row.y + 15, '#909090');
+      }
+      if (this.note) Font.center(c, fitText(this.note, ui.w - 12), cx, ui.h - 36, this.note.indexOf('失败') >= 0 ? '#FF8080' : '#FFD24A');
+    }
+  }
+
+  // ------------------------------------------------------------------ 好友聊天
+  class FriendChatScreen extends MenuScreen {
+    constructor(game, parent, friend, me) {
+      super(game, '聊天');
+      this.parent = parent || null;
+      this.friend = friend || {};
+      this.me = me || identity();
+      this.titleY = 6;
+      this.blurBg = false;
+      this.bgDim = 0.7;
+      this.msgs = [];
+      this.text = '';
+      this.lastAt = 0;
+      this.loading = true;
+      this.note = '';
+      this.focusOn = false;
+      this.busy = false;
+      var self = this;
+      this.layout();
+      this.load(true);
+      this._poll = setInterval(function () { try { if (game.ui.screen === self) self.load(false); } catch (e) {} }, 3500);
+    }
+    back() {
+      this.stopPoll();
+      try { this.game.ui.hideInput(); } catch (e) {}
+      this.game.ui.open(this.parent || new FriendsScreen(this.game, null));
+    }
+    onEsc() { this.back(); }
+    stopPoll() { if (this._poll) { clearInterval(this._poll); this._poll = null; } }
+    close() { this.stopPoll(); }
+    load(first) {
+      var self = this;
+      if (!this.me.openId || !this.friend.code) return;
+      var q = '/api/chat/list?openId=' + encodeURIComponent(this.me.openId) + '&name=' + encodeURIComponent(this.me.name) + '&with=' + encodeURIComponent(this.friend.code) + '&after=' + (this.lastAt || 0);
+      return fapi(q).then(function (d) {
+        if (d && Array.isArray(d.messages)) {
+          for (var i = 0; i < d.messages.length; i++) {
+            var m = d.messages[i], dup = false;
+            for (var j = 0; j < self.msgs.length; j++) if (self.msgs[j].id === m.id) { dup = true; break; }
+            if (!dup) self.msgs.push(m);
+            if ((m.at || 0) > (self.lastAt || 0)) self.lastAt = m.at || 0;
+          }
+          self.msgs.sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+          if (d.friend) { self.friend.online = d.friend.online; self.friend.name = d.friend.name || self.friend.name; }
+        }
+      }, function (e) { if (first) self.note = '聊天服务器连不上：' + (e && e.message || e); }).then(function () {
+        self.loading = false;
+      });
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, W = Math.min(u.w - 16, 340), x = Math.floor(cx - W / 2), self = this;
+      this.x = x; this.W = W;
+      this.inputRect = { x: x, y: u.h - 22, w: W - 50, h: 18 };
+      this.sendBtn = { x: x + W - 46, y: u.h - 22, w: 46, h: 18, label: '发送', glowBlue: true, onClick: function () { self.send(); } };
+      this.backBtn = { x: x + W - 42, y: 14, w: 42, h: 16, label: '返回', onClick: function () { self.back(); } };
+      this.widgets = [this.sendBtn, this.backBtn];
+    }
+    focusInput() {
+      var u = this.game.ui, r = this.inputRect, self = this;
+      this.focusOn = true;
+      u.showInput(r.x + 4, r.y + 4, r.w - 8, 12, this.text, function () { self.send(); }, {
+        onInput: function (v) { self.text = String(v || '').slice(0, 120); },
+        onEsc: function () { self.back(); },
+        max: 120
+      });
+    }
+    send() {
+      var self = this;
+      var text = String(this.text || '').trim();
+      if (!text || this.busy || !this.me.openId || !this.friend.code) return;
+      this.busy = true;
+      fapi('/api/chat/send', { openId: this.me.openId, name: this.me.name, to: this.friend.code, text: text }).then(function (d) {
+        if (d && d.message) {
+          self.msgs.push(d.message);
+          self.lastAt = Math.max(self.lastAt || 0, d.message.at || 0);
+        }
+        self.text = '';
+        try { self.game.ui.hideInput(); } catch (e) {}
+        self.focusOn = false;
+      }, function (e) { self.note = '发送失败：' + (e && e.message || e); }).then(function () {
+        self.busy = false;
+        if (self.game.ui.screen === self) self.layout();
+      });
+    }
+    mouseDown(ui, mx, my, b) {
+      var r = this.inputRect;
+      if (b === 0 && r && mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) {
+        this.focusInput();
+        return;
+      }
+      super.mouseDown(ui, mx, my, b);
+    }
+    drawExtra(ui) {
+      var c = ui.ctx, x = this.x, W = this.W, cx = ui.w / 2;
+      c.fillStyle = 'rgba(0,0,0,0.55)';
+      c.fillRect(x - 4, 16, W + 8, ui.h - 40);
+      Font.draw(c, fitText((this.friend.name || '好友') + (this.friend.online ? ' · 在线' : ' · 离线'), W - 52), x, 19, this.friend.online ? '#7FD87F' : '#A0A0A0');
+      var top = 36, bottom = ui.h - 28, lines = Math.max(3, Math.floor((bottom - top) / 10));
+      var list = this.msgs.slice(-lines);
+      if (!this.loading && !list.length) Font.center(c, '还没有消息，打个招呼吧', cx, (top + bottom) / 2, '#A0A0A0');
+      var y = bottom - list.length * 10;
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i], mine = m.from === this.me.code;
+        var prefix = (mine ? '我' : (m.name || this.friend.name || '好友')) + ' ' + hhmm(m.at) + '：';
+        Font.draw(c, fitText(prefix + m.text, W), x + 2, y + i * 10, mine ? '#FFD24A' : '#E8E8E8');
+      }
+      var r = this.inputRect;
+      ui.nine(this.focusOn ? 'text_field_hl' : 'text_field', r.x, r.y, r.w, r.h, 1);
+      if (!this.focusOn && !this.text) Font.draw(c, '输入消息…', r.x + 4, r.y + 5, '#808080');
+      if (this.note) Font.center(c, fitText(this.note, ui.w - 12), cx, ui.h - 30, '#FF8080');
+    }
+  }
+
+  window.FriendsScreen = FriendsScreen;
+  window.FriendRequestsScreen = FriendRequestsScreen;
+  window.FriendChatScreen = FriendChatScreen;
+  window.TmFriends = { identity: identity, api: fapi };
+
+  function hook() {
+    if (typeof TitleScreen === 'undefined' || !TitleScreen.prototype || !TitleScreen.prototype.layout) return setTimeout(hook, 300);
+    if (TitleScreen.prototype.__tmcFriends) return;
+    TitleScreen.prototype.__tmcFriends = true;
+    var lay = TitleScreen.prototype.layout;
+    TitleScreen.prototype.layout = function () {
+      var r = lay.call(this);
+      try {
+        var self = this;
+        var has = false;
+        for (var i = 0; i < this.widgets.length; i++) if (this.widgets[i].__tmcFriendBtn) has = true;
+        if (!has) this.widgets.push({
+          x: 4, y: 26, w: 62, h: 18, __tmcFriendBtn: true, glowBlue: true,
+          label: '好友', tip: ['好友码、好友申请、聊天、邀请加入房间'],
+          onClick: function () { self.game.ui.open(new FriendsScreen(self.game, self)); }
+        });
+      } catch (e) {}
+      return r;
+    };
+    if (typeof MultiplayerScreen !== 'undefined' && MultiplayerScreen.prototype && MultiplayerScreen.prototype.layout) {
+      var ml = MultiplayerScreen.prototype.layout;
+      MultiplayerScreen.prototype.layout = function () {
+        var r = ml.call(this);
+        try {
+          var u = this.game.ui, cx = u.w / 2, self = this, has = false, taken = false;
+          for (var i = 0; i < this.widgets.length; i++) {
+            if (this.widgets[i].__tmcFriendBtn) has = true;
+            if (this.widgets[i].label === '直接连接（局域网）') taken = true;
+          }
+          if (!has && !taken) this.widgets.push({
+            x: cx + 2, y: u.h - 28, w: 150, h: 20, __tmcFriendBtn: true,
+            label: '好友（码 / 申请 / 聊天）',
+            onClick: function () { u.hideInput(); u.open(new FriendsScreen(self.game, self)); }
+          });
+        } catch (e) {}
+        return r;
+      };
+    }
+  }
+  hook();
 })();
