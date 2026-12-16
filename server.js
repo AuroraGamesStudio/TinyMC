@@ -641,6 +641,110 @@ function omctBody(buf) {
   return { token: buf.toString('utf8', 5, nl), data: buf.subarray(nl + 1) };
 }
 
+// ============================ 其它社区功能（公告 / 签到 / 股东名单 / 皮肤 / 反馈 / 公开房间列表）============================
+// 这些以前都在官方房间服务上；官方那个用不了了，全部搬到这台服务器来。
+// 公开房间列表 = 现在开着的「本地房间」（/p2p 信令那边的 rooms 表）
+function publicRooms() {
+  const out = [];
+  for (const r of rooms.values()) {
+    if (!r.host || r.host.readyState !== 1) continue;
+    const owner = r.host.peerName || 'Host';
+    out.push({
+      code: r.code,
+      name: owner + ' 的世界',
+      owner,
+      players: r.guests.size + 1,
+      max: CONFIG.roomMax,
+      gamemode: 'survival',
+      started: r.createdAt,
+      state: 'running'
+    });
+  }
+  return out.sort((a, b) => b.started - a.started);
+}
+
+const DEFAULT_NEWS = [{
+  id: 'welcome',
+  title: 'TinyMC Online 自建服务器',
+  pin: true,
+  imp: false,
+  at: Date.parse('2026-12-16T00:00:00+08:00'),
+  body: '这一版 TinyMC Online 的联网功能都在自己的服务器上（api.catmeowgo.top/tinymc）：本地房间联机、云存档、公告、反馈、正版皮肤查询。\n想改公告内容，编辑服务器上的 clouddata/news.json（数组，字段 id/title/body/at/pin）。'
+}];
+function newsList() {
+  const j = readJson(path.join(CONFIG.cloudDir, 'news.json'), null);
+  if (Array.isArray(j)) return j;
+  if (j && Array.isArray(j.list)) return j.list;
+  return DEFAULT_NEWS;
+}
+
+const SHARE_FILE = () => path.join(CONFIG.cloudDir, 'shareholders.json');
+let shareCache = null;
+function shareLoad() {
+  if (shareCache) return shareCache;
+  const j = readJson(SHARE_FILE(), null);
+  shareCache = j && Array.isArray(j.list) ? { seq: j.seq | 0, list: j.list } : { seq: 0, list: [] };
+  return shareCache;
+}
+function shareSave() {
+  try { writeJson(SHARE_FILE(), shareCache); } catch (e) {}
+}
+function shareholdersAnswer(after) {
+  const st = shareLoad(), n = st.list.length;
+  if (after !== null && after !== undefined && after !== '') {
+    const a = Math.max(0, Number(after) | 0);
+    return { count: n, seq: st.seq, add: st.list.filter(x => x.no > a).map(x => [x.name, x.no]) };
+  }
+  return {
+    count: n,
+    seq: st.seq,
+    names: st.list.slice(-200).map(x => x.name),
+    recent: st.list.slice(-20).map(x => [x.name, x.no])
+  };
+}
+function shareholdersAction(action, name) {
+  const st = shareLoad();
+  const i = st.list.findIndex(x => String(x.name).toLowerCase() === name.toLowerCase());
+  if (action === 'me') return i >= 0 ? { in: true, name: st.list[i].name, no: st.list[i].no } : { in: false };
+  if (action === 'join') {
+    if (i >= 0) return { in: true, name: st.list[i].name, no: st.list[i].no, count: st.list.length };
+    st.seq++;
+    const ent = { name, no: st.seq, at: Date.now() };
+    st.list.push(ent);
+    shareSave();
+    return { in: true, name: ent.name, no: ent.no, count: st.list.length };
+  }
+  if (action === 'leave') {
+    if (i >= 0) { st.list.splice(i, 1); shareSave(); }
+    return { in: false, count: st.list.length };
+  }
+  return { error: 'not found' };
+}
+
+// 正版玩家皮肤：和原来官方服务做的一样，去问 Mojang（内存里缓存 10 分钟）
+const skinCache = new Map();
+async function mojangSkin(name) {
+  if (!/^[A-Za-z0-9_]{1,16}$/.test(name)) throw new Error('玩家名不对');
+  const k = name.toLowerCase();
+  const hit = skinCache.get(k);
+  if (hit && Date.now() - hit.at < 600000) return hit.val;
+  const gr = await fetch('https://api.mojang.com/users/profiles/minecraft/' + encodeURIComponent(name), { signal: AbortSignal.timeout(8000) });
+  if (gr.status === 404 || gr.status === 204) throw new Error('没有找到这个正版玩家');
+  if (!gr.ok) throw new Error('Mojang 接口暂时不可用（' + gr.status + '）');
+  const prof = await gr.json();
+  const sr = await fetch('https://sessionserver.mojang.com/session/minecraft/profile/' + prof.id, { signal: AbortSignal.timeout(8000) });
+  if (!sr.ok) throw new Error('Mojang 接口暂时不可用（' + sr.status + '）');
+  const sj = await sr.json();
+  const tex = sj && sj.textures && sj.textures.SKIN;
+  if (!tex || !tex.url) throw new Error('这个玩家没有设置皮肤');
+  const pr = await fetch(tex.url, { signal: AbortSignal.timeout(8000) });
+  if (!pr.ok) throw new Error('皮肤图片下载失败');
+  const png = Buffer.from(await pr.arrayBuffer()).toString('base64');
+  const val = { png, slim: !!(tex.metadata && tex.metadata.model === 'slim') };
+  skinCache.set(k, { at: Date.now(), val });
+  return val;
+}
+
 const server = http.createServer(async (req, res) => {
   let url;
   try {
@@ -749,9 +853,86 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // ================= 其它社区功能（全部在自建服务器上）=================
+  if (p === '/api/public') {
+    return json(res, 200, { rooms: publicRooms(), capacity: null });
+  }
+  if (p === '/api/live') {
+    return json(res, 200, { same: true, v: 1, values: {} });
+  }
+  if (p === '/api/news') {
+    return json(res, 200, { list: newsList() });
+  }
+  if (p === '/api/announce') {
+    return json(res, 200, { list: [], live: 1 });
+  }
+  if (p === '/api/event' || p === '/api/account/checkin' || p === '/api/account/checkin/claim') {
+    if (p !== '/api/event') { try { await readBody(req, 65536); } catch (e) {} }
+    return json(res, 200, { event: null, now: Date.now() });
+  }
+  if (p === '/api/ai/status') {
+    try { await readBody(req, 65536); } catch (e) {}
+    return json(res, 200, { on: false });
+  }
+  if (p === '/api/account/gift/mods' || p === '/api/account/gift') {
+    try { await readBody(req, 65536); } catch (e) {}
+    return json(res, 200, { fresh: false, ok: true });
+  }
+  if (p === '/api/telemetry') {
+    try { await readBody(req, 512 * 1024); } catch (e) {}
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/feedback') {
+    try {
+      const raw = await readBody(req, 12 * 1024 * 1024);
+      const body = jsonBody(raw);
+      const dir = path.join(CONFIG.cloudDir, 'feedback');
+      fs.mkdirSync(dir, { recursive: true });
+      const f = path.join(dir, Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.json');
+      writeJson(f, {
+        at: Date.now(),
+        kind: body.kind,
+        text: String(body.text || '').slice(0, 2000),
+        ip: req.headers['cf-connecting-ip'] || '',
+        ctx: body.ctx || null,
+        shot: body.shot ? String(body.shot).slice(0, 11 * 1024 * 1024) : null
+      });
+      return json(res, 200, { ok: true });
+    } catch (e) {
+      return json(res, 200, { error: '反馈内容太大或格式不对' });
+    }
+  }
+  if (p === '/api/skin') {
+    try {
+      const v = await mojangSkin(String(url.searchParams.get('name') || ''));
+      return json(res, 200, v);
+    } catch (e) {
+      return json(res, 404, { error: e.message || '查不到这个正版玩家的皮肤' });
+    }
+  }
+  if (p === '/api/shareholders') {
+    return json(res, 200, shareholdersAnswer(url.searchParams.get('after')));
+  }
+  if (p === '/api/account/shareholders/me' || p === '/api/account/shareholders/join' || p === '/api/account/shareholders/leave') {
+    let raw = Buffer.alloc(0);
+    try { raw = await readBody(req, 65536); } catch (e) {}
+    const who = identityOf(jsonBody(raw)._t) || identityOf(url.searchParams.get('t'));
+    if (!who) return json(res, 401, { error: '没有身份（先在游戏里填玩家名）' });
+    return json(res, 200, shareholdersAction(p.slice('/api/account/shareholders/'.length), who.name));
+  }
+  // 旧「服务器托管房间」的接口：这一版联机走本地房间（/p2p），这里给出明确提示
+  if (p === '/api/capacity') {
+    return json(res, 200, { max: 0, sizes: {}, reason: '这一版联机用「本地房间」：进单人世界后按 Esc →「开房间」' });
+  }
+  if (p.startsWith('/api/rooms')) {
+    if (p === '/api/rooms' && req.method === 'GET') return json(res, 200, { rooms: [] });
+    try { await readBody(req, 1024); } catch (e) {}
+    return json(res, 200, { error: '这一版联机用「本地房间」：进单人游戏打开世界后按 Esc →「开房间」' });
+  }
+
   if (p === '/') {
     return json(res, 200, {
-      name: 'TinyMC 自建服务器（联机信令 + 云存档）',
+      name: 'TinyMC 自建服务器（联机信令 + 云存档 + 社区功能）',
       endpoints: [
         'ws /p2p',
         'GET /api/p2p/has?code=XXXX',

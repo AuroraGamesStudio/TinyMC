@@ -35,7 +35,8 @@
   // 存储键：tinymc-usermods（全小写）。改名前（.TinyMC，以及更早的 .yymc）导入的模组包还在旧的键里，
   // 存的时候并到新键下，旧的照常能用
   var MOD_KEY = 'tinymc-usermods';
-  var OLD_KEYS = ['yymc-usermods', 'TinyMC-usermods', MOD_KEY];
+  // 不读旧键 TinyMC-usermods：www.bilibilitoy.com 同源上那是「猫猫激战」的内置模组
+  var OLD_KEYS = [MOD_KEY];
   function legacyMods() {
     var all = [];
     for (var i = 0; i < OLD_KEYS.length; i++) {

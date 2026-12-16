@@ -16,7 +16,9 @@
     inPage = typeof window !== 'undefined' && typeof document !== 'undefined';
   const MOD_ID = /^[a-z][a-z0-9_]{1,31}$/;
   // 模组包的存储键（全小写）；改名前用过的旧键在下面并进来
-  const MOD_KEY = 'tinymc-usermods', LEGACY_MOD_KEYS = ['yymc-usermods', 'TinyMC-usermods'];
+  // 这一版不再并入旧键（yymc-usermods / TinyMC-usermods）：www.bilibilitoy.com 同源上「猫猫激战」页把它的内置模组
+  // 写在 TinyMC-usermods 里，并进来会把整套猫猫激战装进 TinyMC（一直卡在猫猫激战加载界面、出现枪模）
+  const MOD_KEY = 'tinymc-usermods', LEGACY_MOD_KEYS = [];
   const O = S.TinyMC = S.TinyMC || {};
   O.version = 1;
   O.mods = O.mods || {}; // id -> { id, files, ids, textures, def, tiles, blocks:[keys], items:[keys], code }

@@ -1804,19 +1804,18 @@ class LocalRoomStatusScreen extends MenuScreen {
       onClick: () => onlineGate(g, () => g.ui.open(g.p2pHost ? new LocalRoomStatusScreen(g, this) : new LocalRoomScreen(g, this)), this)
     });
   };
-  // joining by code: a local room when one is open under it, else a room on the service
-  const sub = MultiplayerScreen.prototype.submit;
+  // 这一版联机全部走自建服务器的「本地房间」（WebRTC 信令 /p2p）；公开房间列表 = 现在开着的本地房间（服务器 /api/public）
   MultiplayerScreen.prototype.submit = async function () {
     const code = String(this.code || '').replace(/[^A-Za-z0-9]/g, '');
-    // 房间服务没配（比如只给了自建的 p2p 地址）：直接按本地房间处理
-    if (code.length >= 6 && !RoomService.base()) return joinLocalRoom(this.game, code, this);
-    if (code.length >= 6 && RoomService.base()) {
-      try {
-        const r = await fetch(p2pBase() + '/api/p2p/has?code=' + encodeURIComponent(code)).then(x => x.json());
-        if (r.has) return joinLocalRoom(this.game, code, this);
-      } catch (e) {}
+    if (code.length < 4) {
+      this.say('输入朋友给你的邀请码，或者从下面的公开房间里选一个', true);
+      this.focus('code');
+      return;
     }
-    return sub.call(this);
+    return joinLocalRoom(this.game, code.toUpperCase(), this);
+  };
+  MultiplayerScreen.prototype.join = function (code) {
+    return joinLocalRoom(this.game, String(code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(), this);
   };
   // (local room codes may be longer than the service's)
   const lay2 = MultiplayerScreen.prototype.layout;
@@ -1824,14 +1823,21 @@ class LocalRoomStatusScreen extends MenuScreen {
     lay2.call(this);
     if (this.fields.code) this.fields.code.max = 12;
     if (this.fields.code) this.fields.code.filter = v => v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
+    // 「创建房间」「我的房间」两个按钮：这一版是本地房间，改成说明
+    const cw = (this.widgets || []).find(w => w.label === '创建房间');
+    if (cw) cw.onClick = () => this.game.ui.open(new ConfirmScreen(this.game, '怎么开房间',
+      '这一版联机走自己的服务器（本地房间）：先进「单人游戏」打开一个世界，按 Esc → 点「开房间」，设一个邀请码。开好的房间会出现在这个列表里，朋友点「进入」或输入邀请码就能加入（最多 4 人）。',
+      '去单人游戏', () => this.game.ui.open(new WorldListScreen(this.game))));
+    const mw = (this.widgets || []).find(w => w.label === '我的房间');
+    if (mw) mw.onClick = () => this.game.ui.open(new ConfirmScreen(this.game, '我的房间',
+      '本地房间开在你的世界里：进入世界后按 Esc →「房间…」可以看到邀请码、在场的人，也能把人请出去或关掉房间。',
+      '知道了', () => {}));
   };
-  // 公开房间列表读不到时（官方服务器不接受这个页面 / 暂时不可用），直接告诉玩家用哪种方式联机：
-  // 这一版联机走自建服务器（NET_CONFIG.p2p），也就是「本地房间」
   const ld = MultiplayerScreen.prototype.load;
   MultiplayerScreen.prototype.load = async function () {
     const r = await ld.call(this);
-    if (this.list && !this.list.length && this.note) {
-      this.note = '公开房间读不到（官方服务器）：这一版用自己的服务器联机——进世界后按 Esc →「开房间」，把邀请码发给朋友；朋友在下面输入邀请码就能进';
+    if (this.list && !this.list.length) {
+      this.note = '现在还没有公开房间：进「单人游戏」打开世界后按 Esc →「开房间」，开好的房间会出现在这个列表里';
       this.noteColor = '#FFFF55';
       if (this.game.ui.screen === this) this.layout();
     }
