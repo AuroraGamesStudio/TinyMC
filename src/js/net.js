@@ -5094,7 +5094,7 @@ Game.prototype.requestMode = function (m) {
 (function () {
   'use strict';
   if (window.__tmcExternalJavaLoaded) return; window.__tmcExternalJavaLoaded = true;
-  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name', DEFAULT_HOST = 'http://hn.frp.one:40796';
+  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name', DEFAULT_HOST = 'https://play.catmeowgo.top';
   function mapY(sy) {
     try {
       if (typeof MIN_Y === 'number' && typeof HEIGHT === 'number') {
@@ -5415,7 +5415,7 @@ Game.prototype.requestMode = function (m) {
         if (idx >= 2) {
           // 域名被劫持/拦截时，自动回退到 frp 直连地址
           if (/^play\.catmeowgo\.top$/i.test(h.host)) {
-            var fb = 'http://hn.frp.one:40796';
+            var fb = 'https://play.catmeowgo.top';
             fetchJson(fb + '/api/status', 6000).then(function (j) {
               if (j && j.ok && j.name === 'TinyCat') { finish(j, fb); return; }
               gateway();
@@ -5546,11 +5546,15 @@ Game.prototype.requestMode = function (m) {
   window.__tmcExtRooms = function () {
     var exts = [];
     try { exts = JSON.parse(localStorage.getItem('tmc-ext-servers') || '[]'); } catch (e) { exts = []; }
-    if (!Array.isArray(exts) || !exts.length) exts = [{ name: 'TinyCat 测试服', addr: 'http://hn.frp.one:40796' }];
+    if (!Array.isArray(exts)) exts = [];
+    // 旧 frp 明文地址在 https 页面会被 Mixed Content 拦截，自动升级成 https 域名
+    exts = exts.filter(function (x) { return x && x.addr && !/^http:\/\/(hn|sh\.3|bj\.2)\.frp\.one/i.test(x.addr) && x.addr !== 'http://sh.3.frp.one:34054' && x.addr !== 'http://bj.2.frp.one:34054'; });
+    if (!exts.length) exts = [{ name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' }];
     return exts.map(function (s, i) { return { code: s.addr, name: s.name, owner: '原版服务器', players: 0, max: 20, gamemode: 'survival', state: 'running', ext: s.addr }; });
   };
   MultiplayerScreen.prototype.joinExternal = function (addr) {
     var self = this, g = this.game;
+    try { if (location.protocol === 'https:' && /^http:\/\//i.test(addr)) addr = 'https://play.catmeowgo.top'; } catch (e) {}
     try { localStorage.setItem(LS_HOST, addr); } catch (e) {}
     var sc = new ExternalServerScreen(g, this); sc.host = addr;
     var nm = '';
