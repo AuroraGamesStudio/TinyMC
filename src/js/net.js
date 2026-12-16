@@ -5104,6 +5104,7 @@ Game.prototype.requestMode = function (m) {
     } catch (e) {}
     return (sy >= 0 && sy < 256) ? sy : -1;
   }
+  function extClearLocalMobs(g) { try { for (var i = g.entities.length - 1; i >= 0; i--) { var e = g.entities[i]; if (e && !e.remote && e !== g.player) g.entities.splice(i, 1); } } catch (e) {} }
   var ext = window.__tmcExternal = {
     active: false, game: null, screen: null, queue: [], deferred: [], applying: false, ready: false, spawn: null, health: null, food: null,
     stats: { blocks: 0, unknown: {} }, _idcache: {},
@@ -5145,9 +5146,9 @@ Game.prototype.requestMode = function (m) {
               if (typeof ItemEntity === 'undefined' || typeof ITEM_KEY === 'undefined' || ITEM_KEY[m.n] === undefined) continue;
               ie = new ItemEntity(g, m.x, iy, m.z, { id: ITEM_KEY[m.n], count: 1 }, [0, 0, 0]);
               ie.netId = m.id; ie.remote = true; ie.persistent = true; ie.alwaysTick = true; ie.tick = netItemTick; ie.pickup = 1e9;
-              ie.netPos = [m.x, iy, m.z]; ie.lerpN = 3; g.entities.push(ie); map.set(m.id, ie);
+              ie.netPos = [m.x, iy, m.z]; ie.lerpN = 4; g.entities.push(ie); map.set(m.id, ie);
             } catch (e) { continue; }
-          } else { ie.netPos = [m.x, iy, m.z]; ie.lerpN = 3; }
+          } else { ie.netPos = [m.x, iy, m.z]; ie.lerpN = 4; }
           seen[m.id] = 1; continue;
         }
         if (m.k !== 'player' && m.k !== 'mob') continue;
@@ -5158,12 +5159,12 @@ Game.prototype.requestMode = function (m) {
             if (m.k === 'player') { e = new NetPlayer(g, m.x, py, m.z, m.n || '玩家'); e.customName = m.n || '玩家'; }
             else { if (typeof NET_MOBS === 'undefined' || !NET_MOBS.has(m.n)) continue; e = createMob(g, m.n, m.x, py, m.z); }
             e.netId = m.id; e.remote = true; e.persistent = true; e.alwaysTick = true; e.tick = netEntityTick;
-            e.netPos = [m.x, py, m.z]; e.lerpN = 3;
+            e.netPos = [m.x, py, m.z]; e.lerpN = 4;
             e.netYaw = e.yaw = e.bodyYaw = e.prevBodyYaw = toYaw(m.yaw || 0); e.netPitch = 0; e.hurt = function () { return false; };
             g.entities.push(e); map.set(m.id, e);
           } catch (err) { continue; }
         } else {
-          e.netPos = [m.x, py, m.z]; e.lerpN = 3; e.netYaw = toYaw(m.yaw || 0);
+          e.netPos = [m.x, py, m.z]; e.lerpN = 4; e.netYaw = toYaw(m.yaw || 0);
         }
         seen[m.id] = 1;
       }
@@ -5277,7 +5278,18 @@ Game.prototype.requestMode = function (m) {
       }
       if (m.t === 'state') { ext.health = m.health; ext.food = m.food; return; }
       if (m.t === 'entities') { ext.entities = m.list || []; ext.syncEntities(); return; }
-      if (m.t === 'inv') { ext.inv = m.items || []; return; }
+      if (m.t === 'inv') {
+        ext.inv = m.items || [];
+        try {
+          var gi = ext.game;
+          if (gi && gi.player && gi.player.inv && typeof ITEM_KEY !== 'undefined') {
+            var slots = new Array(41).fill(null);
+            for (var ii = 0; ii < ext.inv.length; ii++) { var it = ext.inv[ii], id = ITEM_KEY[it.name]; if (id !== undefined && it.slot >= 0 && it.slot < 36) slots[it.slot] = { id: id, count: it.n }; }
+            gi.player.inv.slots = slots;
+          }
+        } catch (e) {}
+        return;
+      }
       if (m.t === 'chat' || m.t === 'sys') {
         var game = ext.game;
         if (game && game.state === 'play' && game.ui && game.ui.message) { try { game.ui.message(String(m.text || '').slice(0, 220), m.t === 'sys' ? '#AAAAAA' : '#FFFFFF'); } catch (e) {} }
@@ -5285,6 +5297,7 @@ Game.prototype.requestMode = function (m) {
       }
     }
   };
+  setInterval(function () { if (ext.active && ext.ready && ext.enteredPlay && ext.game && ext.game.state === 'play') extClearLocalMobs(ext.game); }, 300);
   // 定时把当前位置报给服务端（区块实时流式加载 + 其他玩家看到你移动）
   setInterval(function () {
     if (!(ext.active && ext.ready && ext.enteredPlay && ext.game && ext.game.state === 'play')) return;
@@ -5471,7 +5484,7 @@ Game.prototype.requestMode = function (m) {
   try {
     var _origPressAction = pressAction;
     pressAction = function (g, act, e) {
-      if (act === 'inventory' && ext.active && ext.ready && g === ext.game) { g.ui.open(new ExternalInventoryScreen(g, null)); return true; }
+      if (act === 'inventory' && ext.active && ext.ready && g === ext.game) { g.ui.open(new CraftingScreen(g, 2)); return true; }
       return _origPressAction(g, act, e);
     };
   } catch (e) {}
