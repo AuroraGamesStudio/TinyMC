@@ -2278,6 +2278,7 @@
       var ws;
       try { ws = new WebSocket(base.replace(/^http/, 'ws') + '/mcws'); } catch (e) { this.busy = false; this.layout(); this.say('无法连接网关：' + (e && e.message || e), true); return; }
       ext.ws = ws;
+      setTimeout(function () { try { if (ext.ws === ws && ws.readyState === 0 && self.game.ui.screen === self) { self.busy = false; self.say('连接网关超时：请检查网络后再试', true); ws.close(); } } catch (e) {} }, 12000);
       ws.onopen = function () {
         if (ext.ws !== ws) return;
         ws.send(JSON.stringify({ t: 'join', host: h.full, name: self.pname }));

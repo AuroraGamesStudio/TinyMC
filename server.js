@@ -1161,8 +1161,16 @@ const server = http.createServer(async (req, res) => {
 });
 
 // ============================ WebSocket（/p2p） ============================
-const wss = new WebSocketServer({ server, path: '/p2p', maxPayload: 1 << 20 });
-if (mcBridge) { try { mcBridge.attach(server, { path: '/mcws' }); console.log('[mcbridge] 原版 Java 服务器网关已挂载：/mcws'); } catch (e) { console.warn('[mcbridge] attach 失败：' + e.message); } }
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+const mcWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+server.on('upgrade', (req, socket, head) => {
+  let upath = '';
+  try { upath = new URL(req.url, 'http://x').pathname; } catch (e) { try { socket.destroy(); } catch (e2) {} return; }
+  if (upath === '/mcws' && mcBridge) return mcWss.handleUpgrade(req, socket, head, ws => mcWss.emit('connection', ws, req));
+  if (upath === '/p2p') return wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+  try { socket.destroy(); } catch (e) {}
+});
+if (mcBridge) { try { mcBridge.attach(server, { wss: mcWss }); console.log('[mcbridge] 原版 Java 服务器网关已挂载：/mcws'); } catch (e) { console.warn('[mcbridge] attach 失败：' + e.message); } }
 
 wss.on('connection', ws => {
   ws.isAlive = true;

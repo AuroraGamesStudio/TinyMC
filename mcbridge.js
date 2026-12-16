@@ -43,7 +43,7 @@ const RADIUS = 3; // 以出生点为中心推送 ±3 区块（7x7）的地形
 
 function attach(server, opts = {}) {
   const path = opts.path || '/mcws';
-  const wss = new WebSocketServer({ server, path, maxPayload: 1 << 20 });
+  const wss = opts.wss || new WebSocketServer({ server, path, maxPayload: 1 << 20 });
   wss.on('connection', (ws) => {
     let bot = null, spawned = false, mcData = null, timer = null;
     let centerCx = 0, centerCz = 0;
