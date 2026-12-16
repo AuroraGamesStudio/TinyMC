@@ -832,6 +832,9 @@ function modsStoreList() {
   return out;
 }
 
+let mcBridge = null;
+try { mcBridge = require('./mcbridge.js'); } catch (e) { console.warn('[mcbridge] 未启用：' + (e && e.message || e)); }
+
 const server = http.createServer(async (req, res) => {
   let url;
   try {
@@ -848,6 +851,17 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   const p = url.pathname.replace(/\/+$/, '');
+
+  // ---- 原版 Minecraft Java 服务器网关（mineflayer 代理：状态查询 / 进服） ----
+  if (p === '/api/mc/status') {
+    if (!mcBridge) return json(res, 503, { ok: false, error: '网关未启用（缺少 mineflayer 依赖）' });
+    const q = mcBridge.parseAddr((url.searchParams.get('host') || '') + ':' + (url.searchParams.get('port') || 25565));
+    if (!q.host) return json(res, 400, { ok: false, error: '缺少 host' });
+    return mcBridge.ping(q.host, q.port, (err, info) => {
+      if (err) return json(res, 200, { ok: false, error: '查询失败：' + (err.code || err.message || err) });
+      json(res, 200, info);
+    });
+  }
 
   // ---- 联机 ----
   if (p === '/api/p2p/has') {
@@ -1148,6 +1162,7 @@ const server = http.createServer(async (req, res) => {
 
 // ============================ WebSocket（/p2p） ============================
 const wss = new WebSocketServer({ server, path: '/p2p', maxPayload: 1 << 20 });
+if (mcBridge) { try { mcBridge.attach(server, { path: '/mcws' }); console.log('[mcbridge] 原版 Java 服务器网关已挂载：/mcws'); } catch (e) { console.warn('[mcbridge] attach 失败：' + e.message); } }
 
 wss.on('connection', ws => {
   ws.isAlive = true;

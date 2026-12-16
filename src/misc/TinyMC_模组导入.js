@@ -2143,3 +2143,219 @@
     };
   }
 })();
+// ============================================================================================
+// 原版 Minecraft Java 服务器连接（离线模式 · 网关自动识别版本）
+// 浏览器不能直连 TCP：服务器端 mcbridge.js（mineflayer）连目标服务器，把地形/聊天转成 JSON 推过来；
+// 客户端在本地的 384 高本地世界（gen2，MIN_Y=-64 对齐原版）里铺上地形方块，走动用本地物理，聊天发给服务器。
+// ============================================================================================
+(function () {
+  'use strict';
+  if (window.__tmcExternalJavaLoaded) return; window.__tmcExternalJavaLoaded = true;
+  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name';
+  function mapY(sy) {
+    try {
+      if (typeof MIN_Y === 'number' && typeof HEIGHT === 'number') {
+        var ty = sy - MIN_Y;
+        return (ty >= 0 && ty < HEIGHT) ? ty : -1;
+      }
+    } catch (e) {}
+    return (sy >= 0 && sy < 256) ? sy : -1;
+  }
+  var ext = window.__tmcExternal = {
+    active: false, ws: null, game: null, queue: [], applying: false, ready: false, spawn: null,
+    stats: { blocks: 0, unknown: {} }, _idcache: {},
+    idOf: function (nm) {
+      var c = this._idcache; if (nm in c) return c[nm];
+      var id = 0;
+      try {
+        if (typeof BID !== 'undefined') {
+          id = BID[nm] || 0;
+          if (!id) {
+            var tries = [];
+            if (nm.indexOf('waxed_') === 0) tries.push(nm.slice(6));
+            if (nm === 'grass_block') tries.push('grass');
+            if (nm === 'short_grass') tries.push('grass', 'tall_grass');
+            if (nm === 'flowing_water') tries.push('water');
+            if (nm === 'flowing_lava') tries.push('lava');
+            if (nm === 'snow') tries.push('snow_layer');
+            if (nm === 'wall_torch') tries.push('torch');
+            if (/^potted_/.test(nm)) tries.push('flower_pot');
+            for (var i = 0; i < tries.length && !id; i++) id = BID[tries[i]] || 0;
+          }
+        }
+      } catch (e) {}
+      if (!id && nm) this.stats.unknown[nm] = (this.stats.unknown[nm] || 0) + 1;
+      c[nm] = id; return id;
+    },
+    applyOne: function (x, sy, z, nm) {
+      var g = this.game; if (!g || !g.world) return;
+      var id = nm ? this.idOf(nm) : 0; if (nm && !id) return;
+      var ty = mapY(sy); if (ty < 0) return;
+      try { g.world.setBlock(x | 0, ty, z | 0, id, 0, 1); if (id) this.stats.blocks++; } catch (e) {}
+    },
+    schedule: function () {
+      if (this.applying) return; var self = this; this.applying = true;
+      (function step() {
+        if (!self.ready || !self.game || self.game.state !== 'play') {
+          if (self.queue.length && self.active) { requestAnimationFrame(step); return; }
+          self.applying = false; return;
+        }
+        var n = 0, q = self.queue;
+        while (q.length && n < 600) { var e = q.shift(); self.applyOne(e[0], e[1], e[2], e[3]); n++; }
+        if (q.length) requestAnimationFrame(step); else self.applying = false;
+      })();
+    },
+    send: function (o) { try { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); } catch (e) {} },
+    close: function () { this.active = false; this.ready = false; try { if (this.ws) { this.send({ t: 'quit' }); this.ws.close(); } } catch (e) {} this.ws = null; }
+  };
+  // 离开外服世界（回到标题界面）时断开连接
+  setInterval(function () {
+    if (ext.active && ext.game && ext.game.state === 'title') { ext.close(); ext.queue.length = 0; }
+  }, 1000);
+
+  // 聊天栏接管：外服世界里 T/命令都发给原版服务器
+  try {
+    var _origRunCommand = runCommand;
+    runCommand = function (g, text) {
+      if (ext.active && ext.ready && g === ext.game) {
+        text = String(text || '').trim(); if (!text) return;
+        ext.send({ t: 'chat', text: text }); return;
+      }
+      return _origRunCommand(g, text);
+    };
+  } catch (e) {}
+
+  class ExternalServerScreen extends FormScreen {
+    constructor(game, parent) {
+      super(game, '原版 Java 服务器');
+      this.parent = parent; this.titleY = 20;
+      try { this.host = localStorage.getItem(LS_HOST) || ''; } catch (e) { this.host = ''; }
+      var nm = '';
+      try { if (typeof Account !== 'undefined' && Account.loggedIn && Account.name) nm = String(Account.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16); } catch (e) {}
+      try { nm = localStorage.getItem(LS_NAME) || nm; } catch (e) {}
+      if (!nm || nm.length < 3) nm = 'Player' + Math.floor(Math.random() * 900 + 100);
+      this.pname = nm; this.status = null; this.busy = false;
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, self = this; this.fields = {};
+      this.addField('host', cx - 170, 56, 230, '服务器地址（域名或 IP，可带 :端口，如 mc.example.com:25565）', 64, function (v) { return String(v).replace(/[^A-Za-z0-9._:\-\[\]]/g, '').slice(0, 64); });
+      this.addField('pname', cx - 170, 104, 160, '离线玩家名（3-16 位英文/数字/下划线）', 16, nameOnly);
+      this.widgets = [
+        { x: cx + 68, y: 56, w: 100, h: 20, label: '查询服务器', enabled: !this.busy, onClick: function () { self.query(); } },
+        { x: cx + 68, y: 104, w: 100, h: 20, gold: true, label: '进入服务器', enabled: !this.busy && !!this.status, onClick: function () { self.enter(); } },
+        { x: 4, y: u.h - 24, w: 64, h: 20, label: '返回', onClick: function () { self.back(); } }
+      ];
+    }
+    submit() { this.query(); }
+    parseHost() {
+      var s = String(this.host || '').trim().replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
+      var host = s, port = 25565; var m = /^\[([^\]]+)\](?::(\d+))?$/.exec(s) || /^([^:]+)(?::(\d+))?$/.exec(s);
+      if (m) { host = m[1]; if (m[2]) port = +m[2]; }
+      return { host: host, port: port, full: host + (port && port !== 25565 ? ':' + port : '') };
+    }
+    query() {
+      var self = this, h = this.parseHost();
+      if (!h.host) { this.say('先填服务器地址', true); return; }
+      if (!RoomService.base()) { this.say('没有配置服务器地址（js/netconfig.js）', true); return; }
+      this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
+      var url = RoomService.base() + '/api/mc/status?host=' + encodeURIComponent(h.host) + '&port=' + h.port;
+      fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+        self.busy = false;
+        if (!j || !j.ok) { self.status = null; self.layout(); self.say('查询失败：' + ((j && j.error) || '服务器没响应'), true); return; }
+        self.status = j; self.host = h.full;
+        try { localStorage.setItem(LS_HOST, h.full); } catch (e) {}
+        self.layout(); self.say('查询成功：' + (j.version || '?') + ' · 在线 ' + (j.players ? j.players.online + '/' + j.players.max : '?'));
+      }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
+    }
+    enter() {
+      var self = this, h = this.parseHost();
+      if (!this.pname || this.pname.length < 3) { this.say('离线玩家名至少 3 个字符', true); return; }
+      try { localStorage.setItem(LS_NAME, this.pname); } catch (e) {}
+      var base = RoomService.base(); if (!base) { this.say('没有配置服务器地址', true); return; }
+      try { this.game.ui.hideInput(); } catch (e) {}
+      this.busy = true; this.layout(); this.say('正在连接网关…');
+      ext.close(); ext.game = this.game; ext.queue = []; ext.ready = false; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true;
+      var ws;
+      try { ws = new WebSocket(base.replace(/^http/, 'ws') + '/mcws'); } catch (e) { this.busy = false; this.layout(); this.say('无法连接网关：' + (e && e.message || e), true); return; }
+      ext.ws = ws;
+      ws.onopen = function () {
+        if (ext.ws !== ws) return;
+        ws.send(JSON.stringify({ t: 'join', host: h.full, name: self.pname }));
+        self.say('已连上网关，正在进入 ' + h.full + ' …');
+      };
+      ws.onmessage = function (ev) {
+        if (ext.ws !== ws) return;
+        var m; try { m = JSON.parse(String(ev.data)); } catch (e) { return; }
+        if (m.t === 'log') { if (self.game.ui.screen === self) self.say(m.msg || ''); return; }
+        if (m.t === 'error') { if (self.game.ui.screen === self) { self.busy = false; self.say('出错：' + (m.msg || ''), true); } return; }
+        if (m.t === 'kicked') { ext.active = false; if (self.game.ui.screen === self) { self.busy = false; self.say('被服务器踢出：' + (m.reason || ''), true); } return; }
+        if (m.t === 'end') { ext.active = false; ext.ready = false; if (self.game.ui.screen === self) { self.busy = false; self.say('已断开' + (m.reason && m.reason !== 'quit' && m.reason !== 'bye' ? '：' + m.reason : ''), !!(m.reason && m.reason !== 'quit' && m.reason !== 'bye')); } return; }
+        if (m.t === 'spawn') { ext.spawn = m; if (self.game.ui.screen === self) self.say('已进入世界（' + m.version + '），正在生成世界…（这一步可能要几秒）'); self.startWorld(m); return; }
+        if (m.t === 'chunk') {
+          var data = m.data, pal = m.pal;
+          for (var i = 0; i < data.length; i += 4) ext.queue.push([data[i], data[i + 1], data[i + 2], pal[data[i + 3]]]);
+          if (ext.ready) ext.schedule(); return;
+        }
+        if (m.t === 'block') {
+          if (ext.ready) ext.applyOne(m.x, m.y, m.z, (m.name === 'air' || m.name === 'cave_air' || m.name === 'void_air') ? '' : m.name);
+          return;
+        }
+        if (m.t === 'chat' || m.t === 'sys') {
+          var game = ext.game;
+          if (game && game.state === 'play' && game.ui && game.ui.message) { try { game.ui.message(String(m.text || '').slice(0, 220), m.t === 'sys' ? '#AAAAAA' : '#FFFFFF'); } catch (e) {} }
+          return;
+        }
+      };
+      ws.onerror = function () { if (ext.ws === ws && self.game.ui.screen === self) self.say('网关连接出错（检查网络或稍后再试）', true); };
+      ws.onclose = function () { if (ext.ws === ws) { if (ext.active) { ext.active = false; ext.ready = false; if (self.game.ui.screen === self) { self.busy = false; self.say('连接已断开', true); } } ext.ws = null; } };
+    }
+    startWorld(m) {
+      var self = this, g = this.game;
+      Promise.resolve().then(function () { return g.createWorld('原版服 · ' + String(self.host).slice(0, 20), '0', 'survival', true, {}); }).then(function () {
+        var tries = 0;
+        (function waitPlay() {
+          if (g.state === 'play' && g.world && g.player) {
+            ext.ready = true;
+            try {
+              var p = g.player, py = mapY(m.y); if (py < 0) py = mapY(64);
+              p.pos = [m.x, py + 2, m.z]; if (p.prev) p.prev = [m.x, py + 2, m.z]; if ('vy' in p) p.vy = 0;
+            } catch (e) {}
+            try { g.ui.message('已连接到原版服务器（' + m.version + '）—— 地形来自服务器，按 T 聊天会发到服务器', '#7FFF7F'); } catch (e) {}
+            ext.schedule();
+            return;
+          }
+          if (++tries > 240) { self.say('进入本地世界超时', true); return; }
+          setTimeout(waitPlay, 100);
+        })();
+      }).catch(function (e) { self.say('创建本地世界失败：' + (e && e.message || e), true); });
+    }
+    drawExtra(ui) {
+      this.drawFields(ui);
+      var c = ui.ctx, cx = ui.w / 2, y = 138, x = cx - 170;
+      if (this.status) {
+        Font.draw(c, '版本：' + (this.status.version || '?') + '（协议 ' + (this.status.protocol || '?') + '）', x, y, '#7FFF7F');
+        var pl = this.status.players; Font.draw(c, pl ? '在线人数：' + pl.online + ' / ' + pl.max : '在线人数：?', x, y + 16, '#E0E0E0');
+        Font.draw(c, 'MOTD：' + String(this.status.motd || '').replace(/\n/g, ' ').slice(0, 44), x, y + 32, '#A0A0A0');
+      } else {
+        Font.draw(c, '支持离线模式（online-mode=false）的原版 Java 服务器', x, y, '#A0A0A0');
+        Font.draw(c, '版本由网关自动识别（能连到哪版取决于服务器端网关支持）', x, y + 16, '#808080');
+      }
+      Font.draw(c, '进入后：地形来自服务器；按 T 聊天会发到服务器；不能挖方块/用背包', x, y + 56, '#808080');
+    }
+  }
+  window.ExternalServerScreen = ExternalServerScreen;
+
+  // 多人游戏界面左上角加一个「原版 Java 服」入口
+  try {
+    var _mpLayout = MultiplayerScreen.prototype.layout;
+    MultiplayerScreen.prototype.layout = function () {
+      var r = _mpLayout.call(this);
+      try {
+        var self = this;
+        this.widgets = (this.widgets || []).filter(function (w) { return !(w && w.label === '原版 Java 服'); });
+        this.widgets.push({ x: 4, y: 4, w: 92, h: 18, gold: true, label: '原版 Java 服', tip: ['连接原版 Minecraft Java 服务器（离线模式，自动识别版本）'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new ExternalServerScreen(self.game, self)); } });
+      } catch (e) {}
+      return r;
+    };
+  } catch (e) {}
+})();
