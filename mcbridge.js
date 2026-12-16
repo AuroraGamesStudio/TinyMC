@@ -43,6 +43,42 @@ function ping(host, port, cb) {
 
 const RADIUS = 3; // 以出生点为中心推送 ±3 区块（7x7）的地形
 
+// 根据服务器状态查询（ping）结果选择 mineflayer 要用的具体版本：
+// 优先按协议号匹配 minecraft-data 的版本表，且必须是 minecraft-protocol 支持的版本；其次按版本名猜；都失败返回 false（交给 autoVersion）
+function resolveVersion(host, port, cb) {
+  let done = false;
+  const finish = (v, info) => { if (done) return; done = true; cb(null, v, info); };
+  try {
+    mc.ping({ host, port: +port || 25565, closeTimeout: 6000 }, (err, res) => {
+      if (err) { if (!done) { done = true; cb(err); } return; }
+      let chosen = false, why = '';
+      try {
+        const md = require('minecraft-data');
+        const supportedList = mc.supportedVersions || [];
+        const supported = new Set(supportedList);
+        const protocol = res.version && res.version.protocol;
+        const name = String(res.version && res.version.name || '');
+        const pcv = (md.versions && md.versions.pc) || [];
+        let cands = pcv.filter(v => v && v.version === protocol && supported.has(v.minecraftVersion)).map(v => v.minecraftVersion);
+        // 版本名里带的数字（如 "Paper 1.12.2" / "1.12.2"）也试一下
+        const names = [name].concat(name.match(/(\d+\.)+\d+/g) || []);
+        for (const n of names) {
+          let vv = null; try { vv = md.versionsByMinecraftVersion.pc[n]; } catch (e) { }
+          if (vv && supported.has(vv.minecraftVersion) && cands.indexOf(vv.minecraftVersion) < 0) cands.push(vv.minecraftVersion);
+        }
+        // 同大版本兜底：1.12.x → 1.12.2
+        if (!cands.length) {
+          const major = (name.match(/(\d+\.\d+)/) || [])[1];
+          if (major) { const same = supportedList.filter(v => v.indexOf(major + '.') === 0); if (same.length) cands.push(same[same.length - 1]); }
+        }
+        chosen = cands[0] || false;
+        why = 'protocol=' + protocol + ' name=' + name + ' → ' + chosen;
+      } catch (e) { why = 'resolve err ' + (e && e.message); }
+      finish(chosen, { info: res, why });
+    });
+  } catch (e) { if (!done) { done = true; cb(e); } }
+}
+
 // 一次连接会话：send(obj) 把消息发给浏览器端，handle(msg) 接收浏览器端指令，close() 结束
 function createClient(send) {
   let bot = null, spawned = false, mcData = null, timer = null;
@@ -62,11 +98,12 @@ function createClient(send) {
     try { col = b.world.getColumnAt(new Vec3(cx * 16, 0, cz * 16)); } catch (e) { col = null; }
     if (!col) return;
     sentCols.add(key);
-    let y0 = -64, y1 = 319;
+    let y0 = 0, y1 = 255;
     try {
       const v = mcData && mcData.version;
-      if (v && typeof v.minY === 'number' && typeof v.worldHeight === 'number') { y0 = v.minY; y1 = v.minY + v.worldHeight - 1; }
-      else if (typeof b.game === 'object' && b.game && b.game.dimension === 'minecraft:overworld') { y0 = -64; y1 = 319; }
+      if (v && typeof v.minY === 'number') y0 = v.minY;
+      if (v && typeof v.worldHeight === 'number') y1 = (v.minY || 0) + v.worldHeight - 1;
+      else if (y0 < 0) y1 = y0 + 383;
     } catch (e) { }
     const pal = [], palMap = new Map(), data = [];
     for (let x = 0; x < 16; x++) {
@@ -103,12 +140,20 @@ function createClient(send) {
       const { host, port } = parseAddr(m.host);
       const name = (String(m.name || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16)) || 'TinyPlayer';
       if (!host) return send({ t: 'error', msg: '服务器地址不对' });
-      send({ t: 'log', msg: '正在连接 ' + host + ':' + port + ' …' });
-      let b;
-      try {
-        b = mineflayer.createBot({ host, port: +port || 25565, username: name, auth: 'offline', version: false, hideErrors: true, logErrors: false, checkTimeoutInterval: 60000 });
-      } catch (e) { return send({ t: 'error', msg: '创建连接失败：' + (e && e.message || e) }); }
-      bot = b;
+      send({ t: 'log', msg: '正在连接 ' + host + ':' + port + '，查询服务器版本…' });
+      resolveVersion(host, port, (perr, ver, extra) => {
+        if (perr) return send({ t: 'error', msg: '连接失败（查不到服务器状态）：' + (perr.code || perr.message || perr) });
+        let b;
+        try {
+          b = mineflayer.createBot({ host, port: +port || 25565, username: name, auth: 'offline', version: ver || false, hideErrors: true, logErrors: false, checkTimeoutInterval: 60000 });
+        } catch (e) { return send({ t: 'error', msg: '创建连接失败：' + (e && e.message || e) }); }
+        bot = b;
+        if (extra && extra.why) send({ t: 'log', msg: '版本匹配：' + extra.why });
+        attachBotHandlers(b);
+      });
+      return;
+      // 以下旧逻辑由 attachBotHandlers 接管（保留 killBot/sentCols 状态）
+      function attachBotHandlers(b) {
       b.once('login', () => { if (b === bot) send({ t: 'log', msg: '已登录（协议版本 ' + (b.version || '?') + '），正在进入世界…' }); });
       let ready = false;
       const becomeReady = () => {
@@ -157,6 +202,7 @@ function createClient(send) {
         bot = null; spawned = false;
         send({ t: 'end', reason: String(reason || '') });
       });
+      } // end attachBotHandlers
     } else if (m.t === 'chat') {
       const b = bot;
       if (b && spawned) { try { b.chat(String(m.text || '').slice(0, 256)); } catch (e) { } }
