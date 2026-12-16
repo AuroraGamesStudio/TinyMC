@@ -874,7 +874,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/mc/cmd' && req.method === 'POST') {
     if (!mcBridge) return json(res, 503, { ok: false, error: '网关未启用' });
     let b; try { b = jsonBody(await readBody(req, 4096)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    const ok = mcBridge.httpCmd(String(b.sid || ''), { t: b.t === 'quit' ? 'quit' : 'chat', text: b.text });
+    const ok = mcBridge.httpCmd(String(b.sid || ''), { t: String(b.t || 'chat'), text: b.text, x: b.x, y: b.y, z: b.z, face: b.face });
     return json(res, 200, { ok });
   }
   if (p === '/api/mc/status') {

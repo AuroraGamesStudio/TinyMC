@@ -84,6 +84,31 @@ function createClient(send) {
   let bot = null, spawned = false, mcData = null, timer = null;
   let centerCx = 0, centerCz = 0;
   const sentCols = new Set();
+  let lastEnt = '', lastInv = '';
+  const pushEntities = (b) => {
+    if (!b || !spawned || !b.entities) return;
+    const out = [];
+    let self = b.entity;
+    for (const id in b.entities) {
+      const e = b.entities[id];
+      if (!e || e === self || !e.position) continue;
+      const p = e.position;
+      let dx = p.x - (self && self.position ? self.position.x : 0), dz = p.z - (self && self.position ? self.position.z : 0);
+      if (dx * dx + dz * dz > 96 * 96) continue;
+      let kind = e.type === 'player' ? 'player' : (e.type === 'mob' ? 'mob' : e.type === 'object' ? 'object' : 'other');
+      let nm = e.username || e.name || e.displayName || e.type || '?';
+      out.push({ id: e.id, k: kind, n: String(nm).slice(0, 40), x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, z: Math.round(p.z * 10) / 10, yaw: Math.round((e.yaw || 0) * 10) / 10 });
+    }
+    const js = JSON.stringify(out);
+    if (js !== lastEnt) { lastEnt = js; send({ t: 'entities', list: out }); }
+  };
+  const pushInv = (b) => {
+    if (!b || !spawned || !b.inventory) return;
+    let items = [];
+    try { items = b.inventory.items().map(it => ({ slot: it.slot, name: it.name, n: it.count, d: String(it.displayName || it.name).slice(0, 40) })); } catch (e) { return; }
+    const js = JSON.stringify(items);
+    if (js !== lastInv) { lastInv = js; send({ t: 'inv', items }); }
+  };
 
   const killBot = (why) => {
     if (timer) { clearInterval(timer); timer = null; }
@@ -168,7 +193,7 @@ function createClient(send) {
           players: b.players ? Object.keys(b.players).filter(n => n !== b.username) : []
         });
         scan();
-        timer = setInterval(scan, 1500);
+        timer = setInterval(() => { scan(); pushEntities(b); pushInv(b); }, 1500);
         try {
           b.world.on('chunkColumnLoad', (corner) => {
             if (b !== bot || !spawned) return;
@@ -206,6 +231,34 @@ function createClient(send) {
     } else if (m.t === 'chat') {
       const b = bot;
       if (b && spawned) { try { b.chat(String(m.text || '').slice(0, 256)); } catch (e) { } }
+    } else if (m.t === 'dig') {
+      const b = bot;
+      if (b && spawned) {
+        try {
+          const x = Math.floor(+m.x), y = Math.floor(+m.y), z = Math.floor(+m.z);
+          const blk = b.blockAt(new Vec3(x, y, z));
+          if (blk && blk.name !== 'air' && blk.name !== 'cave_air' && blk.name !== 'bedrock') {
+            Promise.resolve(b.dig(blk)).catch(() => send({ t: 'sys', text: '挖不动：' + blk.name + '（可能工具/权限不够）' }));
+          }
+        } catch (e) { }
+      }
+    } else if (m.t === 'place') {
+      const b = bot;
+      if (b && spawned) {
+        try {
+          const x = Math.floor(+m.x), y = Math.floor(+m.y), z = Math.floor(+m.z);
+          const f = (+m.face) | 0;
+          const dirs = [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]];
+          const d = dirs[f] || [0, 1, 0];
+          const ref = b.blockAt(new Vec3(x, y, z));
+          if (ref && b.inventory) {
+            const items = b.inventory.items().filter(it => { try { const d2 = b.registry && b.registry.itemsByName && b.registry.itemsByName[it.name]; return d2 && d2.id < 4096 && /block|planks|stone|dirt|cobble|wool|log|glass|brick|sand|wood|leaves|concrete|terracotta/i.test(it.name); } catch (e) { return false; } });
+            if (!items.length) { send({ t: 'sys', text: '背包里没有可放置的方块' }); return; }
+            const it = items[0];
+            Promise.resolve(b.equip(it, 'hand')).then(() => b.placeBlock(ref, new Vec3(d[0], d[1], d[2]))).catch(() => send({ t: 'sys', text: '放不上去（可能被挡住或没有权限）' }));
+          }
+        } catch (e) { }
+      }
     } else if (m.t === 'quit') {
       killBot('quit');
       send({ t: 'end', reason: 'quit' });

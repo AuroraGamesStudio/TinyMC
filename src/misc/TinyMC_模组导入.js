@@ -2210,7 +2210,7 @@
     send: function (o) {
       try {
         if (!this.sid || !this.base) return;
-        fetch(this.base + '/api/mc/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: this.sid, t: o.t, text: o.text }), keepalive: true }).catch(function () {});
+        fetch(this.base + '/api/mc/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ sid: this.sid }, o)), keepalive: true }).catch(function () {});
       } catch (e) {}
     },
     close: function () {
@@ -2259,6 +2259,8 @@
         if (ext.ready) ext.applyOne(m.x, m.y, m.z, (m.name === 'air' || m.name === 'cave_air' || m.name === 'void_air') ? '' : m.name);
         return;
       }
+      if (m.t === 'entities') { ext.entities = m.list || []; return; }
+      if (m.t === 'inv') { ext.inv = m.items || []; return; }
       if (m.t === 'chat' || m.t === 'sys') {
         var game = ext.game;
         if (game && game.state === 'play' && game.ui && game.ui.message) { try { game.ui.message(String(m.text || '').slice(0, 220), m.t === 'sys' ? '#AAAAAA' : '#FFFFFF'); } catch (e) {} }
@@ -2379,6 +2381,52 @@
     }
   }
   window.ExternalServerScreen = ExternalServerScreen;
+
+  // 外服背包（只读展示，数据来自原版服务器的玩家背包）
+  class ExternalInventoryScreen extends FormScreen {
+    constructor(game, parent) {
+      super(game, '原版服务器背包');
+      this.parent = parent; this.titleY = 20;
+      this.layout();
+    }
+    layout() {
+      var self = this;
+      this.fields = {};
+      this.widgets = [{ x: 4, y: this.game.ui.h - 24, w: 64, h: 20, label: '返回', onClick: function () { self.back(); } }];
+    }
+    drawExtra(ui) {
+      var c = ui.ctx, cx = ui.w / 2, x = cx - 170, y = 48;
+      var items = window.__tmcExternal.inv || [];
+      Font.draw(c, '背包物品（' + items.length + ' 组，来自原版服务器）', x, y, '#FFFFFF'); y += 20;
+      if (!items.length) Font.draw(c, '（背包是空的，或者服务器还没同步过来）', x, y, '#A0A0A0');
+      for (var i = 0; i < items.length && i < 16; i++) {
+        var it = items[i];
+        Font.draw(c, (it.d || it.name) + ' × ' + it.n + '  [槽位 ' + it.slot + ']', x, y, '#E0E0E0'); y += 15;
+      }
+      Font.draw(c, '按 E 或左上角按钮关闭；切回物品栏用引擎默认界面', x, 20 + 0, '#808080');
+    }
+  }
+  window.ExternalInventoryScreen = ExternalInventoryScreen;
+  try {
+    var _origPressAction = pressAction;
+    pressAction = function (g, act, e) {
+      if (act === 'inventory' && ext.active && ext.ready && g === ext.game) { g.ui.open(new ExternalInventoryScreen(g, null)); return true; }
+      return _origPressAction(g, act, e);
+    };
+  } catch (e) {}
+
+  // 挖方块 / 放方块：外服世界里按住左键挖准星方块、右键往准星方块面上放（发给网关 → 原版服务器执行）
+  setInterval(function () {
+    try {
+      if (!ext.active || !ext.ready || !ext.game) return;
+      var g = ext.game; if (g.state !== 'play' || g.net) return;
+      if (g.ui && g.ui.screen) return;
+      var rm = g.rawMouse, t = g.target; if (!rm || !t || !t.pos) return;
+      var now = Date.now(), key = t.pos[0] + ',' + t.pos[1] + ',' + t.pos[2];
+      if (rm[0]) { if (ext._lk !== key || now - (ext._lt || 0) > 900) { ext._lk = key; ext._lt = now; ext.send({ t: 'dig', x: t.pos[0], y: t.pos[1], z: t.pos[2] }); } } else ext._lk = '';
+      if (rm[2]) { if (now - (ext._pt || 0) > 700) { ext._pt = now; ext.send({ t: 'place', x: t.pos[0], y: t.pos[1], z: t.pos[2], face: t.face | 0 }); } }
+    } catch (e) {}
+  }, 150);
 
   // 多人游戏界面左上角加一个「原版 Java 服」入口
   try {
