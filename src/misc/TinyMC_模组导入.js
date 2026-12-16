@@ -2326,6 +2326,11 @@
       }
     }
   };
+  // 定时把当前位置报给服务端（区块实时流式加载 + 其他玩家看到你移动）
+  setInterval(function () {
+    if (!(ext.active && ext.ready && ext.enteredPlay && ext.game && ext.game.state === 'play')) return;
+    try { var p = ext.game.player.pos; ext.send({ t: 'pos', x: Math.round(p[0] * 10) / 10, y: Math.round(p[1] * 10) / 10, z: Math.round(p[2] * 10) / 10 }); } catch (e) {}
+  }, 700);
   // 离开外服世界（回到标题界面）时断开连接
   setInterval(function () {
     if (ext.active && ext.enteredPlay && ext.game && ext.game.state === 'title') { ext.close(); ext.queue.length = 0; }
@@ -2410,7 +2415,7 @@
     }
     startWorld(m) {
       var self = this, g = this.game;
-      Promise.resolve().then(function () { return g.createWorld('原版服 · ' + String(self.host).slice(0, 20), '0', 'survival', true, {}); }).then(function () {
+      Promise.resolve().then(function () { return g.createWorld('原版服 · ' + String(self.host).slice(0, 20), '20261216', 'survival', false, {}); }).then(function () {
         var tries = 0;
         (function waitPlay() {
           if (g.state === 'play' && g.world && g.player) {
