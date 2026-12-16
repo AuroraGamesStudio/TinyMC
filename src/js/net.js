@@ -5094,7 +5094,7 @@ Game.prototype.requestMode = function (m) {
 (function () {
   'use strict';
   if (window.__tmcExternalJavaLoaded) return; window.__tmcExternalJavaLoaded = true;
-  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name', DEFAULT_HOST = 'http://sh.3.frp.one:34054';
+  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name', DEFAULT_HOST = 'http://hn.frp.one:40796';
   function mapY(sy) {
     try {
       if (typeof MIN_Y === 'number' && typeof HEIGHT === 'number') {
@@ -5369,7 +5369,7 @@ Game.prototype.requestMode = function (m) {
         if (idx >= 2) {
           // 域名被劫持/拦截时，自动回退到 frp 直连地址
           if (/^play\.catmeowgo\.top$/i.test(h.host)) {
-            var fb = 'http://sh.3.frp.one:34054';
+            var fb = 'http://hn.frp.one:40796';
             fetchJson(fb + '/api/status', 6000).then(function (j) {
               if (j && j.ok && j.name === 'TinyCat') { finish(j, fb); return; }
               gateway();
