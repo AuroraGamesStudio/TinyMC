@@ -1318,15 +1318,15 @@
   window.LobbyScreen = LobbyScreen;
   window.PersonCardScreen = PersonCardScreen;
 
-  // 多人游戏界面加「世界大厅」入口
-  if (typeof MultiplayerScreen !== 'undefined' && MultiplayerScreen.prototype && MultiplayerScreen.prototype.layout) {
-    var mplay = MultiplayerScreen.prototype.layout;
-    MultiplayerScreen.prototype.layout = function () {
-      var r = mplay.call(this);
+  // 主菜单左上角「世界大厅」入口
+  if (typeof TitleScreen !== 'undefined' && TitleScreen.prototype && TitleScreen.prototype.layout) {
+    var tlayLobby = TitleScreen.prototype.layout;
+    TitleScreen.prototype.layout = function () {
+      var r = tlayLobby.call(this);
       try {
         if (!this.widgets.some(function (w) { return w && w.label === '世界大厅'; })) {
           var self = this;
-          this.widgets.push({ x: 4, y: 4, w: 84, h: 16, gold: true, label: '世界大厅', tip: ['所有玩家一起聊天的公共频道'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new LobbyScreen(self.game, self)); } });
+          this.widgets.push({ x: 4, y: 26, w: 84, h: 16, gold: true, label: '世界大厅', tip: ['所有玩家一起聊天的公共频道'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new LobbyScreen(self.game, self)); } });
         }
       } catch (e) {}
       return r;
@@ -1461,7 +1461,7 @@
       try { Account.useBiliCode(this.code); this.enter(); }
       catch (e) { this.say((e && e.message) || '识别码不对', true); }
     }
-    offline() { try { sessionStorage.setItem('tmc-gate-skip', '1'); } catch (e) {} this.enter(); }
+    offline() { try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(new window.OfflineNameScreen(this.game)); }
     enter() { try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(new TitleScreen(this.game)); }
     drawExtra(ui) {
       this.drawFields(ui);
@@ -1843,11 +1843,94 @@
     } catch (e) { return false; }
   }
   window.openBiliPopup = openBiliPopup;
+  // ---- 页面内嵌 iframe 版：直接把识别码 Toy 嵌在游戏里（bilibili.com 域，保留浏览器登录态）----
+  var EMB_ID = 'tmc-bili-emb';
+  function closeBiliEmbed() {
+    try { var old = document.getElementById(EMB_ID); if (old && old.parentNode) old.parentNode.removeChild(old); } catch (e) {}
+  }
+  function openBiliEmbed(returnScreen) {
+    try {
+      closeBiliEmbed();
+      var d = document.createElement('div');
+      d.id = EMB_ID;
+      d.style.cssText = 'position:fixed;inset:0;z-index:99998;background:#12101a;display:flex;flex-direction:column;';
+      var bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;gap:8px;padding:8px 10px;align-items:center;background:#1c1726;color:#fff;font:14px/1.4 "PingFang SC","Microsoft YaHei",sans-serif;';
+      var tip = document.createElement('span');
+      tip.style.flex = '1';
+      tip.textContent = '点下面页面里的「授权 B站 账号并获取识别码」，授权后会自动登录；也可以点右边「我点好了」';
+      var mk = function (text, bg) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.textContent = text;
+        b.style.cssText = 'font:inherit;font-weight:700;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;color:#fff;background:' + bg;
+        return b;
+      };
+      var ok = mk('我点好了', '#fb7299');
+      var cancel = mk('取消', '#3a3145');
+      bar.appendChild(tip); bar.appendChild(ok); bar.appendChild(cancel);
+      var fr = document.createElement('iframe');
+      fr.id = 'tmc-bili-emb-frame';
+      fr.src = 'https://www.bilibili.com/toy/tinymc-code/index.html';
+      fr.setAttribute('allow', 'clipboard-write; clipboard-read');
+      fr.style.cssText = 'flex:1;width:100%;border:0;background:#12101a;';
+      d.appendChild(bar); d.appendChild(fr);
+      document.body.appendChild(d);
+      ok.onclick = function () {
+        var got = (typeof Account !== 'undefined' && Account.biliCode && Account.biliCode()) || '';
+        if (got) { closeBiliEmbed(); try { game.ui.open(new CodeResultScreen(game)); } catch (e) {} }
+        else { tip.textContent = '还没收到识别码：请先在下面点「授权 B站 账号并获取识别码」并点「接受」，显示出识别码后会自动登录'; tip.style.color = '#FF8080'; }
+      };
+      cancel.onclick = function () {
+        closeBiliEmbed();
+        try { if (returnScreen && game.ui.screen === returnScreen) returnScreen.layout(); } catch (e) {}
+      };
+    } catch (e) {}
+  }
+  window.openBiliEmbed = openBiliEmbed; window.closeBiliEmbed = closeBiliEmbed;
+
+  // ---- 离线登录：必须自己想一个名字（不能用默认名字），不能云存档 ----
+  class OfflineNameScreen extends FormScreen {
+    constructor(game, parent) {
+      super(game, '离线登录');
+      this.parent = parent || null;
+      this.titleY = 20;
+      this.playerName = '';
+      this.layout();
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+      this.fields = {};
+      this.addField('playerName', cx - 110, hy - 14, 220, '离线名字（3–16 位，英文字母 / 数字 / 下划线）', 16, function (v) { return v.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16); });
+      this.widgets = [{
+        x: cx - 110, y: hy + 14, w: 220, h: 20, gold: true, label: '开始离线游玩',
+        onClick: function () { self.ok(); }
+      }, {
+        x: cx - 110, y: u.h - 30, w: 220, h: 20, label: '返回',
+        onClick: function () { self.back(); }
+      }];
+    }
+    submit() { this.ok(); }
+    ok() {
+      try {
+        Account.setOfflineName(this.playerName);
+      } catch (e) { this.say((e && e.message) || '名字不合格', true); return; }
+      try { this.game.ui.hideInput(); } catch (e) {}
+      this.game.ui.open(new TitleScreen(this.game));
+    }
+    back() { try { this.game.ui.hideInput(); } catch (e) {} this.game.ui.open(this.parent || new TitleScreen(this.game)); }
+    drawExtra(ui) {
+      this.drawFields(ui);
+      Font.center(ui.ctx, '离线登录：自己想一个名字，不能用默认名字', ui.w / 2, 44, '#FFD24A');
+      Font.center(ui.ctx, '离线登录不能使用云存档；以后可以用「识别码登录」换成 B站 昵称并开启云存档', ui.w / 2, 62, '#A0A0A0');
+    }
+  }
+  window.OfflineNameScreen = OfflineNameScreen;
   // 弹窗里的识别码 Toy 授权后把识别码 postMessage 回来 → 自动登录 + 展示识别码
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || d.type !== 'tinymc-code' || !d.code) return;
     try { Account.useBiliCode(String(d.code)); } catch (err) { return; }
+    try { closeBiliEmbed(); } catch (err3) {}
     try { if (typeof game !== 'undefined' && game && game.ui) game.ui.open(new CodeResultScreen(game)); } catch (err2) {}
   });
 
@@ -1856,12 +1939,13 @@
     window.LoginGateScreen.prototype.layout = function () {
       var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
       this.fields = {};
-      this.addField('code', cx - 124, hy - 14, 248, '识别码（点上一行按钮自动获取，或去 Toy 里复制）', 400);
+      this.addField('code', cx - 124, hy - 14, 248, '识别码（点上面的按钮自动获取，或去 Toy 里复制）', 400);
       this.widgets = [{
         x: cx - 124, y: hy + 14, w: 248, h: 22, gold: true, label: 'B站一键登录（自动获取识别码）',
         onClick: function () {
-          if (openBiliPopup()) { self.note = '在弹出的 B站 页面里点「授权」→ 会自动登录并显示识别码'; self.noteColor = '#FFD24A'; }
-          else { self.note = '弹窗被挡住了：允许弹窗，或用下面的「去获取识别码」'; self.noteColor = '#FF8080'; }
+          openBiliEmbed(self);
+          self.note = '在下面的页面里点「授权 B站 账号并获取识别码」→ 会自动登录并显示识别码';
+          self.noteColor = '#FFD24A';
         }
       }, {
         x: cx - 124, y: hy + 42, w: 120, h: 20, label: this.busy ? '…' : '用识别码登录',
@@ -1874,7 +1958,7 @@
           self.noteColor = '#FFD24A';
         }
       }, {
-        x: cx - 124, y: hy + 68, w: 248, h: 20, label: '离线游玩（先用默认名字）',
+        x: cx - 124, y: hy + 68, w: 248, h: 20, label: '离线登录（自己起个名字，无云存档）',
         onClick: function () { self.offline(); }
       }];
       this.noteColor = this.noteColor || '#A0A0A0';
@@ -1894,8 +1978,8 @@
           this.widgets.push({
             x: cx + 4, y: hy + 6, w: 100, h: 20, gold: true, label: 'B站一键获取',
             onClick: function () {
-              if (openBiliPopup()) self.say('在弹出的 B站 页面里点「授权」即可自动登录');
-              else self.say('弹窗被挡住了，允许弹窗再试', true);
+              openBiliEmbed(self);
+              self.say('在下面的页面里点「授权 B站 账号并获取识别码」即可自动登录');
             }
           });
         }
@@ -1920,6 +2004,15 @@
               self.game.ui.open(new CodeResultScreen(self.game));
             }
           });
+          var cloudBtn = this.widgets.find(function (w) { return w && w.label === '云端存档…'; });
+          if (cloudBtn && !cloudBtn.__tmcGuarded) {
+            var origClick = cloudBtn.onClick;
+            cloudBtn.__tmcGuarded = true;
+            cloudBtn.onClick = function () {
+              if (!Account.biliLoggedIn) { self.msg = '离线登录不能用云存档：请先用「用识别码登录…」或 B站 一键登录'; self.layout(); return; }
+              origClick();
+            };
+          }
         }
       } catch (e) {}
       return r;

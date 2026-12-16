@@ -173,7 +173,7 @@ const CloudSave = (() => {
     },
     // send what changed (opts.force: this device's copy wins - the whole world goes up again)
     async sync(meta, opts = {}) {
-      if (!Account.loggedIn || !meta || !CloudService.base()) return {
+      if (!Account.biliLoggedIn || !meta || !CloudService.base()) return {
         skipped: true
       };
       if (busy) return {
@@ -320,7 +320,7 @@ const CloudSave = (() => {
       }
     },
     touch(wid) {
-      if (Account.loggedIn && CloudService.base()) Account.api('/api/cloud/' + wid + '/touch', {}).catch(() => {});
+      if (Account.biliLoggedIn && CloudService.base()) Account.api('/api/cloud/' + wid + '/touch', {}).catch(() => {});
     }
   };
   return api;
@@ -342,7 +342,7 @@ const CloudSave = (() => {
   };
   setInterval(() => {
     const g = typeof game !== 'undefined' && game;
-    if (!g || g.state !== 'play' || g.net || !g.worldMeta || !Account.loggedIn) return;
+    if (!g || g.state !== 'play' || g.net || !g.worldMeta || !Account.biliLoggedIn) return;
     if (Date.now() - (g.cloudAt || g.worldMeta.lastPlayed || 0) < 600e3) return;
     g.cloudAt = Date.now();
     g.saveWorld(true).then(() => CloudSave.sync(g.worldMeta)).then(x => say(g, x), () => {});
@@ -575,7 +575,7 @@ class CloudConflictScreen extends MenuScreen {
 (() => {
   const load = Game.prototype.loadWorld;
   Game.prototype.loadWorld = async function (id, ...rest) {
-    if (Account.loggedIn && CloudService.base() && !this.cloudChecked) {
+    if (Account.biliLoggedIn && CloudService.base() && !this.cloudChecked) {
       try {
         const meta = await DB.getWorld(id),
           list = await CloudSave.list(),
@@ -607,7 +607,7 @@ class CloudConflictScreen extends MenuScreen {
     const u = this.game.ui,
       cx = u.w / 2,
       g = this.game;
-    if (Account.loggedIn) this.widgets.push({
+    if (Account.biliLoggedIn) this.widgets.push({
       x: cx + 104,
       y: 22,
       w: 56,
@@ -623,7 +623,7 @@ class CloudConflictScreen extends MenuScreen {
   const de = WorldListScreen.prototype.drawExtra;
   WorldListScreen.prototype.drawExtra = function (ui) {
     de.call(this, ui);
-    if (!Account.loggedIn || !this.worlds) return;
+    if (!Account.biliLoggedIn || !this.worlds) return;
     const c = ui.ctx,
       cx = ui.w / 2,
       rowH = 36,
@@ -655,7 +655,7 @@ class CloudConflictScreen extends MenuScreen {
   const st = Game.prototype.startTitle;
   Game.prototype.startTitle = function (...a) {
     const r = st.apply(this, a);
-    if (Account.loggedIn && CloudService.base() && !this.cloudWarned) {
+    if (Account.biliLoggedIn && CloudService.base() && !this.cloudWarned) {
       this.cloudWarned = true;
       CloudSave.list().then(l => {
         const soon = l.worlds.filter(w => w.expires - Date.now() < 2 * 86400e3);

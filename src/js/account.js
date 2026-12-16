@@ -84,6 +84,10 @@ const Account = {
   get loggedIn() {
     return !!(this.data && this.data.name);
   },
+  // 是否已经用识别码 / B站 授权登录过（离线名字不算：离线登录不能用云存档）
+  get biliLoggedIn() {
+    return !!(this.data && this.data.bili);
+  },
   get name() {
     return this.data && this.data.name ? this.data.name : DEFAULT_NAME;
   },
@@ -149,6 +153,19 @@ const Account = {
   // 改名已经删掉：玩家名只能用 B站 授权登录后的昵称
   setName() {
     throw new Error('玩家名由 B站 授权决定，不能自己改');
+  },
+  // 离线登录：必须自己起一个名字（不能用默认的 Steve），没有云存档
+  setOfflineName(name) {
+    const n = String(name || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
+    if (!ACCOUNT_NAME_RE.test(n)) throw new Error('离线名字要 3–16 位，只能用英文字母、数字和下划线');
+    this.data.name = n;
+    this.data.tokenName = n;
+    this.data.bili = null;
+    this.syncToken();
+    this.save();
+    this.appliedFor = '';
+    if (typeof game !== 'undefined' && game && game.player) game.player.name = n;
+    return n;
   },
 
   // ---- 皮肤 ----
@@ -273,6 +290,7 @@ const Account = {
   // ---- 请求：云端（云存档）走自建服务器；别的走原来内置的房间服务 ----
   async api(path, body) {
     const cloud = String(path || '').startsWith('/api/cloud');
+    if (cloud && !this.biliLoggedIn) throw new Error('离线登录不能用云存档：请先用识别码登录');
     const base = cloud ? CloudService.base() : (typeof RoomService !== 'undefined' ? RoomService.base() : '');
     if (!base) throw new Error(cloud ? '还没有配置云存档服务器地址' : '还没有配置游戏服务器地址');
     const send = body || this.token ? JSON.stringify(this.token ? {
