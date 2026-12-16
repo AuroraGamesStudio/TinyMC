@@ -5094,7 +5094,7 @@ Game.prototype.requestMode = function (m) {
 (function () {
   'use strict';
   if (window.__tmcExternalJavaLoaded) return; window.__tmcExternalJavaLoaded = true;
-  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name', DEFAULT_HOST = 'https://play.catmeowgo.top';
+  var LS_HOST = 'tmc-ext-host', LS_NAME = 'tmc-ext-name', DEFAULT_HOST = 'http://sh.3.frp.one:34054';
   function mapY(sy) {
     try {
       if (typeof MIN_Y === 'number' && typeof HEIGHT === 'number') {
@@ -5341,17 +5341,51 @@ Game.prototype.requestMode = function (m) {
     query() {
       var self = this, h = this.parseHost();
       if (!h.host) { this.say('先填服务器地址', true); return; }
-      var direct = !!h.direct;
-      if (!direct && !RoomService.base()) { this.say('没有配置服务器地址（js/netconfig.js）', true); return; }
-      this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
-      var url = direct ? (h.direct + '/api/status') : (RoomService.base() + '/api/mc/status?host=' + encodeURIComponent(h.host) + '&port=' + h.port);
-      fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      function finish(j, directUrl) {
         self.busy = false;
-        if (!j || !j.ok) { self.status = null; self.layout(); self.say('查询失败：' + ((j && j.error) || '服务器没响应'), true); return; }
-        self.status = j; self.host = h.direct || h.full;
-        try { localStorage.setItem(LS_HOST, h.full); } catch (e) {}
-        self.layout(); self.say('查询成功：' + (j.version || '?') + ' · 在线 ' + (j.players ? j.players.online + '/' + j.players.max : '?'));
-      }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
+        if (!j || !j.ok) { self.status = null; self.layout(); var msg = String((j && j.error) || '服务器没响应').replace(/^查询失败[：:]+/, ''); self.say('查询失败：' + msg, true); return; }
+        self.status = j; self.host = directUrl || h.full;
+        try { localStorage.setItem(LS_HOST, self.host); } catch (e) {}
+        self.layout(); self.say((directUrl ? '直连 ' : '') + '查询成功：' + (j.version || '?') + ' · 在线 ' + (j.players ? j.players.online + '/' + j.players.max : '?'));
+      }
+      this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
+      if (h.direct) {
+        fetch(h.direct + '/api/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { finish(j, h.direct); }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
+        return;
+      }
+      // 没填协议：先探测是不是 TinyCat 直连服务（https → http），不是再回退到原版 Java 网关
+      function fetchJson(url, ms) {
+        return new Promise(function (resolve, reject) {
+          var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          var tm = ctl ? setTimeout(function () { ctl.abort(); }, ms) : null;
+          fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) { return r.json(); }).then(function (j) { if (tm) clearTimeout(tm); resolve(j); }, function (e) { if (tm) clearTimeout(tm); reject(e); });
+        });
+      }
+      var gateway = function () {
+        if (!RoomService.base()) { self.busy = false; self.layout(); self.say('查询失败：不是 TinyCat 直连服务，且没有配置网关地址', true); return; }
+        fetch(RoomService.base() + '/api/mc/status?host=' + encodeURIComponent(h.host) + '&port=' + h.port, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { finish(j, null); }).catch(function (e) { self.busy = false; self.layout(); self.say('查询失败：' + (e && e.message || e), true); });
+      };
+      var probe = function (idx) {
+        if (idx >= 2) {
+          // 域名被劫持/拦截时，自动回退到 frp 直连地址
+          if (/^play\.catmeowgo\.top$/i.test(h.host)) {
+            var fb = 'http://sh.3.frp.one:34054';
+            fetchJson(fb + '/api/status', 6000).then(function (j) {
+              if (j && j.ok && j.name === 'TinyCat') { finish(j, fb); return; }
+              gateway();
+            }, gateway);
+            return;
+          }
+          gateway();
+          return;
+        }
+        var du = (idx === 0 ? 'https://' : 'http://') + h.full;
+        fetchJson(du + '/api/status', 6000).then(function (j) {
+          if (j && j.ok && (j.name === 'TinyCat' || j.name === 'TinyCat Paper')) { finish(j, du); return; }
+          probe(idx + 1);
+        }, function () { probe(idx + 1); });
+      };
+      probe(0);
     }
     enter() {
       var self = this, h = this.parseHost();
