@@ -1943,9 +1943,8 @@
       this.widgets = [{
         x: cx - 124, y: hy + 14, w: 248, h: 22, gold: true, label: 'B站一键登录（自动获取识别码）',
         onClick: function () {
-          openBiliEmbed(self);
-          self.note = '在下面的页面里点「授权 B站 账号并获取识别码」→ 会自动登录并显示识别码';
-          self.noteColor = '#FFD24A';
+          if (openBiliPopup()) { self.note = '在弹出的 B站 页面里点「授权」→ 会自动回传识别码并登录，窗口自己关掉'; self.noteColor = '#FFD24A'; }
+          else { self.note = '弹窗被挡住了：允许弹窗，或用下面的「去获取识别码」'; self.noteColor = '#FF8080'; }
         }
       }, {
         x: cx - 124, y: hy + 42, w: 120, h: 20, label: this.busy ? '…' : '用识别码登录',
@@ -1978,8 +1977,8 @@
           this.widgets.push({
             x: cx + 4, y: hy + 6, w: 100, h: 20, gold: true, label: 'B站一键获取',
             onClick: function () {
-              openBiliEmbed(self);
-              self.say('在下面的页面里点「授权 B站 账号并获取识别码」即可自动登录');
+              if (openBiliPopup()) self.say('在弹出的 B站 页面里点「授权」即可自动登录');
+              else self.say('弹窗被挡住了，允许弹窗再试', true);
             }
           });
         }
