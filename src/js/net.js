@@ -5276,6 +5276,9 @@ Game.prototype.requestMode = function (m) {
         }
         return;
       }
+      if (m.t === 'tp') { try { var gt = ext.game; if (gt && gt.state === 'play' && gt.player) { var tpy = mapY(m.y); if (tpy < 0) tpy = mapY(64); gt.player.pos = [m.x, tpy, m.z]; if (gt.player.prev) gt.player.prev = [m.x, tpy, m.z]; } } catch (e) {} return; }
+      if (m.t === 'gamemode') { try { ext.game.mode = m.mode === 'creative' ? 'creative' : 'survival'; try { ext.game.ui.message('游戏模式：' + ext.game.mode, '#7FFF7F'); } catch (e) {} } catch (e) {} return; }
+      if (m.t === 'time') { try { ext.game.time = m.value | 0; } catch (e) {} return; }
       if (m.t === 'state') { ext.health = m.health; ext.food = m.food; return; }
       if (m.t === 'entities') { ext.entities = m.list || []; ext.syncEntities(); return; }
       if (m.t === 'inv') {
