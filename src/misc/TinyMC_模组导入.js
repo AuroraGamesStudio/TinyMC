@@ -1751,3 +1751,178 @@
     };
   })();
 })();
+
+// ===========================================================================
+// 追加功能（第 4 批）：B站一键登录（弹窗拿授权→自动回传识别码→直接登录并展示/复制识别码）
+// ===========================================================================
+(function () {
+  if (window.__TMC_FEATURES4__) return;
+  window.__TMC_FEATURES4__ = true;
+  function b64url(str) {
+    var bytes = new TextEncoder().encode(str), bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  try {
+    if (typeof Account !== 'undefined' && !Account.biliCode) {
+      Account.biliCode = function () {
+        try {
+          var b = this.data && this.data.bili;
+          if (!b || !b.nickname) return '';
+          var tn = this.data.tokenName || '';
+          if (!/^[A-Za-z0-9_]{3,16}$/.test(tn)) return '';
+          return 'TM1.' + b64url(String(b.nickname).slice(0, 24)) + '.' + tn;
+        } catch (e) { return ''; }
+      };
+    }
+  } catch (e) {}
+
+  // 识别码展示 / 复制界面
+  class CodeResultScreen extends MenuScreen {
+    constructor(game, onDone) {
+      super(game, '我的识别码');
+      this.onDone = onDone || null;
+      this.titleY = 14;
+      this.note = '';
+      this.code = (typeof Account !== 'undefined' && Account.biliCode && Account.biliCode()) || '';
+      this.layout();
+    }
+    layout() {
+      var u = this.game.ui, cx = u.w / 2, self = this;
+      this.widgets = [{
+        x: cx - 104, y: u.h - 44, w: 100, h: 20, gold: true, label: '复制识别码',
+        onClick: function () { self.copy(); }
+      }, {
+        x: cx + 4, y: u.h - 44, w: 100, h: 20, label: '好的',
+        onClick: function () { self.done(); }
+      }];
+    }
+    copy() {
+      var self = this;
+      function done(ok) { self.note = ok ? '已复制识别码 ✓' : '复制失败：请长按/手动选中识别码复制'; if (self.game.ui.screen === self) self.layout(); }
+      function fallback() {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = self.code; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+          document.body.removeChild(ta); done(ok);
+        } catch (e) { done(false); }
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(this.code).then(function () { done(true); }, fallback);
+        else fallback();
+      } catch (e) { fallback(); }
+    }
+    done() {
+      var cb = this.onDone;
+      this.game.ui.open(new TitleScreen(this.game));
+      if (cb) { try { cb(); } catch (e) {} }
+    }
+    drawExtra(ui) {
+      var c = ui.ctx, cx = ui.w / 2;
+      var b = typeof Account !== 'undefined' && Account.data && Account.data.bili;
+      Font.center(c, '已登录：' + (b && b.nickname ? b.nickname : (Account.name || '')), cx, 40, '#FB7299');
+      drawCard(c, cx - 150, 58, 300, 66, true);
+      Font.center(c, '你的识别码：', cx, 62, '#FFD24A');
+      var code = this.code || '（还没有登录）';
+      var lines = [];
+      for (var i = 0; i < code.length; i += 32) lines.push(code.slice(i, i + 32));
+      for (var k = 0; k < Math.min(lines.length, 4); k++) Font.center(c, lines[k], cx, 76 + k * 11, '#9BE89B');
+      Font.center(c, '记下或点「复制识别码」保存：换设备/别的入口粘贴它就能登录', cx, 132, '#A0A0A0');
+      Font.center(c, '同一个 B站 账号的识别码不变，里面没有密码', cx, 146, '#808080');
+      if (this.note) Font.center(c, this.note, cx, 164, '#E8B830');
+    }
+  }
+  window.CodeResultScreen = CodeResultScreen;
+
+  function openBiliPopup() {
+    try {
+      var w = window.open('https://www.bilibili.com/toy/tinymc-code/index.html', 'tmc_code_popup', 'width=520,height=680,menubar=no,toolbar=no,location=no,resizable=yes');
+      return !!w;
+    } catch (e) { return false; }
+  }
+  window.openBiliPopup = openBiliPopup;
+  // 弹窗里的识别码 Toy 授权后把识别码 postMessage 回来 → 自动登录 + 展示识别码
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.type !== 'tinymc-code' || !d.code) return;
+    try { Account.useBiliCode(String(d.code)); } catch (err) { return; }
+    try { if (typeof game !== 'undefined' && game && game.ui) game.ui.open(new CodeResultScreen(game)); } catch (err2) {}
+  });
+
+  // 登录引导界面：加「B站一键登录」
+  if (window.LoginGateScreen && window.LoginGateScreen.prototype) {
+    window.LoginGateScreen.prototype.layout = function () {
+      var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+      this.fields = {};
+      this.addField('code', cx - 124, hy - 14, 248, '识别码（点上一行按钮自动获取，或去 Toy 里复制）', 400);
+      this.widgets = [{
+        x: cx - 124, y: hy + 14, w: 248, h: 22, gold: true, label: 'B站一键登录（自动获取识别码）',
+        onClick: function () {
+          if (openBiliPopup()) { self.note = '在弹出的 B站 页面里点「授权」→ 会自动登录并显示识别码'; self.noteColor = '#FFD24A'; }
+          else { self.note = '弹窗被挡住了：允许弹窗，或用下面的「去获取识别码」'; self.noteColor = '#FF8080'; }
+        }
+      }, {
+        x: cx - 124, y: hy + 42, w: 120, h: 20, label: this.busy ? '…' : '用识别码登录',
+        onClick: function () { self.login(); }
+      }, {
+        x: cx + 4, y: hy + 42, w: 120, h: 20, label: '去获取识别码',
+        onClick: function () {
+          try { window.open('https://www.bilibili.com/toy/tinymc-code/index.html', '_blank', 'noopener'); } catch (e) {}
+          self.note = '新页面里点「授权 B站 账号并获取识别码」→ 复制识别码 → 回来粘贴';
+          self.noteColor = '#FFD24A';
+        }
+      }, {
+        x: cx - 124, y: hy + 68, w: 248, h: 20, label: '离线游玩（先用默认名字）',
+        onClick: function () { self.offline(); }
+      }];
+      this.noteColor = this.noteColor || '#A0A0A0';
+    };
+  }
+
+  // 「识别码登录」界面：加「B站一键获取」按钮
+  if (typeof LoginScreen !== 'undefined' && LoginScreen.prototype && LoginScreen.prototype.layout) {
+    var lLay = LoginScreen.prototype.layout;
+    LoginScreen.prototype.layout = function () {
+      var r = lLay.call(this);
+      try {
+        var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+        var b = this.widgets.find(function (w) { return w && w.label === '用识别码登录'; });
+        if (b) { b.x = cx - 104; b.w = 100; }
+        if (!this.widgets.some(function (w) { return w && w.label === 'B站一键获取'; })) {
+          this.widgets.push({
+            x: cx + 4, y: hy + 6, w: 100, h: 20, gold: true, label: 'B站一键获取',
+            onClick: function () {
+              if (openBiliPopup()) self.say('在弹出的 B站 页面里点「授权」即可自动登录');
+              else self.say('弹窗被挡住了，允许弹窗再试', true);
+            }
+          });
+        }
+      } catch (e) {}
+      return r;
+    };
+  }
+
+  // 账号界面：加「我的识别码…」
+  if (typeof AccountScreen !== 'undefined' && AccountScreen.prototype && AccountScreen.prototype.layout) {
+    var aLay = AccountScreen.prototype.layout;
+    AccountScreen.prototype.layout = function () {
+      var r = aLay.call(this);
+      try {
+        var u = this.game.ui, self = this;
+        if (!this.widgets.some(function (w) { return w && w.label === '我的识别码…'; })) {
+          this.widgets.push({
+            x: 6, y: u.h - 30, w: 110, h: 18, label: '我的识别码…',
+            onClick: function () {
+              var code = Account.biliCode && Account.biliCode();
+              if (!code) { self.msg = '还没有登录：先用 B站 一键登录或识别码登录一次'; self.layout(); return; }
+              self.game.ui.open(new CodeResultScreen(self.game));
+            }
+          });
+        }
+      } catch (e) {}
+      return r;
+    };
+  }
+})();
