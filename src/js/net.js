@@ -2557,11 +2557,11 @@ class MultiplayerScreen extends FormScreen {
     this.loading = true;
     try {
       const r = await RoomService.api('/api/public');
-      this.list = r.rooms || [];
+      this.list = (window.__tmcExtRooms ? window.__tmcExtRooms() : []).concat(r.rooms || []);
       this.cap = r.capacity || null;
       this.maint = r.maintenance || null;
     } catch (e) {
-      this.list = [];
+      this.list = (window.__tmcExtRooms ? window.__tmcExtRooms() : []);
       this.say(e.message, true);
     }
     this.loading = false;
@@ -2627,7 +2627,7 @@ class MultiplayerScreen extends FormScreen {
         gold: full && sup && !mine,
         blue: mine,
         tip: [r.name, `房主 ${r.owner}，${r.players}/${r.max} 人，${GM_CN[r.gamemode] || ''}`].concat(mine ? ['你的房间：满员了也能进'] : full && sup ? ['满员了，管理员可以进'] : []),
-        onClick: () => this.join(r.code)
+        onClick: () => (r.ext ? this.joinExternal(r.ext) : this.join(r.code))
       });
       // (a super administrator: any room's 管理 - its server stopped, the room deleted, a player banned; the user 11-08)
       if (sup) this.widgets.push({
@@ -5286,6 +5286,7 @@ Game.prototype.requestMode = function (m) {
             var slots = new Array(41).fill(null);
             for (var ii = 0; ii < ext.inv.length; ii++) { var it = ext.inv[ii], id = ITEM_KEY[it.name]; if (id !== undefined && it.slot >= 0 && it.slot < 36) slots[it.slot] = { id: id, count: it.n }; }
             gi.player.inv.slots = slots;
+            ext.lastInvJson = JSON.stringify(ext.inv.map(function (x) { return { slot: x.slot, name: x.name, n: x.n }; }));
           }
         } catch (e) {}
         return;
@@ -5298,6 +5299,25 @@ Game.prototype.requestMode = function (m) {
     }
   };
   setInterval(function () { if (ext.active && ext.ready && ext.enteredPlay && ext.game && ext.game.state === 'play') extClearLocalMobs(ext.game); }, 300);
+  // 本地背包（原版背包界面里移动/合成/丢弃）变动后写回服务端
+  function extLocalInvSnapshot() {
+    try {
+      var g = ext.game, p = g && g.player; if (!p || !p.inv || typeof ITEM_KEY === 'undefined') return '[]';
+      if (!ext._rev) { ext._rev = {}; for (var k in ITEM_KEY) { var id = ITEM_KEY[k]; if (ext._rev[id] === undefined) ext._rev[id] = k; } }
+      var out = [];
+      for (var i = 0; i < 36; i++) { var st = p.inv.slots[i]; if (!st || !st.count) continue; var nm = ext._rev[st.id]; if (nm) out.push({ slot: i, name: nm, n: st.count }); }
+      return JSON.stringify(out);
+    } catch (e) { return '[]'; }
+  }
+  setInterval(function () {
+    if (!(ext.active && ext.ready && ext.enteredPlay && ext.game)) return;
+    var cur = extLocalInvSnapshot();
+    if (ext.lastInvJson === undefined) { ext.lastInvJson = cur; return; }
+    if (cur !== ext.lastInvJson && Date.now() - (ext._invSendAt || 0) > 500) {
+      ext._invSendAt = Date.now(); ext.lastInvJson = cur;
+      try { ext.send({ t: 'setinv', items: JSON.parse(cur) }); } catch (e) {}
+    }
+  }, 700);
   // 定时把当前位置报给服务端（区块实时流式加载 + 其他玩家看到你移动）
   setInterval(function () {
     if (!(ext.active && ext.ready && ext.enteredPlay && ext.game && ext.game.state === 'play')) return;
@@ -5512,10 +5532,33 @@ Game.prototype.requestMode = function (m) {
       var r = _mpLayout.call(this);
       try {
         var self = this;
-        this.widgets = (this.widgets || []).filter(function (w) { return !(w && w.label === '原版 Java 服'); });
-        this.widgets.push({ x: 4, y: 4, w: 92, h: 18, gold: true, label: '原版 Java 服', tip: ['连接原版 Minecraft Java 服务器（离线模式，自动识别版本）'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new ExternalServerScreen(self.game, self)); } });
+        this.widgets = (this.widgets || []).filter(function (w) { return !(w && w.label === '添加原版服务器'); });
+        this.widgets.push({ x: 4, y: 4, w: 132, h: 22, gold: true, label: '添加原版服务器', tip: ['添加原版 Minecraft Java 服务器 / TinyCat 直连（会记进上面的服务器列表）'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new ExternalServerScreen(self.game, self)); } });
       } catch (e) {}
       return r;
     };
   } catch (e) {}
+  window.__tmcExtRooms = function () {
+    var exts = [];
+    try { exts = JSON.parse(localStorage.getItem('tmc-ext-servers') || '[]'); } catch (e) { exts = []; }
+    if (!Array.isArray(exts) || !exts.length) exts = [{ name: 'TinyCat 测试服', addr: 'http://hn.frp.one:40796' }];
+    return exts.map(function (s, i) { return { code: s.addr, name: s.name, owner: '原版服务器', players: 0, max: 20, gamemode: 'survival', state: 'running', ext: s.addr }; });
+  };
+  MultiplayerScreen.prototype.joinExternal = function (addr) {
+    var self = this, g = this.game;
+    try { localStorage.setItem(LS_HOST, addr); } catch (e) {}
+    var sc = new ExternalServerScreen(g, this); sc.host = addr;
+    var nm = '';
+    try { if (typeof Account !== 'undefined' && Account.loggedIn && Account.name) nm = String(Account.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16); } catch (e) {}
+    try { nm = localStorage.getItem(LS_NAME) || nm; } catch (e) {}
+    if (!nm || nm.length < 3) nm = 'Player' + Math.floor(Math.random() * 900 + 100);
+    sc.pname = nm; sc.say = function () {}; sc.layout = function () {};
+    try { g.ui.message('正在连接原版服务器 ' + addr + ' …', '#A0A0A0'); } catch (e) {}
+    sc.query();
+    var tries = 0;
+    var tm = setInterval(function () {
+      if (sc.status) { clearInterval(tm); sc.enter(); return; }
+      if (++tries > 48) { clearInterval(tm); try { g.ui.message('无法连接 ' + addr + '（地址不可达或服务端没开）', '#FF5555'); } catch (e) {} }
+    }, 250);
+  };
 })();
