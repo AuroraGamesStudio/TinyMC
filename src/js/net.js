@@ -5237,7 +5237,22 @@ Game.prototype.requestMode = function (m) {
           while (yc <= lim && dbudget < 1400) { try { gw2.setBlock(jx, yc, jz, job[3], 0, 1); } catch (e4) {} yc++; dbudget++; }
           if (yc > lim) dq.pop(); else { job[4] = yc; break; }
         }
-        if (q.length || self.deferred.length || (dq && dq.length)) requestAnimationFrame(step); else self.applying = false;
+        // 完整原版区块：每帧最多铺约 3500 个真实方块（跳过空气），逐帧铺完不卡主线程
+        var bq = self.binQueue, bb = 0, gw3 = self.game && self.game.world;
+        while (bq && bq.length && bb < 3500) {
+          var job = bq[bq.length - 1];
+          if (!gw3 || (gw3.getChunk && !gw3.getChunk(job.cx, job.cz))) { job.wait = (job.wait || 0) + 1; if (job.wait > 300) bq.pop(); break; }
+          var bts = job.bytes, jids = job.ids, jlen = bts.length, it2 = 0, jbx = job.cx * 16, jbz = job.cz * 16;
+          while (job.i < jlen && bb < 3500 && it2 < 26000) {
+            var ii2 = job.i++, bv = bts[ii2]; it2++;
+            if (!bv) continue; var bid = jids[bv]; if (!bid) continue;
+            var jlx = ii2 >> 12, jlz = ii2 & 15, jy = (ii2 >> 4) & 255;
+            try { gw3.setBlock(jbx + jlx, jy, jbz + jlz, bid, 0, 1); } catch (e7) {}
+            bb++;
+          }
+          if (job.i >= jlen) bq.pop(); else break;
+        }
+        if (q.length || self.deferred.length || (dq && dq.length) || (bq && bq.length)) requestAnimationFrame(step); else self.applying = false;
       })();
     },
     send: function (o) {
@@ -5252,7 +5267,7 @@ Game.prototype.requestMode = function (m) {
         var ids = []; if (this.ephId) ids.push(this.ephId);
         var gm = this.game && this.game.worldMeta; if (gm && (gm.external || /^原版服 · /.test(gm.name || '')) && gm.id && ids.indexOf(gm.id) < 0) ids.push(gm.id);
         for (var di = 0; di < ids.length; di++) { try { DB.deleteWorld(ids[di]).catch(function () {}); } catch (e) {} }
-        this.ephId = null; this.queue = []; this.deferred = []; this.deepQueue = [];
+        this.ephId = null; this.queue = []; this.deferred = []; this.deepQueue = []; this.binQueue = [];
       } catch (e) {}
       var had = this.sid, base = this.base;
       this.active = false; this.ready = false; this.stopped = true; this.sid = null; this.polling = false;
@@ -5290,6 +5305,19 @@ Game.prototype.requestMode = function (m) {
       if (m.t === 'kicked') { ext.active = false; if (onScreen) { screen.busy = false; screen.say('被服务器踢出：' + (m.reason || ''), true); } return; }
       if (m.t === 'end') { ext.active = false; ext.ready = false; if (onScreen && m.reason !== 'quit' && m.reason !== 'bye') { screen.busy = false; screen.say('已断开' + (m.reason ? '：' + m.reason : ''), true); } return; }
       if (m.t === 'spawn') { ext.spawn = m; if (onScreen) screen.say('已进入世界（' + m.version + '），正在生成世界…（这一步可能要几秒）'); screen.startWorld(m); return; }
+      if (m.t === 'chunkbin') {
+        // 原版服务器完整 0..255 层真实方块（base64 二进制），逐帧铺到本地世界
+        try {
+          var bstr = atob(m.data || ''), blen = bstr.length, bytes = new Uint8Array(blen);
+          for (var bi2 = 0; bi2 < blen; bi2++) bytes[bi2] = bstr.charCodeAt(bi2);
+          var pnames = m.pal || [], ids = new Array(pnames.length);
+          for (var pi2 = 0; pi2 < pnames.length; pi2++) ids[pi2] = (pi2 === 0 || !pnames[pi2] || pnames[pi2] === 'air') ? 0 : ext.idOf(pnames[pi2]);
+          var bq0 = ext.binQueue || (ext.binQueue = []);
+          bq0.push({ cx: m.cx, cz: m.cz, ids: ids, bytes: bytes, i: 0 });
+          if (ext.ready) ext.schedule();
+        } catch (e6) {}
+        return;
+      }
       if (m.t === 'chunk') {
         var data = m.data, pal = m.pal;
         for (var i = 0; i < data.length; i += 4) ext.queue.push([data[i], data[i + 1], data[i + 2], pal[data[i + 3]]]);
@@ -5500,7 +5528,7 @@ Game.prototype.requestMode = function (m) {
       var direct = !!h.direct, base = direct ? h.direct : RoomService.base(); if (!base) { this.say('没有配置服务器地址', true); return; }
       try { this.game.ui.hideInput(); } catch (e) {}
       this.busy = true; this.layout(); this.say(direct ? '正在直连 TinyCat 服务器…' : '正在连接网关…');
-      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.deepQueue = []; ext.ready = false; ext.entMap = null; ext.entities = []; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.api = direct ? '/api' : '/api/mc'; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
+      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.deepQueue = []; ext.binQueue = []; ext.ready = false; ext.entMap = null; ext.entities = []; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.api = direct ? '/api' : '/api/mc'; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
       fetch(base + (direct ? '/api/session' : '/api/mc/session'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: h.full, name: this.pname }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {
