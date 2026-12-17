@@ -25,7 +25,9 @@ const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const https = require('node:https');
 const { WebSocketServer } = require('ws');
+const WebSocketClient = require('ws');
 
 // ============================ 配置 ============================
 const CONFIG = {
@@ -1027,6 +1029,37 @@ function modsStoreList() {
 let mcBridge = null;
 try { mcBridge = require('./mcbridge.js'); } catch (e) { console.warn('[mcbridge] 未启用：' + (e && e.message || e)); }
 
+// ---- 土豆史诗（原 potatoepic）后端代理：补上 B站 Toy 来源头，HTTP 与 WebSocket 都走这台服务器 ----
+const POTATO_UP = { host: 'xz.honghemc.cn', port: 8443, origin: 'https://www.bilibili.com', referer: 'https://www.bilibili.com/toy/potatoepic/57267118414848-v93852/index.html' };
+function potatoProxyHttp(req, res, url) {
+  const rest = url.pathname.slice('/potato-api'.length) || '/';
+  const headers = Object.assign({}, req.headers, { host: POTATO_UP.host + ':' + POTATO_UP.port, origin: POTATO_UP.origin, referer: POTATO_UP.referer });
+  delete headers['x-forwarded-for']; delete headers['cf-connecting-ip']; delete headers['cf-ray']; delete headers['cf-visitor'];
+  const up = https.request({ host: POTATO_UP.host, port: POTATO_UP.port, path: rest + (url.search || ''), method: req.method, headers, rejectUnauthorized: false }, r => {
+    const h = Object.assign({}, r.headers, { 'access-control-allow-origin': '*' });
+    res.writeHead(r.statusCode || 502, h); r.pipe(res);
+  });
+  up.on('error', e => { try { if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' }); res.end(JSON.stringify({ error: '土豆史诗服务器连不上：' + (e.code || e.message) })); } catch (x) {} });
+  req.pipe(up);
+}
+const potatoWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+function potatoProxyUpgrade(req, socket, head, url) {
+  potatoWss.handleUpgrade(req, socket, head, ws => {
+    const up = new WebSocketClient('wss://' + POTATO_UP.host + ':' + POTATO_UP.port + '/ws' + (url.search || ''), {
+      headers: { Origin: POTATO_UP.origin, Referer: POTATO_UP.referer, 'User-Agent': req.headers['user-agent'] || 'Mozilla/5.0' },
+      rejectUnauthorized: false, maxPayload: 16 * 1024 * 1024
+    });
+    const q = []; let opened = false;
+    ws.on('message', (m, isBin) => { if (opened && up.readyState === 1) up.send(m, { binary: isBin }); else if (q.length < 256) q.push([m, isBin]); });
+    up.on('open', () => { opened = true; for (const [m, isBin] of q) { try { up.send(m, { binary: isBin }); } catch (e) {} } q.length = 0; });
+    up.on('message', (m, isBin) => { if (ws.readyState === 1) ws.send(m, { binary: isBin }); });
+    up.on('close', () => { try { ws.close(); } catch (e) {} });
+    ws.on('close', () => { try { up.close(); } catch (e) {} });
+    up.on('error', () => { try { ws.close(1011); } catch (e) {} });
+    ws.on('error', () => { try { up.close(); } catch (e) {} });
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   let url;
   try {
@@ -1036,6 +1069,8 @@ const server = http.createServer(async (req, res) => {
     res.end();
     return;
   }
+  // 土豆史诗后端代理（/potato-api/* → xz.honghemc.cn:8443，带 B站 Toy 来源头）
+  if (url.pathname === '/potato-api' || url.pathname.startsWith('/potato-api/')) return potatoProxyHttp(req, res, url);
   // 内置「土豆史诗」网页（从 B站 Toy potatoepic 抓取后托管在这台服务器）
   if (url.pathname.startsWith('/potato/') && req.method === 'GET') {
     try {
@@ -1435,10 +1470,11 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
 const mcWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
 server.on('upgrade', (req, socket, head) => {
-  let upath = '';
-  try { upath = new URL(req.url, 'http://x').pathname; } catch (e) { try { socket.destroy(); } catch (e2) {} return; }
+  let upath = '', uobj = null;
+  try { uobj = new URL(req.url, 'http://x'); upath = uobj.pathname; } catch (e) { try { socket.destroy(); } catch (e2) {} return; }
   if (upath === '/mcws' && mcBridge) return mcWss.handleUpgrade(req, socket, head, ws => mcWss.emit('connection', ws, req));
   if (upath === '/p2p') return wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+  if (upath === '/potato-api/ws') return potatoProxyUpgrade(req, socket, head, uobj);
   try { socket.destroy(); } catch (e) {}
 });
 if (mcBridge) { try { mcBridge.attach(server, { wss: mcWss }); console.log('[mcbridge] 原版 Java 服务器网关已挂载：/mcws'); } catch (e) { console.warn('[mcbridge] attach 失败：' + e.message); } }
