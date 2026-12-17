@@ -5109,6 +5109,16 @@ Game.prototype.requestMode = function (m) {
     return (sy >= 0 && sy < 256) ? sy : -1;
   }
   function extClearLocalMobs(g) { try { for (var i = g.entities.length - 1; i >= 0; i--) { var e = g.entities[i]; if (e && !e.remote && e !== g.player) g.entities.splice(i, 1); } } catch (e) {} }
+  try {
+    if (typeof Game !== 'undefined' && Game.prototype && !Game.prototype.saveWorld.__extGuard) {
+      const _sw = Game.prototype.saveWorld;
+      const _gw = function () { if (this.worldMeta && this.worldMeta.external) return Promise.resolve(); return _sw.apply(this, arguments); };
+      _gw.__extGuard = true; Game.prototype.saveWorld = _gw;
+    }
+    if (typeof DB !== 'undefined' && DB.listWorlds) {
+      DB.listWorlds().then(function (ws) { (ws || []).forEach(function (w) { if (w && /^原版服 · /.test(w.name || '')) { try { DB.deleteWorld(w.id).catch(function () {}); } catch (e) {} } }); }).catch(function () {});
+    }
+  } catch (e) {}
   var ext = window.__tmcExternal = {
     active: false, game: null, screen: null, queue: [], deferred: [], applying: false, ready: false, spawn: null, health: null, food: null,
     stats: { blocks: 0, unknown: {} }, _idcache: {},
@@ -5228,6 +5238,13 @@ Game.prototype.requestMode = function (m) {
       } catch (e) {}
     },
     close: function () { try { window.__tmcVoidWorld = false; } catch (e) {} this.clearEntities();
+      // 退出服务器：删除本地临时世界缓存（方块、区块、meta 全删），不让服务器地图出现在单人存档里
+      try {
+        var ids = []; if (this.ephId) ids.push(this.ephId);
+        var gm = this.game && this.game.worldMeta; if (gm && (gm.external || /^原版服 · /.test(gm.name || '')) && gm.id && ids.indexOf(gm.id) < 0) ids.push(gm.id);
+        for (var di = 0; di < ids.length; di++) { try { DB.deleteWorld(ids[di]).catch(function () {}); } catch (e) {} }
+        this.ephId = null; this.queue = []; this.deferred = [];
+      } catch (e) {}
       var had = this.sid, base = this.base;
       this.active = false; this.ready = false; this.stopped = true; this.sid = null; this.polling = false;
       if (had && base) { try { fetch(base + (this.api || '/api/mc') + '/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: had, t: 'quit' }), keepalive: true }).catch(function () {}); } catch (e) {} }
@@ -5491,6 +5508,8 @@ Game.prototype.requestMode = function (m) {
     startWorld(m) {
       var self = this, g = this.game;
       Promise.resolve().then(function () { try { window.__tmcVoidWorld = true; } catch (e) {} return g.createWorld('原版服 · ' + String(self.host).slice(0, 20), '0', 'survival', true, {}); }).then(function () {
+        // 这是服务器地图的临时本地缓存：不进单人存档列表，退出即删
+        try { if (g.worldMeta) { g.worldMeta.external = true; if (g.worldMeta.id) { ext.ephId = g.worldMeta.id; DB.deleteWorld(g.worldMeta.id).catch(function () {}); } } } catch (e) {}
         var tries = 0;
         (function waitPlay() {
           if (g.state === 'play' && g.world && g.player) {
