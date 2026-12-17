@@ -5471,6 +5471,8 @@ Game.prototype.requestMode = function (m) {
       var list = [];
       try { list = JSON.parse(localStorage.getItem('tmc-ext-servers') || '[]'); } catch (e) { list = []; }
       if (!Array.isArray(list)) list = []; else list = list.filter(function (x) { return x && x.addr && x.addr !== 'http://sh.3.frp.one:34054' && x.addr !== 'http://bj.2.frp.one:34054'; });
+      // 默认测试服始终保留在列表里，不能被新添加的服务器顶掉
+      if (!list.some(function (x) { return x && x.addr === 'https://play.catmeowgo.top'; })) list.unshift({ name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' });
       var i = list.findIndex(function (x) { return x && x.addr === raw; });
       if (i >= 0) list[i] = { name: name, addr: raw }; else list.push({ name: name, addr: raw });
       try { localStorage.setItem('tmc-ext-servers', JSON.stringify(list)); localStorage.setItem(LS_HOST, raw); localStorage.setItem('tmc-ext-last-name', String(this.sname || '')); } catch (e) {}
@@ -5691,6 +5693,7 @@ Game.prototype.requestMode = function (m) {
     if (!Array.isArray(exts)) exts = [];
     // 旧 frp 明文地址在 https 页面会被 Mixed Content 拦截，自动升级成 https 域名
     exts = exts.filter(function (x) { return x && x.addr && !/^http:\/\/(hn|sh\.3|bj\.2)\.frp\.one/i.test(x.addr) && x.addr !== 'http://sh.3.frp.one:34054' && x.addr !== 'http://bj.2.frp.one:34054'; });
+    if (!exts.some(function (x) { return x && x.addr === 'https://play.catmeowgo.top'; })) exts.unshift({ name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' });
     if (!exts.length) exts = [{ name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' }];
     var live = {}; try { live = JSON.parse(localStorage.getItem('tmc-ext-live') || '{}'); } catch (e) { live = {}; }
     return exts.map(function (s, i) { var l = live[s.addr] || {}; return { code: s.addr, name: s.name, owner: '原版服务器', players: l.players || 0, max: l.max || 0, gamemode: 'survival', state: 'running', ext: s.addr }; });
