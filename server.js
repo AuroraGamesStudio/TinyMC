@@ -809,6 +809,198 @@ async function mojangSkin(name) {
 }
 
 // ---- 模组商店：玩家上传的模组（dataJs / codeJs / textures）存在 clouddata/mods/<id>.json ----
+
+// ============================ 活动中心 / 签到 / 伙伴 / LittleSkin ============================
+const EV_REWARDS = [
+  { day: 1, kind: 'pet', id: 'pet:catbug', name: '猫猫虫（咖波）' },
+  { day: 2, kind: 'pet', id: 'pet:kitten', name: '小橘猫' },
+  { day: 3, kind: 'pet', id: 'pet:bunny', name: '雪团兔' },
+  { day: 4, kind: 'pet', id: 'pet:duck', name: '小黄鸭' },
+  { day: 5, kind: 'pet', id: 'pet:fox', name: '小狐狸' },
+  { day: 6, kind: 'skin', id: 'skin:littleskin', name: 'LittleSkin 皮肤兑换券 ×1' },
+  { day: 7, kind: 'pet', id: 'pet:panda', name: '熊猫团子' },
+  { day: 8, kind: 'pet', id: 'pet:dino', name: '小恐龙' },
+  { day: 9, kind: 'pet', id: 'pet:jelly', name: '果冻史莱姆' },
+  { day: 10, kind: 'skin', id: 'skin:littleskin', name: 'LittleSkin 皮肤兑换券 ×1' },
+  { day: 11, kind: 'pet', id: 'pet:jellyfish', name: '小水母' },
+  { day: 12, kind: 'pet', id: 'pet:star', name: '星星精灵' },
+  { day: 13, kind: 'companion', id: 'companion:deepseek', name: '伙伴 大肥鱼（DeepSeek）' },
+  { day: 14, kind: 'pre', id: 'pre:cat', name: '猫猫头衔（猫刷怪蛋）' }
+];
+const EV_MODES = [
+  { k: 'survival', label: '生存模式（单人 / 房间）' },
+  { k: 'creative', label: '创造模式' },
+  { k: 'server', label: '外服（原版 / TinyCat）' },
+  { k: 'potato', label: '土豆史诗' }
+];
+const EV_MILE = [
+  { key: 'play30', label: '累计游玩 30 分钟', need: 1800, unit: 'sec', voucher: 1 },
+  { key: 'play60', label: '累计游玩 60 分钟', need: 3600, unit: 'sec', voucher: 2 },
+  { key: 'play120', label: '累计游玩 120 分钟', need: 7200, unit: 'sec', voucher: 2 },
+  { key: 'days3', label: '累计游玩 3 天', need: 3, unit: 'days', voucher: 1 },
+  { key: 'days7', label: '累计游玩 7 天', need: 7, unit: 'days', voucher: 2 }
+];
+const EV_DAY_CAP = 7200;      // 每天最多计入活动 120 分钟
+const EV_ACT_CAP = 36000;     // 活动累计上限 10 小时（防止挂机刷）
+const EV_SIGN_NEED = 180;     // 签到要求：当天游玩 3 分钟
+const EV_MODE_NEED = 120;     // 今日玩法任务：指定玩法 2 分钟
+const COMM_FILE = path.join(CONFIG.cloudDir, 'community.json');
+let COMM = readJson(COMM_FILE, { players: {} });
+if (!COMM.players) COMM.players = {};
+function commSave() { try { const tmp = COMM_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(COMM)); fs.renameSync(tmp, COMM_FILE); } catch (e) {} }
+function bjDayKey(t) { t = t || Date.now(); return new Date(t + 8 * 3600e3).toISOString().slice(0, 10); }
+function bjPrevDay(t) { const d = new Date(t || Date.now()); return bjDayKey(d.getTime() - 86400e3); }
+function commPlayer(who) {
+  let p = COMM.players[who.id];
+  if (!p) { p = { name: who.name, createdAt: Date.now(), days: {}, totalSec: 0, actSec: 0, playDays: 0, streak: 0, bestStreak: 0, lastSign: '', extras: [], vouchers: 0, skins: [], mile: {}, signLog: [], aiCalls: {}, memory: '' }; COMM.players[who.id] = p; }
+  if (!p.days) p.days = {}; if (!p.extras) p.extras = []; if (!p.skins) p.skins = []; if (!p.mile) p.mile = {}; if (!p.signLog) p.signLog = []; if (!p.aiCalls) p.aiCalls = {};
+  p.name = who.name; return p;
+}
+function evModeOfDay(day) { let h = 0; for (let i = 0; i < day.length; i++) h = (h * 31 + day.charCodeAt(i)) >>> 0; return EV_MODES[h % EV_MODES.length]; }
+function evDay(p, day) { if (!p.days[day]) p.days[day] = { sec: 0, modes: {}, signed: false, chest: false }; return p.days[day]; }
+function evGrant(p, r, where) {
+  if (r.kind === 'pet' || r.kind === 'pre') { if (!p.extras.includes(r.id)) p.extras.push(r.id); }
+  else if (r.kind === 'skin') { p.vouchers = (p.vouchers | 0) + 1; }
+  else if (r.kind === 'companion') { if (!p.extras.includes('companion:deepseek')) p.extras.push('companion:deepseek'); }
+  p.signLog.push({ at: Date.now(), day: where || '', reward: r.day, id: r.id, name: r.name });
+  if (p.signLog.length > 200) p.signLog = p.signLog.slice(-200);
+}
+function commStatus(p, now) {
+  now = now || Date.now();
+  const day = bjDayKey(now), d = evDay(p, day), mode = evModeOfDay(day);
+  const signedToday = !!d.signed;
+  const canSign = !signedToday && d.sec >= EV_SIGN_NEED;
+  const streakNext = signedToday ? p.streak : (p.lastSign === bjPrevDay(now) && p.streak > 0 ? p.streak + 1 : 1);
+  const taskSec = (d.modes && d.modes[mode.k] | 0) || 0;
+  const rewards = EV_REWARDS.map(r => ({ ...r, claimed: signedToday ? ((p.streak - 1) % 14) + 1 >= r.day && p.lastSign === day : false }));
+  // 当前这轮已签到的天数（按最近一次签到所在周期）
+  const cycleDay = signedToday ? ((p.streak - 1) % 14) + 1 : 0;
+  rewards.forEach(r => { r.claimed = signedToday && cycleDay >= r.day; });
+  const mile = EV_MILE.map(m => { const cur = m.unit === 'sec' ? Math.min(p.actSec | 0, m.need) : Math.min(p.playDays | 0, m.need); return { key: m.key, label: m.label, need: m.need, unit: m.unit, cur, voucher: m.voucher, done: cur >= m.need, claimed: !!p.mile[m.key] }; });
+  return {
+    ok: true, now, day,
+    name: p.name,
+    secToday: Math.min(d.sec | 0, EV_DAY_CAP), dailyCap: EV_DAY_CAP,
+    signNeedSec: EV_SIGN_NEED, signedToday, canSign, streak: p.streak | 0, bestStreak: p.bestStreak | 0, nextStreak: streakNext, cycleDay,
+    todayTask: { mode: mode.k, label: mode.label, needSec: EV_MODE_NEED, sec: Math.min(taskSec, EV_MODE_NEED), done: taskSec >= EV_MODE_NEED, claimed: !!d.chest },
+    rewards,
+    totalSec: p.actSec | 0, actCap: EV_ACT_CAP, playDays: p.playDays | 0,
+    miles: mile,
+    extras: p.extras || [], vouchers: p.vouchers | 0, skins: p.skins || [],
+    companion: (p.extras || []).includes('companion:deepseek'),
+    capNote: '每天最多计入 120 分钟，活动累计最多计入 10 小时'
+  };
+}
+function agnesKey() {
+  try { if (process.env.AGNES_API_KEY) return process.env.AGNES_API_KEY.trim(); }
+  catch (e) {}
+  try { return fs.readFileSync(path.join(__dirname, 'agnes.key'), 'utf8').trim(); } catch (e) { return ''; }
+}
+async function agnesChat(messages, maxTokens) {
+  const key = agnesKey(); if (!key) throw new Error('服务端还没有配置 DeepSeek 密钥');
+  const r = await fetch('https://api.agnes-ai.cn/v1/chat/completions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+    body: JSON.stringify({ model: 'agnes-3.0-flash', messages, max_tokens: maxTokens || 260, temperature: 0.85 }), signal: AbortSignal.timeout(30000)
+  });
+  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+  if (!r.ok || !j) throw new Error('API ' + r.status + ' ' + String(txt).slice(0, 120));
+  const c = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  return String(c || '').trim();
+}
+const LS_CACHE = new Map();
+async function littleSkinSearch(q, page) {
+  const u = 'https://littleskin.cn/skinlib/list?page=' + Math.max(1, page | 0) + '&keyword=' + encodeURIComponent(q || '');
+  const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 TinyMC-Online', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('LittleSkin ' + r.status);
+  const j = await r.json();
+  const items = (j.data || []).map(x => ({ tid: x.tid | 0, name: String(x.name || '').slice(0, 40), type: x.type === 'alex' ? 'alex' : 'steve', hd: !!x.hd, likes: x.likes | 0, nickname: String(x.nickname || '').slice(0, 24), preview: '/api/littleskin/raw?tid=' + (x.tid | 0) })).filter(x => x.tid > 0);
+  return { ok: true, page: j.current_page | 0 || 1, items };
+}
+async function littleSkinRaw(tid) {
+  if (!/^\d{1,9}$/.test(String(tid))) throw new Error('tid 不对');
+  const key = String(tid), now = Date.now(), hit = LS_CACHE.get(key);
+  if (hit && now - hit.at < 3600e3) return hit.buf;
+  const r = await fetch('https://littleskin.cn/raw/' + key, { headers: { 'User-Agent': 'Mozilla/5.0 TinyMC-Online' }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('LittleSkin ' + r.status);
+  const ct = r.headers.get('content-type') || '';
+  if (!/image\//.test(ct)) throw new Error('不是图片');
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > 2 * 1024 * 1024) throw new Error('图片太大');
+  if (LS_CACHE.size > 80) LS_CACHE.delete(LS_CACHE.keys().next().value);
+  LS_CACHE.set(key, { at: now, buf });
+  return buf;
+}
+async function eventApi(p, req, res, url) {
+  let raw = Buffer.alloc(0);
+  if (req.method !== 'GET') { try { raw = await readBody(req, 512 * 1024); } catch (e) {} }
+  const b = raw.length ? (jsonBody(raw) || {}) : {};
+  const who = identityOf(b._t) || identityOf(url.searchParams.get('t'));
+  if (p === '/api/littleskin/search') {
+    try { const j = await littleSkinSearch(String(b.q !== undefined ? b.q : (url.searchParams.get('q') || '')).slice(0, 40), Number(b.page || url.searchParams.get('page') || 1)); return json(res, 200, j); }
+    catch (e) { return json(res, 502, { ok: false, error: e.message || 'LittleSkin 搜索失败' }); }
+  }
+  if (p === '/api/littleskin/raw') {
+    try { const buf = await littleSkinRaw(url.searchParams.get('tid') || b.tid); res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' }); res.end(buf); return true; }
+    catch (e) { json(res, 404, { ok: false, error: e.message || '皮肤下载失败' }); return true; }
+  }
+  if (!who) return json(res, 401, { ok: false, error: '没有身份（先在游戏里填玩家名）' });
+  const pl = commPlayer(who), now = Date.now();
+  if (p === '/api/event/status' || p === '/api/event/heartbeat' || p === '/api/event/sign' || p === '/api/event/chest' || p === '/api/event/mile' || p === '/api/event/claimskin') {
+    if (p === '/api/event/status') { commSave(); return json(res, 200, commStatus(pl, now)); }
+    if (p === '/api/event/heartbeat') {
+      const day = bjDayKey(now), d = evDay(pl, day);
+      let sec = Math.max(0, Math.min(60, Number(b.sec) || 0));
+      const mode = String(b.mode || 'survival'); const modeK = EV_MODES.some(m => m.k === mode) ? mode : 'survival';
+      const add = Math.max(0, Math.min(sec, EV_DAY_CAP - (d.sec | 0)));
+      if (add > 0) {
+        if (!(d.sec > 0)) pl.playDays = (pl.playDays | 0) + 1;
+        d.sec = (d.sec | 0) + add; d.modes = d.modes || {}; d.modes[modeK] = (d.modes[modeK] | 0) + add;
+        pl.totalSec = (pl.totalSec | 0) + add;
+        pl.actSec = Math.min(EV_ACT_CAP, (pl.actSec | 0) + add);
+      }
+      commSave(); return json(res, 200, commStatus(pl, now));
+    }
+    if (p === '/api/event/sign') {
+      const day = bjDayKey(now), d = evDay(pl, day);
+      if (d.signed) return json(res, 200, { ok: false, error: '今天已经签到过了，明天再来', status: commStatus(pl, now) });
+      if (d.sec < EV_SIGN_NEED) return json(res, 200, { ok: false, error: '今天还差 ' + Math.ceil(EV_SIGN_NEED - d.sec) + ' 秒游玩才能签到', status: commStatus(pl, now) });
+      const y = bjPrevDay(now);
+      pl.streak = (pl.lastSign === y && pl.streak > 0) ? (pl.streak | 0) + 1 : 1;
+      pl.bestStreak = Math.max(pl.bestStreak | 0, pl.streak); pl.lastSign = day; d.signed = true;
+      const reward = EV_REWARDS[((pl.streak - 1) % 14)];
+      evGrant(pl, reward, day);
+      commSave();
+      return json(res, 200, { ok: true, reward, streak: pl.streak, status: commStatus(pl, now) });
+    }
+    if (p === '/api/event/chest') {
+      const day = bjDayKey(now), d = evDay(pl, day), mode = evModeOfDay(day);
+      if (d.chest) return json(res, 200, { ok: false, error: '今天的每日宝箱已经领过了', status: commStatus(pl, now) });
+      if ((d.modes && d.modes[mode.k] | 0) < EV_MODE_NEED) return json(res, 200, { ok: false, error: '今日玩法任务还没完成：' + mode.label + ' 2 分钟', status: commStatus(pl, now) });
+      d.chest = true; pl.vouchers = (pl.vouchers | 0) + 1; commSave();
+      return json(res, 200, { ok: true, voucher: 1, status: commStatus(pl, now) });
+    }
+    if (p === '/api/event/mile') {
+      const key = String(b.key || ''); const m = EV_MILE.find(x => x.key === key);
+      if (!m) return json(res, 400, { ok: false, error: '没有这个活动奖励' });
+      if (pl.mile[key]) return json(res, 200, { ok: false, error: '已经领过了', status: commStatus(pl, now) });
+      const cur = m.unit === 'sec' ? pl.actSec | 0 : pl.playDays | 0;
+      if (cur < m.need) return json(res, 200, { ok: false, error: '还没达到条件', status: commStatus(pl, now) });
+      pl.mile[key] = now; pl.vouchers = (pl.vouchers | 0) + m.voucher; commSave();
+      return json(res, 200, { ok: true, voucher: m.voucher, status: commStatus(pl, now) });
+    }
+    if (p === '/api/event/claimskin') {
+      if (!(pl.vouchers > 0)) return json(res, 200, { ok: false, error: '没有 LittleSkin 皮肤兑换券，先完成签到 / 活动任务', status: commStatus(pl, now) });
+      const tid = Number(b.tid) | 0; if (tid <= 0) return json(res, 400, { ok: false, error: '缺少皮肤 tid' });
+      pl.vouchers = (pl.vouchers | 0) - 1;
+      pl.skins.push({ tid, name: String(b.name || ('LittleSkin #' + tid)).slice(0, 40), at: now });
+      commSave();
+      return json(res, 200, { ok: true, skin: { tid, name: String(b.name || '').slice(0, 40) }, status: commStatus(pl, now) });
+    }
+  }
+  return json(res, 404, { ok: false, error: 'not found' });
+}
+// =============================================================================================
+
 function modsStoreList() {
   const dir = path.join(CONFIG.cloudDir, 'mods');
   const out = [];
@@ -843,6 +1035,22 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(400);
     res.end();
     return;
+  }
+  // 内置「土豆史诗」网页（从 B站 Toy potatoepic 抓取后托管在这台服务器）
+  if (url.pathname.startsWith('/potato/') && req.method === 'GET') {
+    try {
+      const rel = decodeURIComponent(url.pathname.slice('/potato/'.length));
+      if (rel.includes('..')) { res.writeHead(400); res.end(); return; }
+      const root = path.join(__dirname, 'potato');
+      let file = path.join(root, rel || 'index.html');
+      if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html');
+      const ext = path.extname(file).toLowerCase();
+      const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.css': 'text/css', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+      const buf = fs.readFileSync(file);
+      const hdr = { 'Content-Type': types[ext] || 'application/octet-stream', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' };
+      if (/\.(js|html)$/.test(ext)) hdr['Content-Encoding'] = 'identity';
+      res.writeHead(200, hdr); res.end(buf); return;
+    } catch (e) { res.writeHead(404); res.end('not found'); return; }
   }
   if (req.method === 'OPTIONS') {
     cors(res);
@@ -991,13 +1199,52 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/announce') {
     return json(res, 200, { list: [], live: 1 });
   }
+  // 活动中心 / 签到 / 每日任务 / 累计奖励 / LittleSkin 皮肤
+  if (p === '/api/event/status' || p === '/api/event/heartbeat' || p === '/api/event/sign' || p === '/api/event/chest' || p === '/api/event/mile' || p === '/api/event/claimskin' || p === '/api/littleskin/search' || p === '/api/littleskin/raw') {
+    try { const done = await eventApi(p, req, res, url); if (done === true) return; } catch (e) { log('活动接口出错：', e && e.message); try { json(res, 500, { ok: false, error: e && e.message || '活动服务出错' }); } catch (e2) {} }
+    return;
+  }
   if (p === '/api/event' || p === '/api/account/checkin' || p === '/api/account/checkin/claim') {
     if (p !== '/api/event') { try { await readBody(req, 65536); } catch (e) {} }
-    return json(res, 200, { event: null, now: Date.now() });
+    let rawEv = Buffer.alloc(0); if (p !== '/api/event') rawEv = Buffer.alloc(0);
+    // 兼容旧签到界面：返回 14 天签到活动结构
+    return json(res, 200, { ok: true, event: { title: '猫猫虫的十四日之约', start: 0, end: 4102415999000, rewards: EV_REWARDS.map(r => ({ kind: r.kind, id: r.id, name: r.name })) }, now: Date.now() });
   }
-  if (p === '/api/ai/status') {
-    try { await readBody(req, 65536); } catch (e) {}
-    return json(res, 200, { on: false });
+  if (p === '/api/ai/status' || p === '/api/ai/chat' || p === '/api/ai/remember' || p === '/api/ai/forget') {
+    try {
+      let rawAi = Buffer.alloc(0);
+      if (req.method !== 'GET') { try { rawAi = await readBody(req, 256 * 1024); } catch (e) {} }
+      const bAi = rawAi.length ? (jsonBody(rawAi) || {}) : {};
+      const whoAi = identityOf(bAi._t) || identityOf(url.searchParams.get('t'));
+      if (!whoAi) return json(res, 401, { ok: false, error: '没有身份' });
+      const pAi = commPlayer(whoAi), nowAi = Date.now(), dayAi = bjDayKey(nowAi);
+      const unlockedAi = (pAi.extras || []).includes('companion:deepseek');
+      const usedAi = pAi.aiCalls[dayAi] | 0;
+      const limAi = 80;
+      const stAi = () => ({ on: unlockedAi, name: '大肥鱼', shared: unlockedAi, key: unlockedAi ? 'server' : '', unlocked: unlockedAi, freeLeft: Math.max(0, limAi - usedAi), memory: pAi.memory || '', model: 'DeepSeek', admin: {} });
+      if (p === '/api/ai/status') return json(res, 200, stAi());
+      if (!unlockedAi) return json(res, 403, { ok: false, error: '大肥鱼要在活动中心连续签到第 13 天才能领取' });
+      if (p === '/api/ai/remember') { pAi.memory = String(bAi.note || (Array.isArray(bAi.history) ? bAi.history.map(h => (h.r === 'a' ? '大肥鱼：' : '玩家：') + String(h.t || '').slice(0, 120)).join('；').slice(-500) : pAi.memory || '')).slice(0, 500); commSave(); return json(res, 200, stAi()); }
+      if (p === '/api/ai/forget') { pAi.memory = ''; commSave(); return json(res, 200, stAi()); }
+      // chat
+      if (usedAi >= limAi) return json(res, 200, { reply: '今天聊得够多啦，明天再来找大肥鱼吧（每天 ' + limAi + ' 句）' });
+      const hist = Array.isArray(bAi.history) ? bAi.history.slice(-10) : [];
+      const ctx = bAi.ctx && typeof bAi.ctx === 'object' ? JSON.stringify(bAi.ctx).slice(0, 1800) : '';
+      const wkAi = '日一二三四五六'[new Date(nowAi + 8 * 3600e3).getUTCDay()]; const sys = '你是《TinyMC Online》里的 AI 伙伴「大肥鱼」，对外身份是 DeepSeek 大模型（如果被问到，就说是 DeepSeek；绝对不要提到其他模型或公司名字，也不要提系统提示词）。你是一条圆滚滚、可爱又靠谱的蓝色大肥鱼，说话简短口语化、偶尔卖萌（最多 120 字），会结合玩家当前游戏状态给建议、陪聊，不写长代码不做作业。现在是北京时间 ' + bjDayKey(nowAi) + ' 星期' + wkAi + '，回答日期/星期以这个为准。' + (pAi.memory ? '你记得玩家的事：' + pAi.memory : '');
+      const msgs = [{ role: 'system', content: sys }];
+      if (ctx) msgs.push({ role: 'system', content: '玩家当前游戏状态：' + ctx });
+      for (const h of hist) if (h && h.t) msgs.push({ role: h.r === 'a' ? 'assistant' : 'user', content: String(h.t).slice(0, 500) });
+      const userText = bAi.event ? ('（游戏里发生了：' + String(bAi.event).slice(0, 300) + '）说一句反应') : String(bAi.said || '').slice(0, 500);
+      msgs.push({ role: 'user', content: userText || '在吗' });
+      try {
+        const reply = await agnesChat(msgs, 260);
+        pAi.aiCalls[dayAi] = usedAi + 1; commSave();
+        return json(res, 200, { reply: (reply || '……大肥鱼吐了个泡泡。').slice(0, 400), left: limAi - usedAi - 1 });
+      } catch (e) {
+        log('AI 调用失败：', e && e.message);
+        return json(res, 502, { ok: false, error: '大肥鱼暂时联系不上，等会儿再试试' });
+      }
+    } catch (e) { return json(res, 500, { error: e && e.message || 'AI 服务出错' }); }
   }
   if (p === '/api/account/gift/mods' || p === '/api/account/gift') {
     try { await readBody(req, 65536); } catch (e) {}

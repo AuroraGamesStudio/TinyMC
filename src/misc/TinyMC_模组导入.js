@@ -2535,3 +2535,202 @@
   }
 })();
 
+
+// ================= 活动中心（14 天签到 / 每日任务 / 累计奖励 / LittleSkin / 土豆史诗） =================
+(function () {
+  'use strict';
+  function cu() { return (typeof RoomService !== 'undefined' && RoomService.base()) || ''; }
+  function fmtMin(sec) { sec = sec | 0; const m = Math.floor(sec / 60), s = sec % 60; return m > 0 ? (m + ' 分 ' + s + ' 秒') : (s + ' 秒'); }
+  function applyStatus(s) {
+    if (!s || !s.ok) return;
+    window.__tmcEventStatus = s;
+    try {
+      if (typeof Account !== 'undefined' && Account.data) {
+        Account.data.owned = Array.isArray(s.extras) ? s.extras.slice() : [];
+        Account.save();
+      }
+    } catch (e) {}
+    try { if (typeof Companion !== 'undefined' && s.companion && Companion.load) Companion.load(); } catch (e) {}
+  }
+  const EC = window.__tmcEventCenter = {
+    status: null, busy: false, lastBeat: 0,
+    applyStatus: applyStatus,
+    async refresh() {
+      if (typeof Account === 'undefined' || !Account.data) return null;
+      try { const s = await Account.api('/api/event/status', {}); applyStatus(s); return s; } catch (e) { return null; }
+    },
+    async beat() {
+      const g = window.game;
+      if (this.busy || !g || g.state !== 'play' || g.ui.screen) return;
+      if (typeof Account === 'undefined' || !Account.data) return;
+      let mode = 'survival';
+      if (window.__tmcPotatoActive) mode = 'potato';
+      else if (window.__tmcExternal && window.__tmcExternal.active && window.__tmcExternal.game === g) mode = 'server';
+      else if (g.mode === 'creative') mode = 'creative';
+      this.busy = true;
+      try { const s = await Account.api('/api/event/heartbeat', { mode: mode, sec: 10 }); applyStatus(s); if (g.ui.screen && g.ui.screen instanceof ActivityScreen) g.ui.screen.layout(); } catch (e) {} finally { this.busy = false; }
+    },
+    tick() { const now = Date.now(); if (now - this.lastBeat < 9500) return; this.lastBeat = now; this.beat(); }
+  };
+  setInterval(function () { EC.tick(); }, 5000);
+  setTimeout(function () { EC.refresh(); }, 2500);
+
+  function openPotato(g) {
+    try { g.ui.hideInput(); } catch (e) {}
+    if (window.__tmcPotatoBox) { window.__tmcPotatoBox.style.display = 'flex'; window.__tmcPotatoActive = true; return; }
+    const box = document.createElement('div');
+    box.id = '__tmcPotatoBox';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;flex-direction:column;';
+    const bar = document.createElement('div');
+    bar.style.cssText = 'height:30px;flex:0 0 30px;background:#111827;color:#e5e7eb;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font:14px sans-serif;';
+    bar.innerHTML = '<span>🥔 土豆史诗 · 内置玩法（对枪 / 排位 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜）</span>';
+    const btn = document.createElement('button');
+    btn.textContent = '退出土豆史诗';
+    btn.style.cssText = 'background:#ef4444;color:#fff;border:0;border-radius:4px;padding:3px 12px;cursor:pointer;font:13px sans-serif;';
+    btn.onclick = function () { box.style.display = 'none'; window.__tmcPotatoActive = false; EC.tick(); };
+    bar.appendChild(btn);
+    const fr = document.createElement('iframe');
+    fr.src = cu() + '/potato/index.html';
+    fr.allow = 'fullscreen; autoplay; gamepad; pointer-lock';
+    fr.style.cssText = 'flex:1 1 auto;width:100%;border:0;background:#000;';
+    box.appendChild(bar); box.appendChild(fr); document.body.appendChild(box);
+    window.__tmcPotatoBox = box; window.__tmcPotatoActive = true;
+    EC.lastBeat = 0; EC.tick();
+  }
+  window.__tmcOpenPotato = function () { if (window.game) openPotato(window.game); };
+
+  class ActivityScreen extends FormScreen {
+    constructor(game, parent) {
+      super(game, '活动中心 · 猫猫虫的十四日之约', parent);
+      this.pauses = false; this.titleY = 10; this.tab = 'sign';
+      this.status = null; this.busy = false; this.msg = ''; this.msgColor = '#55FF55';
+      this.skinItems = []; this.skinPage = 1; this.selTid = 0; this.selName = ''; this.selType = 'steve'; this.q = '';
+      EC.refresh().then(s => { if (s) { this.status = s; if (this.game.ui.screen === this) this.layout(); } });
+    }
+    setStatus(s) { if (s && s.ok) { this.status = s; applyStatus(s); } }
+    layout() {
+      const u = this.game.ui, cx = u.w / 2, g = this.game, self = this;
+      this.fields = {}; this.widgets = [];
+      const tabs = [['sign', '每日签到'], ['tasks', '活动任务'], ['skins', 'LittleSkin 皮肤']];
+      tabs.forEach(function (t, i) {
+        self.widgets.push({ x: cx - 150 + i * 101, y: 24, w: 98, h: 18, label: t[1], gold: self.tab === t[0], onClick: function () { self.tab = t[0]; self.msg = ''; g.ui.hideInput(); self.layout(); if (self.tab === 'skins' && !self.skinItems.length) self.searchSkins('猫', 1); } });
+      });
+      const s = this.status;
+      const bottomY = u.h - 28;
+      if (this.tab === 'sign') {
+        this.widgets.push({ x: cx - 100, y: bottomY, w: 98, h: 20, gold: true, label: () => this.busy ? '处理中…' : (s && s.signedToday ? '今日已签到' : '立即签到'), enabled: !this.busy && !!(s && s.canSign && !s.signedToday), tip: s ? (s.signedToday ? ['明天继续来累计连续签到'] : ['今日游玩满 3 分钟后可签到', '连续签到 14 天领猫猫头衔（猫刷怪蛋）']) : ['加载中'], onClick: () => this.sign() }, { x: cx + 2, y: bottomY, w: 98, h: 20, label: '返回', onClick: () => this.back() });
+      } else if (this.tab === 'tasks') {
+        this.widgets.push({ x: cx - 100, y: bottomY, w: 98, h: 20, label: '刷新', onClick: () => this.reload() }, { x: cx + 2, y: bottomY, w: 98, h: 20, label: '返回', onClick: () => this.back() });
+        if (s) s.miles.forEach(function (m, i) {
+          const y = 114 + i * 20;
+          self.widgets.push({ x: cx + 78, y: y, w: 66, h: 16, gold: !m.claimed && m.done, label: m.claimed ? '已领取' : (m.done ? '领取' : '未达成'), enabled: !m.claimed && m.done && !self.busy, onClick: function () { self.claimMile(m.key); } });
+        });
+        if (s) this.widgets.push({ x: cx + 78, y: 80, w: 66, h: 16, gold: !s.todayTask.claimed && s.todayTask.done, label: s.todayTask.claimed ? '已领取' : (s.todayTask.done ? '领宝箱' : '未完成'), enabled: !s.todayTask.claimed && s.todayTask.done && !this.busy, onClick: () => this.claimChest() });
+      } else {
+        this.addField('q', cx - 150, 58, 198, '搜索 LittleSkin 公开皮肤（留空搜「猫」）', 24, v => String(v || '').slice(0, 24));
+        this.widgets.push({ x: cx + 52, y: 58, w: 46, h: 20, label: '搜索', gold: true, onClick: () => { this.q = String(this.q || ''); this.searchSkins(this.q || '猫', 1); } }, { x: cx + 102, y: 58, w: 48, h: 20, label: '换一批', onClick: () => this.searchSkins(this.q || '猫', this.skinPage + 1) });
+        const startY = 104;
+        for (let i = 0; i < 4; i++) {
+          const it = this.skinItems[i]; if (!it) continue;
+          const idx = i;
+          this.widgets.push({ x: cx - 150, y: startY + i * 22, w: 196, h: 18, blue: this.selTid === it.tid, label: fitText('#' + it.tid + ' ' + it.name + (it.hd ? ' [HD]' : ''), 186), onClick: () => { this.selTid = it.tid; this.selName = it.name; this.selType = it.type; this.layout(); } });
+          this.widgets.push({ x: cx + 50, y: startY + i * 22, w: 100, h: 18, label: fitText((it.type === 'alex' ? 'Alex' : 'Steve') + ' · ♥' + it.likes + ' · ' + (it.nickname || ''), 94), append: true, onClick: () => { this.selTid = it.tid; this.selName = it.name; this.selType = it.type; this.layout(); } });
+        }
+        this.widgets.push({ x: cx - 100, y: bottomY, w: 150, h: 20, gold: true, label: () => this.busy ? '领取中…' : ('领取并换上（券 ' + (s ? s.vouchers : 0) + ' 张）'), enabled: !this.busy && !!this.selTid && !!(s && s.vouchers > 0), onClick: () => this.claimSkin() }, { x: cx + 54, y: bottomY, w: 96, h: 20, label: '返回', onClick: () => this.back() });
+      }
+    }
+    async reload() { try { const s = await Account.api('/api/event/status', {}); this.setStatus(s); } catch (e) { this.msg = e.message; this.msgColor = '#FF5555'; } this.layout(); }
+    async sign() {
+      if (this.busy) return; this.busy = true; this.layout();
+      try {
+        const r = await Account.api('/api/event/sign', {}); this.setStatus(r.status);
+        if (r.ok) { this.msg = '签到成功！第 ' + r.reward.day + ' 天奖励：' + r.reward.name; this.msgColor = '#FFD24A'; } else { this.msg = r.error || '签到失败'; this.msgColor = '#FF5555'; }
+      } catch (e) { this.msg = e.message; this.msgColor = '#FF5555'; }
+      this.busy = false; this.layout();
+    }
+    async claimChest() {
+      if (this.busy) return; this.busy = true; this.layout();
+      try { const r = await Account.api('/api/event/chest', {}); this.setStatus(r.status); this.msg = r.ok ? '每日宝箱打开：LittleSkin 皮肤兑换券 +' + r.voucher : (r.error || '领取失败'); this.msgColor = r.ok ? '#FFD24A' : '#FF5555'; } catch (e) { this.msg = e.message; this.msgColor = '#FF5555'; }
+      this.busy = false; this.layout();
+    }
+    async claimMile(key) {
+      if (this.busy) return; this.busy = true; this.layout();
+      try { const r = await Account.api('/api/event/mile', { key: key }); this.setStatus(r.status); this.msg = r.ok ? '累计奖励领取成功：LittleSkin 皮肤兑换券 +' + r.voucher : (r.error || '领取失败'); this.msgColor = r.ok ? '#FFD24A' : '#FF5555'; } catch (e) { this.msg = e.message; this.msgColor = '#FF5555'; }
+      this.busy = false; this.layout();
+    }
+    async searchSkins(q, page) {
+      if (this.busy) return; this.busy = true; this.msg = '正在搜索 LittleSkin 皮肤…'; this.msgColor = '#A0A0A0'; this.layout();
+      try {
+        const r = await Account.api('/api/littleskin/search', { q: q, page: page });
+        this.skinItems = r.items || []; this.skinPage = r.page || page; this.selTid = 0; this.selName = ''; this.msg = this.skinItems.length ? '点一行选中，再点下方「领取并换上」' : '没搜到皮肤，换个关键词试试'; this.msgColor = '#55FF55';
+      } catch (e) { this.skinItems = []; this.msg = '搜索失败：' + e.message; this.msgColor = '#FF5555'; }
+      this.busy = false; this.layout();
+    }
+    async claimSkin() {
+      if (this.busy || !this.selTid) return; this.busy = true; this.layout();
+      try {
+        const r = await Account.api('/api/event/claimskin', { tid: this.selTid, name: this.selName });
+        if (!r.ok) throw new Error(r.error || '领取失败');
+        this.setStatus(r.status);
+        this.msg = '领取成功，正在下载 LittleSkin 皮肤…'; this.msgColor = '#7FE3FF'; this.layout();
+        const resp = await fetch(cu() + '/api/littleskin/raw?tid=' + encodeURIComponent(this.selTid));
+        if (!resp.ok) throw new Error('下载皮肤图片失败 HTTP ' + resp.status);
+        const blob = await resp.blob();
+        const file = new File([blob], (this.selName || ('littleskin_' + this.selTid)) + '.png', { type: 'image/png' });
+        const up = await Skins.fromFile(file);
+        await Account.update({ skin: { skin: up.id, slim: this.selType === 'alex' } });
+        try { if (window.game && window.game.player && Skins.refresh) Skins.refresh(); } catch (e) {}
+        this.msg = '已领取并换上 LittleSkin 皮肤：' + this.selName; this.msgColor = '#55FF55';
+      } catch (e) { this.msg = '领取失败：' + e.message; this.msgColor = '#FF5555'; }
+      this.busy = false; this.layout();
+    }
+    drawExtra(ui) {
+      this.drawFields(ui);
+      const c = ui.ctx, cx = ui.w / 2, u = ui, s = this.status;
+      if (this.msg) Font.center(c, fitText(this.msg, u.w - 12), cx, u.h - 40, this.msgColor || '#FFFFFF');
+      if (!s) { Font.center(c, '正在读取活动进度…', cx, 90, '#A0A0A0'); return; }
+      if (this.tab === 'sign') {
+        Font.center(c, fitText('连续签到 ' + s.streak + ' 天（最高 ' + s.bestStreak + ' 天）· 今日已玩 ' + fmtMin(s.secToday) + ' / 签到需 3 分钟', u.w - 8), cx, 50, '#FFD24A');
+        Font.center(c, fitText('皮肤兑换券 ' + s.vouchers + ' 张 · 每天最多计入 ' + Math.round(s.dailyCap / 60) + ' 分钟', u.w - 8), cx, 62, '#7FE3FF');
+        s.rewards.forEach(function (r, i) {
+          const col = i < 7 ? 0 : 1, row = i % 7;
+          const x = cx - 150 + col * 155, y = 80 + row * 15;
+          const txt = '第' + r.day + '天 ' + fitText(r.name, 100);
+          Font.draw(c, txt, x, y, r.claimed ? '#55FF55' : '#FFFFFF');
+          if (r.claimed) Font.draw(c, '✓', x + 140, y, '#55FF55');
+        });
+        Font.center(c, fitText('连续签到第 13 天：伙伴 大肥鱼（DeepSeek） · 第 14 天：猫猫头衔（猫刷怪蛋）', u.w - 8), cx, 188, '#AAAAAA');
+      } else if (this.tab === 'tasks') {
+        const t = s.todayTask;
+        Font.draw(c, fitText('今日签到：今日游玩 ' + fmtMin(s.secToday) + ' / 3 分钟' + (s.signedToday ? ' ✓' : ''), u.w - 12), 8, 50, s.signedToday ? '#55FF55' : '#FFFFFF');
+        Font.draw(c, fitText('今日玩法：' + t.label + ' ' + t.sec + '/' + t.needSec + ' 秒' + (t.done ? ' ✓' : ''), u.w - 160), 8, 68, t.done ? '#55FF55' : '#FFD24A');
+        Font.draw(c, fitText('活动累计游玩 ' + Math.floor(s.totalSec / 60) + ' 分钟 / 上限 ' + Math.round(s.actCap / 3600) + ' 小时 · 已游玩 ' + s.playDays + ' 天', u.w - 12), 8, 90, '#7FE3FF');
+        Font.draw(c, '累计活动奖励（送 LittleSkin 皮肤兑换券）：', 8, 102, '#AAAAAA');
+        s.miles.forEach(function (m, i) {
+          const y = 114 + i * 20, cur = m.unit === 'sec' ? fmtMin(m.cur) + ' / ' + fmtMin(m.need) : m.cur + ' / ' + m.need + ' 天';
+          Font.draw(c, fitText(m.label + '  ' + cur + '  (券×' + m.voucher + ')', u.w - 170), 8, y + 4, m.claimed ? '#55FF55' : (m.done ? '#FFD24A' : '#FFFFFF'));
+        });
+      } else {
+        Font.center(c, fitText('皮肤兑换券：' + s.vouchers + ' 张 · 用券领取 LittleSkin 公开皮肤并自动换上（HD 会转 64×64）', u.w - 8), cx, 46, '#7FE3FF');
+        if (!this.skinItems.length) Font.center(c, '点「搜索」或「换一批」浏览 LittleSkin 公开皮肤库', cx, 150, '#A0A0A0');
+        Font.center(c, fitText('已拥有 LittleSkin 皮肤 ' + ((s.skins || []).length) + ' 张', u.w - 8), cx, 192, '#AAAAAA');
+      }
+    }
+  }
+  window.__tmcActivityScreen = ActivityScreen;
+
+  function hookTitle() {
+    if (typeof TitleScreen === 'undefined' || !TitleScreen.prototype || !TitleScreen.prototype.layout) { setTimeout(hookTitle, 300); return; }
+    if (TitleScreen.prototype.layout.__tmcAct) return; TitleScreen.prototype.layout.__tmcAct = true;
+    const old = TitleScreen.prototype.layout;
+    TitleScreen.prototype.layout = function () {
+      const r = old.apply(this, arguments), self = this, g = this.game;
+      try {
+        this.widgets.push({ x: 4, y: 68, w: 96, h: 18, gold: true, label: '活动中心 · 签到', tip: ['14 天连续签到：猫猫虫/新宠物/大肥鱼伙伴/猫猫头衔', '每日玩法任务、累计奖励、LittleSkin 皮肤兑换券'], onClick: function () { g.ui.hideInput(); g.ui.open(new ActivityScreen(g, self)); } });
+        this.widgets.push({ x: 4, y: 90, w: 96, h: 18, blue: true, label: '🥔 土豆史诗', tip: ['内置土豆史诗：对枪、排位、爆破、热区、淘汰赛、搜打撤、枪皮'], onClick: function () { openPotato(g); } });
+      } catch (e) {}
+      return r;
+    };
+  }
+  hookTitle();
+})();

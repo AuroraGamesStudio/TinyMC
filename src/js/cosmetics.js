@@ -62,7 +62,20 @@ const Cosmetics = (() => {
     kind: 'cape',
     name: '冶炼炉披风',
     how: ['即将推出']
-  }];
+  },
+  // ---- 活动中心（14 天连续签到）奖励：新宠物与猫猫头衔 ----
+  { id: 'pre:cat', kind: 'pre', name: '猫猫头衔', reward: true, how: ['活动中心连续签到第 14 天领取'] },
+  { id: 'pet:catbug', kind: 'pet', name: '猫猫虫（咖波）', reward: true, how: ['活动中心连续签到第 1 天领取'] },
+  { id: 'pet:kitten', kind: 'pet', name: '小橘猫', reward: true, how: ['活动中心连续签到第 2 天领取'] },
+  { id: 'pet:bunny', kind: 'pet', name: '雪团兔', reward: true, how: ['活动中心连续签到第 3 天领取'] },
+  { id: 'pet:duck', kind: 'pet', name: '小黄鸭', reward: true, how: ['活动中心连续签到第 4 天领取'] },
+  { id: 'pet:fox', kind: 'pet', name: '小狐狸', reward: true, how: ['活动中心连续签到第 5 天领取'] },
+  { id: 'pet:panda', kind: 'pet', name: '熊猫团子', reward: true, how: ['活动中心连续签到第 7 天领取'] },
+  { id: 'pet:dino', kind: 'pet', name: '小恐龙', reward: true, how: ['活动中心连续签到第 8 天领取'] },
+  { id: 'pet:jelly', kind: 'pet', name: '果冻史莱姆', reward: true, how: ['活动中心连续签到第 9 天领取'] },
+  { id: 'pet:jellyfish', kind: 'pet', name: '小水母', reward: true, how: ['活动中心连续签到第 11 天领取'] },
+  { id: 'pet:star', kind: 'pet', name: '星星精灵', reward: true, how: ['活动中心连续签到第 12 天领取'] }
+  ];
   const KIND = {
     hat: '帽子',
     pet: '宠物',
@@ -74,12 +87,12 @@ const Cosmetics = (() => {
     const d = info(id);
     return d ? d.name : '';
   }; // ('' for one this game doesn't know yet)
-  // 这一版去掉了签到 / 三连这类解锁：所有装饰（帽子、宠物、前缀、披风）默认就都有
+  // 原有装饰默认都有；新增的活动奖励（reward:true）要从活动中心签到/任务领取后才拥有（同步在 Account.data.owned）
   const owned = () => {
-    if (typeof Account === 'undefined' || !Account.data) return [];
-    const all = LIST.map(d => d.id);
+    const base = LIST.filter(d => !d.reward).map(d => d.id);
+    if (typeof Account === 'undefined' || !Account.data) return base;
     const extra = Array.isArray(Account.data.owned) ? Account.data.owned : [];
-    return [...new Set([...all, ...extra])];
+    return [...new Set([...base, ...extra])];
   };
   const has = id => owned().includes(id);
 
@@ -329,12 +342,114 @@ const Cosmetics = (() => {
     pivot: [0, 8, 0],
     boxes: [[-1.5, 0, -0.5, 1, 2, 1, 0, () => IRON_L], [0.5, 0, -0.5, 1, 2, 1, 0, () => IRON_L], [-1.5, 2, -0.5, 3, 1, 1, 0, () => IRON]]
   }];
+  // ---- 活动签到赠送的新宠物（全部原创像素小模型） ----
+  const eyes2 = (f, i, j, fw, fh, c1, c2) => f === 'front' && j === 2 && (i === 2 || i === fw - 3) ? (j === 2 && i === 2 ? '#FFFFFF' : '#FFFFFF') : null;
+  // 猫猫虫咖波：蓝色圆滚滚的猫猫虫，四只小短腿 + 猫耳 + 大眼睛 + 红嘴
+  const capoo = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j === 2 && (i === 2 || i === 5)) return '#FFFFFF';
+      if (j === 2 && (i === 2 || i === 5)) return '#FFFFFF';
+      if (j === 3 && (i === 1 || i === 2 || i === 5 || i === 6)) return '#1C2B4A';
+      if (j === 4 && i === 3) return '#FF6B7A';
+      if (j === 4 && (i === 2 || i === 4)) return '#FF9AA6';
+      if (j >= 5 && j <= 6 && i >= 1 && i <= 6) return '#BCE8FF';
+    }
+    if (f === 'top' && (i === 0 || i === 6 || j === 0 || j === 6)) return '#3B8FD4';
+    return (i + j) % 4 === 0 ? '#3F9BE0' : '#55B4F2';
+  };
+  PETS.catbug = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-4, 1, -4, 8, 6, 8, 0, capoo], [-3, 0, -3, 2, 1, 2, 0, () => '#3F9BE0'], [1, 0, -3, 2, 1, 2, 0, () => '#3F9BE0'], [-3, 0, 1, 2, 1, 2, 0, () => '#3F9BE0'], [1, 0, 1, 2, 1, 2, 0, () => '#3F9BE0']]
+  }, {
+    name: 'ear', parent: 'body', pivot: [0, 7, 0],
+    boxes: [[-3.5, 0, -1.5, 2, 2.5, 2, 0, f => f === 'front' ? '#7BCBFF' : '#3B8FD4'], [1.5, 0, -1.5, 2, 2.5, 2, 0, f => f === 'front' ? '#7BCBFF' : '#3B8FD4'], [-1, -1.5, 3.5, 2, 2, 3, 0, () => '#449FE0']]
+  }];
+  // 小橘猫
+  const kitty = (f, i, j, fw, fh) => {
+    if (f === 'front' && j === 2 && (i === 1 || i === 3)) return '#2A1A12';
+    if (f === 'front' && j === 2 && (i === 2)) return '#FFB3A0';
+    if (j >= 4 && i >= 1 && i <= fw - 2) return '#FFF1D6';
+    return (j === 1 || j === 2) && i % 3 === 0 ? '#D97A2B' : '#F2A24A';
+  };
+  PETS.kitten = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-3, 0, -4, 6, 5, 7, 0, kitty], [-3.5, 0, -3.5, 1.5, 2, 1.5, 0, () => '#F2A24A'], [2, 0, -3.5, 1.5, 2, 1.5, 0, () => '#F2A24A'], [-1, 1, 3, 2, 2, 3, 0, () => '#F2A24A']]
+  }, {
+    name: 'head', parent: 'body', pivot: [0, 5, -2],
+    boxes: [[-3, 0, -3, 6, 5, 5, 0, kitty], [-3, 4, -2, 2, 2, 2, 0, f => f === 'front' ? '#FFB8A6' : '#F2A24A'], [1, 4, -2, 2, 2, 2, 0, f => f === 'front' ? '#FFB8A6' : '#F2A24A']]
+  }];
+  // 雪团兔
+  const bunnyPx = (f, i, j, fw, fh) => f === 'front' && j === 2 && (i === 1 || i === 3) ? '#C92A4A' : '#F4F6FB';
+  PETS.bunny = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-2.5, 0, -3, 5, 4, 6, 0, bunnyPx], [-1, 1, 3, 2, 2, 2, 0, () => '#FFFFFF']]
+  }, {
+    name: 'head', parent: 'body', pivot: [0, 4, -1],
+    boxes: [[-2.5, 0, -2.5, 5, 4.5, 4.5, 0, bunnyPx], [-2, 4, 0, 1.5, 4, 1.5, 0, f => f === 'front' ? '#FFD6E0' : '#F4F6FB'], [0.5, 4, 0, 1.5, 4, 1.5, 0, f => f === 'front' ? '#FFD6E0' : '#F4F6FB']]
+  }];
+  // 小黄鸭
+  const duckPx = (f, i, j, fw, fh) => f === 'front' && j === 2 && (i === 1 || i === 3) ? '#1B1B1B' : '#FFD84A';
+  PETS.duck = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-3, 0.5, -4, 6, 4, 7, 0, (f, i, j) => j >= 3 ? '#FFE98A' : '#FFD84A'], [-2.5, 0, -2, 1.5, 1, 2, 0, () => '#F28C28'], [1, 0, -2, 1.5, 1, 2, 0, () => '#F28C28']]
+  }, {
+    name: 'head', parent: 'body', pivot: [0, 4.5, -2],
+    boxes: [[-2, 0, -2, 4, 4, 4, 0, duckPx], [-1.5, 1.2, -3.2, 3, 1, 1.5, 0, () => '#F28C28']]
+  }];
+  // 小狐狸
+  const foxPx = (f, i, j, fw, fh) => f === 'front' && j === 2 && (i === 1 || i === 3) ? '#2A1A12' : (f === 'front' && j >= 3 ? '#FFF2E0' : '#E87432');
+  PETS.fox = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-3, 1, -4, 6, 4, 6, 0, foxPx], [-2.5, 0, -3, 1.5, 1, 2, 0, () => '#3A2A22'], [1, 0, -3, 1.5, 1, 2, 0, () => '#3A2A22'], [-1.5, 1, 2, 3, 3, 4, 0, (f, i, j, fw, fh) => j >= fh - 2 ? '#FFF2E0' : '#E87432']]
+  }, {
+    name: 'head', parent: 'body', pivot: [0, 5, -2],
+    boxes: [[-3, 0, -3, 6, 4.5, 4.5, 0, foxPx], [-3, 4, -1, 2, 2.2, 1.5, 0, f => f === 'front' ? '#FFB199' : '#E87432'], [1, 4, -1, 2, 2.2, 1.5, 0, f => f === 'front' ? '#FFB199' : '#E87432']]
+  }];
+  // 熊猫团子
+  const pandaPx = (f, i, j, fw, fh) => {
+    if (f === 'front' && j === 2 && (i === 1 || i === 2 || i === 4 || i === 5)) return '#151515';
+    if (f === 'front' && j === 2 && (i === 1 || i === 5)) return '#FFFFFF';
+    if (f === 'front' && j === 4 && i === 3) return '#151515';
+    return '#F7F7F7';
+  };
+  PETS.panda = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-3.5, 0, -3.5, 7, 5.5, 7, 0, (f, i, j, fw, fh) => f === 'front' ? pandaPx(f, i, j, fw, fh) : (f === 'top' && (i < 2 || i > fw - 3) || j < 1 ? '#1E1E1E' : '#F7F7F7')], [-3.5, 0, -3, 2, 1.2, 2, 0, () => '#1E1E1E'], [1.5, 0, -3, 2, 1.2, 2, 0, () => '#1E1E1E'], [-2, 4, -4.5, 4, 3, 3, 0, pandaPx], [-3, 4.5, -2, 2.4, 2.4, 2, 0, () => '#151515'], [0.6, 4.5, -2, 2.4, 2.4, 2, 0, () => '#151515']]
+  }];
+  // 小恐龙
+  PETS.dino = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-2.5, 0.5, -4, 5, 4, 7, 0, (f, i, j) => j >= 3 ? '#C8F0A0' : '#58B85A'], [-2, 0, -2, 1.5, 1, 2, 0, () => '#3E8E42'], [0.5, 0, -2, 1.5, 1, 2, 0, () => '#3E8E42'], [-1.5, 1, 3, 2.5, 2.5, 5, 0, () => '#58B85A'], [-1, 4, -2.5, 2, 1.5, 1.5, 0, () => '#7CCB6A'], [-1, 4, 0.5, 2, 1.5, 1.5, 0, () => '#7CCB6A'], [-1.5, 4.5, -4, 3, 3, 3, 0, (f, i, j, fw, fh) => f === 'front' && j === 1 && (i === 0 || i === fw - 1) ? '#1B2A1B' : '#6BC46E'], [-1, 4, -4.5, 2, 1.2, 1.2, 0, () => '#58B85A']]
+  }];
+  // 果冻史莱姆
+  const jellyPx = (f, i, j, fw, fh) => {
+    if (f === 'front' && j === 2 && (i === 1 || i === 4)) return '#222244';
+    if (f === 'front' && j === 3 && i === 2) return '#FF8FB3';
+    return hash(i, j, 21) > 0.82 ? '#B8F8FF' : '#6AD8F8';
+  };
+  PETS.jelly = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-3.5, 0, -3.5, 7, 5.5, 7, 0, jellyPx], [-2.5, 5.5, -2.5, 5, 1, 5, 0, f => f === 'top' ? '#D6FBFF' : '#6AD8F8'], [-2.5, 4, -1, 2, 1, 2.5, 0, () => '#4FC4EC'], [1, 4, -1, 1.5, 1, 2, 0, () => '#4FC4EC']]
+  }];
+  // 小水母
+  PETS.jellyfish = [{
+    name: 'body', pivot: [0, 5, 0],
+    boxes: [[-3.5, 0, -3.5, 7, 4.5, 7, 0, (f, i, j, fw, fh) => f === 'front' && j === 2 && (i === 2 || i === 4) ? '#2A2A5A' : (hash(i, j, 33) > 0.8 ? '#F7B8F0' : '#D88CF0')], [-3, 4.5, -3, 6, 1.2, 6, 0, () => '#F7B8F0'], [-2, -3, -2, 0.8, 3, 0.8, 0, () => '#E7A6F5'], [0, -3.5, -1, 0.8, 3.5, 0.8, 0, () => '#E7A6F5'], [1.5, -3, 0, 0.8, 3, 0.8, 0, () => '#E7A6F5'], [-1, -2.5, 1.5, 0.8, 2.5, 0.8, 0, () => '#E7A6F5']]
+  }];
+  // 星星精灵
+  PETS.star = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-2, 1, -1.5, 4, 4, 3, 0, (f, i, j, fw, fh) => f === 'front' && j === 1 && (i === 0 || i === 2) ? '#5A3A00' : '#FFE45A'], [-3, 1, -1, 6, 2, 2, 0, () => '#FFD22E'], [-1, 1, -3, 2, 2, 6, 0, () => '#FFD22E'], [-1, 4, -1, 2, 2, 2, 0, () => '#FFF2A0'], [-3, 0, -1, 2, 1, 2, 0, () => '#FFE45A'], [1, 0, -1, 2, 1, 2, 0, () => '#FFE45A']]
+  }];
   // pets that float by the shoulder all the time; pets that light themselves (block light 0-1, flickering)
   const PET_FLOAT = {
-      lantern: true
+      lantern: true,
+      jellyfish: true,
+      star: true
     },
     PET_GLOW = {
-      lantern: true
+      lantern: true,
+      star: true
     };
   const PET_SCALE = 0.85,
     PET_MAX = 20,
@@ -346,8 +461,9 @@ const Cosmetics = (() => {
     potato: {
       ch: ''
     }
-  };
-  // vanilla's potato item, copied out of the block / item texture strip once it is loaded
+ ,
+    cat: { ch: '\uE10B' }
+  };  // vanilla's potato item, copied out of the block / item texture strip once it is loaded
   let potCv = null;
   function potato() {
     if (potCv) return potCv;
@@ -359,8 +475,19 @@ const Cosmetics = (() => {
     cv.getContext('2d').drawImage(r.stripCanvas, sx, sy, 16, 16, 0, 0, 16, 16);
     return potCv = cv;
   }
+  // 猫猫头衔：原版猫刷怪蛋的样子（橘色蛋壳 + 深色猫斑 + 猫耳猫脸），纯代码画的 16×16 像素图
+  let catEggCv = null;
+  function catEgg() {
+    if (catEggCv) return catEggCv;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 16; const x = cv.getContext('2d');
+    const M = ['................','.....OOOOOO.....','...OOOODDOOO....','..OOODDDDOOOO...','..OODODOOODDO...','.OOODDOOODOOOO..','.OOOOOOOWKOOO...','.OODDOOWKWKOO...','.OODDOOOWKOOOO..','.OOOOOOOOOOODD..','.OOOODDOOODDDO..','..OOODDOODDDDO..','..OOOOOOOOOOO...','...OOOOOOOOO....','.....OOOOOO.....','................'];
+    const C = { O: '#E9A23B', D: '#6B4423', W: '#FFFFFF', K: '#2A2018' };
+    for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) { const ch = M[r][c]; if (C[ch]) { x.fillStyle = C[ch]; x.fillRect(c, r, 1, 1); } }
+    return catEggCv = cv;
+  }
   const PRE_IMG = {
     '': potato
+    ,'\uE10B': catEgg
   };
   // the name as shown (name tags, the room's player list, chat): with the icon in front when the player wears one
   function prefixed(g, e, nm, look) {
@@ -713,6 +840,47 @@ const Cosmetics = (() => {
         b: '#FFB08A'
       },
       rows: ['................', '......kkkk......', '......k..k......', '....KKKKKKKK....', '.....KKKKKK.....', '....kyyyyyyk....', '....kYYYYYYk....', '....kYeYYeYk....', '....kbYWWYbk....', '....kYYmmYYk....', '....kyYWWYyk....', '....kyyyyyyk....', '....KKKKKKKK....', '.....KKKKKK.....', '................', '................']
+    },
+    // 活动中心 14 天签到奖励的新宠物图标（8×8 像素画放大铺满格子）
+    catbug: {
+      pal: { B: '#4FB7F0', D: '#2477B8', W: '#FFFFFF', K: '#1B1B24', m: '#123A5A', P: '#F59AC0' },
+      rows: ['..B..B..', '.BBBBBB.', 'BBWBBWBB', 'BBKBBKBB', 'BBBBBBBB', 'BPBmmBPB', '.BBBBBB.', '.D.DD.D.']
+    },
+    kitten: {
+      pal: { O: '#F4A340', W: '#FFF6E8', K: '#2B2018', P: '#F28BA8' },
+      rows: ['.O....O.', '.OO..OO.', 'OOOOOOOO', 'OWKOOKWO', 'OOOPPOOO', 'OOWWWWOO', '.OOOOOO.', '.O.OO.O.']
+    },
+    bunny: {
+      pal: { W: '#F8F8FF', P: '#FFB7D0', K: '#2B2030' },
+      rows: ['.PW..WP.', '.PW..WP.', '.WW..WW.', 'WWWWWWWW', 'WKWWWWKW', 'WWWPPWWW', '.WWWWWW.', '.W.WW.W.']
+    },
+    duck: {
+      pal: { Y: '#FFD23E', O: '#F08A1E', W: '#FFFFFF', K: '#2B2018' },
+      rows: ['...YY...', '..YYYY..', '.YYYYYY.', '.WKYYKW.', 'YYYOOYYY', '.YYYYYY.', '.YY..YY.', '.O....O.']
+    },
+    fox: {
+      pal: { O: '#F2842B', W: '#FFF5E6', K: '#2B2018' },
+      rows: ['O......O', 'OO....OO', 'OOOOOOOO', 'OWKOOKWO', 'OOOOOOOO', 'OOWWWWOO', '.OWWWWO.', '.O.OO.O.']
+    },
+    panda: {
+      pal: { W: '#FFFFFF', K: '#22222A', P: '#F28BA8' },
+      rows: ['KK....KK', '.KWWWWK.', 'KWWWWWWK', 'KWKWWKWK', 'KWWKKWWK', 'KWWPPWWK', '.KWWWWK.', '.K.KK.K.']
+    },
+    dino: {
+      pal: { G: '#5FC65A', g: '#2E8B3A', W: '#FFFFFF', K: '#1B2B1B', Y: '#FFE36A' },
+      rows: ['..GGGG..', '.GGGGGG.', 'GWKGGKWG', 'GGGGGGGG', 'GYYYYYYG', '.GGGGGG.', '..G..G..', '.gg..gg.']
+    },
+    jelly: {
+      pal: { J: '#7CD65A', L: '#BDFF8A', D: '#3E9A3A', W: '#FFFFFF', K: '#1F3B1F' },
+      rows: ['........', '..JJJJ..', '.JLLJJJ.', 'JJLLJJJJ', 'JWKJJKWJ', 'JJJJJJJJ', '.JDDDDJ.', '..JJJJ..']
+    },
+    jellyfish: {
+      pal: { C: '#58C8F0', L: '#AEEBFF', W: '#FFFFFF', K: '#18324A' },
+      rows: ['..CCCC..', '.CLCCLC.', 'CCCCCCCC', 'CWKCCKWC', 'CCCCCCCC', 'CCCCCCCC', '.C.CC.C.', 'C.C..C.C']
+    },
+    star: {
+      pal: { Y: '#FFD84A', K: '#4A3A10', P: '#FFB0B0' },
+      rows: ['...YY...', '...YY...', '..YYYY..', 'YYKYYKYY', 'YYYYYYYY', 'YYYKKYYY', '.YYYYYY.', '.YY..YY.']
     }
   };
   const grey = c => {
