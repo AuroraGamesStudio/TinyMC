@@ -5119,6 +5119,19 @@ Game.prototype.requestMode = function (m) {
       DB.listWorlds().then(function (ws) { (ws || []).forEach(function (w) { if (w && /^原版服 · /.test(w.name || '')) { try { DB.deleteWorld(w.id).catch(function () {}); } catch (e) {} } }); }).catch(function () {});
     }
   } catch (e) {}
+  // 外服 = 服务端权威的房间模式：本地不结算摔落/饥饿/死亡/掉背包，血量与状态等服务器下发
+  try {
+    if (typeof Player !== 'undefined' && Player.prototype && !Player.prototype.hurt.__extRoom) {
+      const _ph = Player.prototype.hurt;
+      const _nh = function (a, src) { if (window.__tmcExternal && window.__tmcExternal.active && window.__tmcExternal.game === this.game) return false; return _ph.apply(this, arguments); };
+      _nh.__extRoom = true; Player.prototype.hurt = _nh;
+    }
+    if (typeof Player !== 'undefined' && Player.prototype && Player.prototype.hungerTick && !Player.prototype.hungerTick.__extRoom) {
+      const _hg = Player.prototype.hungerTick;
+      const _ng = function () { if (window.__tmcExternal && window.__tmcExternal.active && window.__tmcExternal.game === this.game) return; return _hg.apply(this, arguments); };
+      _ng.__extRoom = true; Player.prototype.hungerTick = _ng;
+    }
+  } catch (e) {}
   var ext = window.__tmcExternal = {
     active: false, game: null, screen: null, queue: [], deferred: [], applying: false, ready: false, spawn: null, health: null, food: null,
     stats: { blocks: 0, unknown: {} }, _idcache: {},
@@ -5364,7 +5377,7 @@ Game.prototype.requestMode = function (m) {
       if (m.t === 'tp') { try { var gt = ext.game; if (gt && gt.state === 'play' && gt.player) { var tpy = mapY(m.y); if (tpy < 0) tpy = mapY(64); gt.player.pos = [m.x, tpy, m.z]; if (gt.player.prev) gt.player.prev = [m.x, tpy, m.z]; } } catch (e) {} return; }
       if (m.t === 'gamemode') { try { ext.game.mode = m.mode === 'creative' ? 'creative' : 'survival'; try { ext.game.ui.message('游戏模式：' + ext.game.mode, '#7FFF7F'); } catch (e) {} } catch (e) {} return; }
       if (m.t === 'time') { try { ext.game.time = m.value | 0; } catch (e) {} return; }
-      if (m.t === 'state') { ext.health = m.health; ext.food = m.food; return; }
+      if (m.t === 'state') { ext.health = m.health; ext.food = m.food; try { var gs = ext.game; if (gs && gs.player) { if (typeof m.health === 'number') gs.player.health = m.health; if (typeof m.food === 'number') gs.player.food = m.food; if ('air' in gs.player) gs.player.air = 300; } } catch (e8) {} return; }
       if (m.t === 'entities') { ext.entities = m.list || []; ext.syncEntities(); return; }
       if (m.t === 'inv') {
         ext.inv = m.items || [];
@@ -5479,7 +5492,7 @@ Game.prototype.requestMode = function (m) {
         self.busy = false;
         if (!j || !j.ok) { self.status = null; self.layout(); var msg = String((j && j.error) || '服务器没响应').replace(/^查询失败[：:]+/, ''); self.say('查询失败：' + msg, true); return; }
         self.status = j; self.host = directUrl || h.full;
-        try { localStorage.setItem(LS_HOST, self.host); } catch (e) {}
+        try { localStorage.setItem(LS_HOST, self.host); var mx = {}; try { mx = JSON.parse(localStorage.getItem('tmc-ext-max') || '{}'); } catch (e) {} if (j.players && typeof j.players.max === 'number') { mx[self.host] = j.players.max; try { localStorage.setItem('tmc-ext-max', JSON.stringify(mx)); } catch (e) {} } } catch (e) {}
         self.layout(); self.say((directUrl ? '直连 ' : '') + '查询成功：' + (j.version || '?') + ' · 在线 ' + (j.players ? j.players.online + '/' + j.players.max : '?'));
       }
       this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
@@ -5654,7 +5667,8 @@ Game.prototype.requestMode = function (m) {
     // 旧 frp 明文地址在 https 页面会被 Mixed Content 拦截，自动升级成 https 域名
     exts = exts.filter(function (x) { return x && x.addr && !/^http:\/\/(hn|sh\.3|bj\.2)\.frp\.one/i.test(x.addr) && x.addr !== 'http://sh.3.frp.one:34054' && x.addr !== 'http://bj.2.frp.one:34054'; });
     if (!exts.length) exts = [{ name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' }];
-    return exts.map(function (s, i) { return { code: s.addr, name: s.name, owner: '原版服务器', players: 0, max: 20, gamemode: 'survival', state: 'running', ext: s.addr }; });
+    var mxMap = {}; try { mxMap = JSON.parse(localStorage.getItem('tmc-ext-max') || '{}'); } catch (e) { mxMap = {}; }
+    return exts.map(function (s, i) { return { code: s.addr, name: s.name, owner: '原版服务器', players: 0, max: (mxMap[s.addr] || 0), gamemode: 'survival', state: 'running', ext: s.addr }; });
   };
   MultiplayerScreen.prototype.joinExternal = function (addr) {
     var self = this, g = this.game;
