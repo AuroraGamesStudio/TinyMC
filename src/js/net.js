@@ -5228,7 +5228,16 @@ Game.prototype.requestMode = function (m) {
           if (m < d.length) keep = keep.concat(d.slice(m));
           self.deferred = keep;
         }
-        if (q.length || self.deferred.length) requestAnimationFrame(step); else self.applying = false;
+        // 深层石头填充：每帧最多约 1400 次 setBlock，分多帧铺完，避免一次性卡死
+        var dq = self.deepQueue, dbudget = 0, gw2 = self.game && self.game.world;
+        while (dq && dq.length && dbudget < 1400) {
+          var job = dq[dq.length - 1], jx = job[0], jz = job[1];
+          if (!gw2 || (gw2.getChunk && !gw2.getChunk(jx >> 4, jz >> 4))) { job[5] = (job[5] || 0) + 1; if (job[5] > 240) dq.pop(); break; }
+          var yc = job[4], lim = job[2];
+          while (yc <= lim && dbudget < 1400) { try { gw2.setBlock(jx, yc, jz, job[3], 0, 1); } catch (e4) {} yc++; dbudget++; }
+          if (yc > lim) dq.pop(); else { job[4] = yc; break; }
+        }
+        if (q.length || self.deferred.length || (dq && dq.length)) requestAnimationFrame(step); else self.applying = false;
       })();
     },
     send: function (o) {
@@ -5243,7 +5252,7 @@ Game.prototype.requestMode = function (m) {
         var ids = []; if (this.ephId) ids.push(this.ephId);
         var gm = this.game && this.game.worldMeta; if (gm && (gm.external || /^原版服 · /.test(gm.name || '')) && gm.id && ids.indexOf(gm.id) < 0) ids.push(gm.id);
         for (var di = 0; di < ids.length; di++) { try { DB.deleteWorld(ids[di]).catch(function () {}); } catch (e) {} }
-        this.ephId = null; this.queue = []; this.deferred = [];
+        this.ephId = null; this.queue = []; this.deferred = []; this.deepQueue = [];
       } catch (e) {}
       var had = this.sid, base = this.base;
       this.active = false; this.ready = false; this.stopped = true; this.sid = null; this.polling = false;
@@ -5284,17 +5293,15 @@ Game.prototype.requestMode = function (m) {
       if (m.t === 'chunk') {
         var data = m.data, pal = m.pal;
         for (var i = 0; i < data.length; i += 4) ext.queue.push([data[i], data[i + 1], data[i + 2], pal[data[i + 3]]]);
-        // 地下深层填充（石头层一直铺到基岩上方），避免挖下去就是虚空
+        // 地下深层填充只登记列任务，由 schedule 逐帧分批铺（原来在这里同步循环几十万次 setBlock 会把主线程冻住）
         if (m.deep && m.deep.hs) {
           try {
             var dg = ext.game, stoneId = ext.idOf(m.deep.name || 'stone');
             if (dg && dg.world && stoneId) {
-              var wd = dg.world, bx = m.cx * 16, bz = m.cz * 16;
+              var dgq = ext.deepQueue || (ext.deepQueue = []), bxx = m.cx * 16, bzz = m.cz * 16;
               for (var dlz = 0; dlz < 16; dlz++) for (var dlx = 0; dlx < 16; dlx++) {
                 var top = (m.deep.hs[dlz * 16 + dlx] | 0) - 25; if (top < 1) continue;
-                var wx2 = bx + dlx, wz2 = bz + dlz;
-                if (wd.getChunk && !wd.getChunk(wx2 >> 4, wz2 >> 4)) continue;
-                for (var y2 = 1; y2 <= top && y2 < 256; y2++) { try { wd.setBlock(wx2, y2, wz2, stoneId, 0, 1); } catch (e3) {} }
+                dgq.push([bxx + dlx, bzz + dlz, Math.min(top, 255), stoneId, 1, 0]);
               }
             }
           } catch (e2) {}
@@ -5493,7 +5500,7 @@ Game.prototype.requestMode = function (m) {
       var direct = !!h.direct, base = direct ? h.direct : RoomService.base(); if (!base) { this.say('没有配置服务器地址', true); return; }
       try { this.game.ui.hideInput(); } catch (e) {}
       this.busy = true; this.layout(); this.say(direct ? '正在直连 TinyCat 服务器…' : '正在连接网关…');
-      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.ready = false; ext.entMap = null; ext.entities = []; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.api = direct ? '/api' : '/api/mc'; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
+      ext.close(); ext.game = this.game; ext.screen = this; ext.queue = []; ext.deferred = []; ext.deepQueue = []; ext.ready = false; ext.entMap = null; ext.entities = []; ext.spawn = null; ext.stats = { blocks: 0, unknown: {} }; ext._idcache = {}; ext.active = true; ext.base = base; ext.api = direct ? '/api' : '/api/mc'; ext.sid = null; ext.seq = 0; ext.stopped = false; ext.polling = false; ext.enteredPlay = false;
       fetch(base + (direct ? '/api/session' : '/api/mc/session'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: h.full, name: this.pname }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {
