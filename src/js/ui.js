@@ -719,7 +719,8 @@ class UI {
     };
     // after a touch the field waits for its own tap, so the on-screen keyboard doesn't pop up uninvited
     // (not again when it already has the focus: a layout on every resize - the keyboard's own - focused it once more)
-    if (!(this.lastTouch && performance.now() - this.lastTouch < 2000) && document.activeElement !== el) setTimeout(() => el.focus(), 0);
+    // 切换输入框时 mousedown 的默认动作会在事件结束后把焦点抢走：必须总是异步重新聚焦一次（原来检查 activeElement===el 后会跳过，第二个输入框就输不了字）
+    if (!(this.lastTouch && performance.now() - this.lastTouch < 2000)) setTimeout(() => { try { el.focus(); } catch (e) {} }, 0);
   }
   hideInput() {
     this.input.style.display = 'none';
