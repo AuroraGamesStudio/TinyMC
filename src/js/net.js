@@ -2614,7 +2614,7 @@ class MultiplayerScreen extends FormScreen {
     list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
       // (a super administrator goes into a full room too - the service lets it, and the room's server keeps two places)
       // (the owner too, into their own room - its button blue: the user, 2026-11-01)
-      const full = r.players >= r.max,
+      const full = r.max > 0 && r.players >= r.max,
         sup = typeof Account !== 'undefined' && !!(Account.data && Account.data.super);
       const mine = typeof Account !== 'undefined' && !!Account.name && String(r.owner || '').toLowerCase() === Account.name.toLowerCase();
       this.widgets.push({
@@ -2746,7 +2746,8 @@ class MultiplayerScreen extends FormScreen {
       c.fillRect(cx - 152, y, 254, 20);
       const tw = typeof Account !== 'undefined' && Account.data && Account.data.super ? 222 : 248; // (room for 管理)
       Font.draw(c, fitText(r.name, tw), cx - 149, y + 2, '#FFFFFF');
-      const st = run ? `${r.players}/${r.max} 人 · ${GM_CN[r.gamemode] || ''} · ${roomAge(r.started)}` : `休息中 · 最多 ${r.max} 人 · ${GM_CN[r.gamemode] || ''}`;
+      const cnt = r.max > 0 ? `${r.players}/${r.max} 人` : '人数查询中…';
+      const st = run ? `${cnt} · ${GM_CN[r.gamemode] || ''} · ${roomAge(r.started)}` : `休息中 · 最多 ${r.max} 人 · ${GM_CN[r.gamemode] || ''}`;
       Font.draw(c, fitText(`房主 ${r.owner} · ${st}`, tw), cx - 149, y + 11, run ? '#90C890' : '#909090');
     });
     if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, ui.h - 62, this.noteColor);
@@ -5492,7 +5493,7 @@ Game.prototype.requestMode = function (m) {
         self.busy = false;
         if (!j || !j.ok) { self.status = null; self.layout(); var msg = String((j && j.error) || '服务器没响应').replace(/^查询失败[：:]+/, ''); self.say('查询失败：' + msg, true); return; }
         self.status = j; self.host = directUrl || h.full;
-        try { localStorage.setItem(LS_HOST, self.host); var mx = {}; try { mx = JSON.parse(localStorage.getItem('tmc-ext-max') || '{}'); } catch (e) {} if (j.players && typeof j.players.max === 'number') { mx[self.host] = j.players.max; try { localStorage.setItem('tmc-ext-max', JSON.stringify(mx)); } catch (e) {} } } catch (e) {}
+        try { localStorage.setItem(LS_HOST, self.host); var mx = {}; try { mx = JSON.parse(localStorage.getItem('tmc-ext-max') || '{}'); } catch (e) {} if (j.players && typeof j.players.max === 'number') { mx[self.host] = j.players.max; try { localStorage.setItem('tmc-ext-max', JSON.stringify(mx)); var lv = {}; try { lv = JSON.parse(localStorage.getItem('tmc-ext-live') || '{}'); } catch (e) {} lv[self.host] = { players: j.players.online | 0, max: j.players.max | 0 }; try { localStorage.setItem('tmc-ext-live', JSON.stringify(lv)); } catch (e) {} } catch (e) {} } } catch (e) {}
         self.layout(); self.say((directUrl ? '直连 ' : '') + '查询成功：' + (j.version || '?') + ' · 在线 ' + (j.players ? j.players.online + '/' + j.players.max : '?'));
       }
       this.busy = true; this.status = null; this.layout(); this.say('正在查询 ' + h.full + ' …');
@@ -5647,6 +5648,23 @@ Game.prototype.requestMode = function (m) {
     } catch (e) {}
   }, 150);
 
+  // 外服房间卡片的在线人数/上限：进多人游戏界面时异步查 /api/status 并刷新（不再写死 20，也不把 0/0 当成已满）
+  try {
+    MultiplayerScreen.prototype.refreshExtLive = function () {
+      var self = this, now = Date.now(); if (this._extLiveAt && now - this._extLiveAt < 2500) return; this._extLiveAt = now;
+      var list = this.list || [];
+      list.forEach(function (r) {
+        if (!r || !r.ext) return;
+        var addr = String(r.ext).replace(/\/+$/, '');
+        fetch(addr + '/api/status', { cache: 'no-store' }).then(function (x) { return x.json(); }).then(function (j) {
+          if (!j || j.ok === false || !j.players) return;
+          r.players = j.players.online | 0; r.max = j.players.max | 0;
+          try { var lv = {}; try { lv = JSON.parse(localStorage.getItem('tmc-ext-live') || '{}'); } catch (e) {} lv[addr] = { players: r.players, max: r.max }; localStorage.setItem('tmc-ext-live', JSON.stringify(lv)); } catch (e) {}
+          if (self.game && self.game.ui && self.game.ui.screen === self) self.layout();
+        }).catch(function () {});
+      });
+    };
+  } catch (e) {}
   // 多人游戏界面左上角加一个「原版 Java 服」入口
   try {
     var _mpLayout = MultiplayerScreen.prototype.layout;
@@ -5656,6 +5674,7 @@ Game.prototype.requestMode = function (m) {
         var self = this;
         this.widgets = (this.widgets || []).filter(function (w) { return !(w && w.label === '添加原版服务器'); });
         this.widgets.push({ x: 4, y: 4, w: 132, h: 22, gold: true, label: '添加原版服务器', tip: ['添加原版 Minecraft Java 服务器 / TinyCat 直连（会记进上面的服务器列表）'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new ExternalServerScreen(self.game, self)); } });
+        try { if (this.refreshExtLive) this.refreshExtLive(); } catch (e2) {}
       } catch (e) {}
       return r;
     };
@@ -5667,8 +5686,8 @@ Game.prototype.requestMode = function (m) {
     // 旧 frp 明文地址在 https 页面会被 Mixed Content 拦截，自动升级成 https 域名
     exts = exts.filter(function (x) { return x && x.addr && !/^http:\/\/(hn|sh\.3|bj\.2)\.frp\.one/i.test(x.addr) && x.addr !== 'http://sh.3.frp.one:34054' && x.addr !== 'http://bj.2.frp.one:34054'; });
     if (!exts.length) exts = [{ name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' }];
-    var mxMap = {}; try { mxMap = JSON.parse(localStorage.getItem('tmc-ext-max') || '{}'); } catch (e) { mxMap = {}; }
-    return exts.map(function (s, i) { return { code: s.addr, name: s.name, owner: '原版服务器', players: 0, max: (mxMap[s.addr] || 0), gamemode: 'survival', state: 'running', ext: s.addr }; });
+    var live = {}; try { live = JSON.parse(localStorage.getItem('tmc-ext-live') || '{}'); } catch (e) { live = {}; }
+    return exts.map(function (s, i) { var l = live[s.addr] || {}; return { code: s.addr, name: s.name, owner: '原版服务器', players: l.players || 0, max: l.max || 0, gamemode: 'survival', state: 'running', ext: s.addr }; });
   };
   MultiplayerScreen.prototype.joinExternal = function (addr) {
     var self = this, g = this.game;
