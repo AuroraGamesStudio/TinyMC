@@ -5573,9 +5573,15 @@ Game.prototype.requestMode = function (m) {
               var holdT0 = Date.now();
               var hold = setInterval(function () {
                 if (!ext.active || ext.game !== g) { clearInterval(hold); return; }
-                if (ext.queue.length <= 600 || Date.now() - holdT0 > 6000) {
+                if ((ext.queue.length <= 600 && !(ext.binQueue && ext.binQueue.length) && !(ext.deepQueue && ext.deepQueue.length)) || Date.now() - holdT0 > 6000) {
                   clearInterval(hold);
-                  try { p.pos = sp2.slice(); p.prev = sp2.slice(); if ('vy' in p) p.vy = 0; if ('fallDist' in p) p.fallDist = 0; if ('fall' in p) p.fall = 0; g.ui.message('地形加载完成，已落地', '#7FFF7F'); } catch (e) {}
+                  try {
+                    // 若出生点方块还没铺好/坐标落在地形里，就找该列最高的实心方块并把玩家放到它上方，避免卡在方块里黑屏
+                    var wx0 = Math.floor(sp2[0]), wz0 = Math.floor(sp2[2]), topY = -1;
+                    for (var yy = 254; yy >= 1; yy--) { try { if (g.world.getBlock(wx0, yy, wz0)) { topY = yy; break; } } catch (e9) {} }
+                    if (topY >= 0 && sp2[1] < topY + 1) sp2[1] = topY + 1;
+                    p.pos = sp2.slice(); p.prev = sp2.slice(); if ('vy' in p) p.vy = 0; if ('fallDist' in p) p.fallDist = 0; if ('fall' in p) p.fall = 0; g.ui.message('地形加载完成，已落地', '#7FFF7F');
+                  } catch (e) {}
                   return;
                 }
                 try { if (!p.pos || p.pos[1] < sp2[1]) { p.pos[1] = sp2[1]; if (p.prev) p.prev[1] = sp2[1]; } if ('vy' in p) p.vy = 0; } catch (e) {}
