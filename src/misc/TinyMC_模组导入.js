@@ -2716,65 +2716,666 @@
 })();
 
 /* ==========================================================================================
- * 猫猫激战：原版游戏（改名后的本地自带版本）以全屏 iframe 打开
- *   静态文件：自建服务器 /catfight/（js、mods 全量自带）
- *   非联机服务（账号 / 签到 / 公告 / 皮肤 / 排位资料）走 /tinymc/catfight-api 代理
- *   真人联机走 p2p：本地房间信令用自建联机服务（NET_CONFIG.p2p），画面与数据 WebRTC 直连
+ * 猫猫激战 · TinyMC 内置中心（沿用猫猫激战原版的奶油 UI）
+ *   - 玩法大厅：排位 / 匹配 / 组队 / 团队竞技 / 热区 / 爆破 / 搜打撤 / 训练靶场，点卡片直接内嵌进入
+ *   - 枪皮管理：12 把枪 × 丰收节 / 晋升 / 猫爪 CORE / 落英缤纷 / 墨染 / 霜华 / 搜打撤涂装
+ *     装备状态写在猫猫激战原版使用的 localStorage['potato_skins_sup']，进游戏立即生效
+ *   - 皮肤与装饰：和 TinyMC 账号共用名字、皮肤、披风、帽子、宠物、前缀（mcjs-offline-account ↔ mcjs-account）
+ * 静态文件与游戏本体：/catfight/index.html（自建服务器）；非联机服务走 /catfight-api 代理
  * ========================================================================================== */
 (function () {
-  if (window.__catFightFrameReady) return;
-  window.__catFightFrameReady = true;
+  if (window.__catFightHubReady) return;
+  window.__catFightHubReady = true;
 
-  function base() { try { return (typeof RoomService !== 'undefined' && RoomService.base && RoomService.base()) || ''; } catch (e) { return ''; } }
-  function url() { const b = base(); return (b || '') + '/catfight/index.html'; }
-  function open(g) {
+  function cfBase() {
+    try { return (typeof RoomService !== 'undefined' && RoomService.base && RoomService.base()) || ''; } catch (e) { return ''; }
+  }
+  function cfApiBase() { return (cfBase() || '') + '/catfight-api'; }
+  function cfGameBase() { return (cfBase() || '') + '/catfight/'; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  /* ---------------- 枪皮目录（取自猫猫激战原版 XZ / potato.js 的套装数据） ---------------- */
+  var GUNS = ['pistol', 'revolver', 'smg', 'ar', 'rifle', 'sniper', 'shotgun', 'lmg', 'ak', 'mpistol', 'msmg', 'bullpup'];
+  var GUN_CN = { pistol: '手枪', revolver: '左轮', smg: '冲锋枪', ar: '突击步枪', rifle: '栓动步枪', sniper: '狙击枪', shotgun: '霰弹枪', lmg: '轻机枪', ak: 'K 式步枪', mpistol: '冲锋手枪', msmg: '微型冲锋枪', bullpup: '无托步枪' };
+  var TIER_CN = ['原木', '石头', '金', '钻石', '绿宝石', '红宝石', '猫猫之神'];
+  var SET_META = {
+    default: { cn: '默认', en: 'DEFAULT', c: '#9AA4B8', c2: '#C7D0DF' },
+    harvest: { cn: '猫猫丰收节', en: 'HARVEST', c: '#6FAE3E', c2: '#9AD06A' },
+    rank: { cn: '晋升', en: 'ASCEND', c: '#8F6BF2', c2: '#B79CFF' },
+    core: { cn: '猫爪 CORE', en: 'CORE', c: '#14B8C8', c2: '#54D6E3' },
+    blossom: { cn: '落英缤纷', en: 'BLOSSOM', c: '#FF7FB0', c2: '#FFB0D0' },
+    manga: { cn: '墨染', en: 'SUMI', c: '#4C4C54', c2: '#8A8A96' },
+    frost: { cn: '霜华', en: 'FROST', c: '#4E8FD6', c2: '#8AC4F2' },
+    xzp: { cn: '搜打撤涂装', en: 'RAID SKIN', c: '#D9821A', c2: '#FFB35C' }
+  };
+  var HARVEST_GUNS = ['pistol', 'smg', 'shotgun', 'revolver', 'rifle', 'ar', 'lmg', 'sniper'];
+  var RANK_GUNS = ['ar', 'ak'];
+  var BLOSSOM_GUNS = ['ar', 'ak', 'revolver', 'smg', 'sniper', 'lmg', 'mpistol', 'msmg', 'bullpup'];
+  var MANGA_GUNS = ['sniper', 'pistol', 'ar', 'ak'];
+  var FROST_GUNS = ['pistol', 'smg', 'sniper', 'ak', 'ar'];
+  var XZP_PAINTS = [
+    ['olive', '橄榄哑光'], ['steel', '枪灰'], ['hazard', '警戒黄'], ['dune', '沙尘数码'], ['night', '夜巡'],
+    ['rust', '锈蚀'], ['neon', '霓虹'], ['lacquer', '朱漆描金'], ['xuantie', '玄铁'], ['qinghua', '青花'],
+    ['gilt', '鎏金'], ['tianshu', '天枢星图'], ['glaze', '琉璃'], ['ink', '墨韵'], ['circuit', '电路'], ['lava', '熔岩']
+  ];
+  var SETS_DESC = {
+    harvest: '击杀冒出猫爪与叶子 · 检视抛枪旋转 · 终结变成滚落猫猫',
+    rank: '段位宝石碎裂闪光 · 宝石检视 · 终结化成段位色宝石碎片',
+    core: '全息故障击杀图标 · 枪身分层检视 · 像素溶解终结',
+    blossom: '流光花雨枪身 · 花朵绽开击杀 · 花瓣环绕检视 · 漫天花瓣终结',
+    manga: '黑白漫画枪身 / 水墨击杀图标 · 漫画分镜检视 · 纸靶终结',
+    frost: '冰晶流光枪身 · 雪晶绽开击杀 · 雪花环绕检视 · 漫天冰晶终结'
+  };
+
+  function catCatalog(gun) {
+    var out = [{ id: null, gun: gun, set: 'default', name: '默认涂装', desc: '枪械本来的样子' }];
+    HARVEST_GUNS.indexOf(gun) >= 0 && out.push({ id: 'harvest:' + gun, gun: gun, set: 'harvest', name: '猫猫丰收节', desc: SETS_DESC.harvest });
+    if (RANK_GUNS.indexOf(gun) >= 0) for (var t = 0; t < TIER_CN.length; t++) out.push({ id: 'rank' + t + ':' + gun, gun: gun, set: 'rank', name: '晋升 · ' + TIER_CN[t], desc: SETS_DESC.rank });
+    out.push({ id: 'core:' + gun, gun: gun, set: 'core', name: '猫爪 CORE', desc: SETS_DESC.core });
+    BLOSSOM_GUNS.indexOf(gun) >= 0 && out.push({ id: 'blossom:' + gun, gun: gun, set: 'blossom', name: '落英缤纷', desc: SETS_DESC.blossom });
+    MANGA_GUNS.indexOf(gun) >= 0 && out.push({ id: 'manga:' + gun, gun: gun, set: 'manga', name: '墨染', desc: SETS_DESC.manga });
+    FROST_GUNS.indexOf(gun) >= 0 && out.push({ id: 'frost:' + gun, gun: gun, set: 'frost', name: '霜华', desc: SETS_DESC.frost });
+    return out;
+  }
+
+  /* ---------------- 枪皮装备存储（与猫猫激战原版一致） ---------------- */
+  var EQ_KEY = 'potato_skins_sup';
+  function eqMap() {
+    try { var o = JSON.parse(localStorage.getItem(EQ_KEY) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch (e) { return {}; }
+  }
+  function saveEqMap(m) { try { localStorage.setItem(EQ_KEY, JSON.stringify(m || {})); } catch (e) {} }
+  function equipOne(gun, id) { var m = eqMap(); m[gun] = id || null; saveEqMap(m); }
+  function equipPaint(paint) {
+    var m = eqMap();
+    for (var i = 0; i < GUNS.length; i++) m[GUNS[i]] = 'xzp_' + paint + ':' + GUNS[i];
+    saveEqMap(m);
+  }
+  function skinLabel(id) {
+    if (!id) return '默认涂装';
+    var m = /^(harvest|core|rank\d?|blossom|manga|frost|xzp_[a-z0-9]+):([a-z]+)$/.exec(String(id));
+    if (!m) return String(id);
+    var pre = m[1], gun = m[2];
+    if (pre.indexOf('xzp_') === 0) {
+      var pn = XZP_PAINTS.filter(function (p) { return p[0] === pre.slice(4); })[0];
+      return '搜打撤 · ' + (pn ? pn[1] : pre.slice(4));
+    }
+    if (pre.indexOf('rank') === 0) return '晋升 · ' + TIER_CN[+pre.slice(4) || 0] + '（' + (GUN_CN[gun] || gun) + '）';
+    if (pre === 'harvest') return '猫猫丰收节（' + (GUN_CN[gun] || gun) + '）';
+    if (pre === 'core') return '猫爪 CORE（' + (GUN_CN[gun] || gun) + '）';
+    if (pre === 'blossom') return '落英缤纷（' + (GUN_CN[gun] || gun) + '）';
+    if (pre === 'manga') return '墨染（' + (GUN_CN[gun] || gun) + '）';
+    if (pre === 'frost') return '霜华（' + (GUN_CN[gun] || gun) + '）';
+    return id;
+  }
+
+  /* ---------------- TinyMC ↔ 猫猫激战 账号 / 装扮同步 ---------------- */
+  function readOffline() {
+    try { return JSON.parse(localStorage.getItem('mcjs-offline-account') || 'null'); } catch (e) { return null; }
+  }
+  function writeOffline(od) { try { localStorage.setItem('mcjs-offline-account', JSON.stringify(od)); } catch (e) {} }
+  function tmLook() {
+    var od = readOffline() || (typeof Account !== 'undefined' && Account.data) || {};
+    return { od: od, skin: (od && od.skin) || {} };
+  }
+  function syncToCat(g) {
+    var od = readOffline() || (typeof Account !== 'undefined' && Account.data) || {};
+    var name = String(od.name || (typeof Account !== 'undefined' && Account.name) || 'Steve').slice(0, 16);
+    var tokenName = String(od.tokenName || name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16) || 'Player';
+    var token = 'off:' + tokenName;
+    var owned = [];
+    try { owned = (typeof Cosmetics !== 'undefined' && Cosmetics.owned) ? Cosmetics.owned() : (od.owned || []); } catch (e) { owned = od.owned || []; }
+    owned = (owned || []).filter(function (x) { return typeof x === 'string' && x.indexOf(':') > 0; });
+    var prev = null;
+    try { prev = JSON.parse(localStorage.getItem('mcjs-account') || 'null'); } catch (e) {}
+    var prevAcc = (prev && prev.account) || {};
+    var acc = Object.assign({}, prevAcc, {
+      id: tokenName, name: name, super: 1, bv: 1,
+      unlocks: { follow: true, triple: true },
+      owned: owned,
+      skin: Object.assign({}, prevAcc.skin || {}, od.skin || {}),
+      settings: od.settings || prevAcc.settings || {}
+    });
+    try { localStorage.setItem('mcjs-account', JSON.stringify({ token: token, offline: false, bili: prev && prev.bili, account: acc })); } catch (e) {}
+    // 把当前装扮同步到服务器猫猫激战账号，避免它刷新 /api/account/me 时丢失外观
+    try {
+      if (typeof fetch === 'function') {
+        return Promise.race([
+          fetch(cfApiBase() + '/api/account/update', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ _t: token, name: name, skin: acc.skin, owned: owned })
+          }).then(function () {}).catch(function () {}),
+          new Promise(function (res) { setTimeout(res, 900); })
+        ]);
+      }
+    } catch (e) {}
+    return Promise.resolve();
+  }
+  function syncFromCat() {
+    try {
+      var raw = JSON.parse(localStorage.getItem('mcjs-account') || 'null');
+      var acc = raw && raw.account;
+      if (!acc) return;
+      var od = readOffline() || (typeof Account !== 'undefined' && Account.data) || {};
+      var changed = false;
+      if (acc.skin && typeof acc.skin === 'object') {
+        var old = od.skin || {};
+        var keys = ['skin', 'slim', 'cape', 'hat', 'pet', 'pre'];
+        var ns = Object.assign({}, old);
+        keys.forEach(function (k) { if (acc.skin[k] !== undefined) ns[k] = acc.skin[k]; });
+        if (JSON.stringify(ns) !== JSON.stringify(old)) { od.skin = ns; changed = true; }
+      }
+      if (Array.isArray(acc.owned)) {
+        var no = Array.from(new Set([].concat(od.owned || [], acc.owned)));
+        if (JSON.stringify(no) !== JSON.stringify(od.owned || [])) { od.owned = no; changed = true; }
+      }
+      if (changed || !readOffline()) {
+        writeOffline(od);
+        if (typeof Account !== 'undefined' && Account.data) {
+          Account.data.skin = Object.assign({}, Account.data.skin || {}, od.skin || {});
+          if (od.owned) Account.data.owned = od.owned;
+          try { Account.save && Account.save(); } catch (e) {}
+        }
+      }
+    } catch (e) {}
+  }
+  function applyCatAccount(acc) {
+    if (!acc || typeof acc !== 'object') return;
+    try {
+      var od = readOffline() || (typeof Account !== 'undefined' && Account.data) || {};
+      var changed = false;
+      if (acc.skin && typeof acc.skin === 'object') {
+        var keys = ['skin', 'slim', 'cape', 'hat', 'pet', 'pre'];
+        var ns = Object.assign({}, od.skin || {});
+        keys.forEach(function (k) { if (acc.skin[k] !== undefined) ns[k] = acc.skin[k]; });
+        if (JSON.stringify(ns) !== JSON.stringify(od.skin || {})) { od.skin = ns; changed = true; }
+      }
+      if (Array.isArray(acc.owned) && acc.owned.length) {
+        var no = Array.from(new Set([].concat(od.owned || [], acc.owned)));
+        if (JSON.stringify(no) !== JSON.stringify(od.owned || [])) { od.owned = no; changed = true; }
+      }
+      if (changed || !readOffline()) {
+        writeOffline(od);
+        if (typeof Account !== 'undefined' && Account.data) {
+          Account.data.skin = Object.assign({}, Account.data.skin || {}, od.skin || {});
+          if (od.owned) Account.data.owned = od.owned;
+          try { Account.save && Account.save(); } catch (e) {}
+        }
+        if (S.open && S.tab === 'sync') renderBody();
+      }
+    } catch (e) {}
+  }
+  window.addEventListener('message', function (ev) {
+    var d = ev && ev.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'cf-account' && d.account) applyCatAccount(d.account);
+  });
+
+  try {
+    window.addEventListener('storage', function (e) {
+      if (e && e.key === 'mcjs-account') {
+        syncFromCat();
+        if (S.open && S.tab === 'sync') renderBody();
+        updateAccountBadge();
+      }
+    });
+  } catch (e) {}
+
+  /* ---------------- 奶油 UI 样式（沿用猫猫激战原版：奶油纸底 / 墨黑切角卡 / 彩色斜纹条） ---------------- */
+  function injectCss() {
+    if (document.getElementById('cf-hub-css')) return;
+    var st = document.createElement('style');
+    st.id = 'cf-hub-css';
+    st.textContent = [
+      '#cf-hub{position:fixed;inset:0;z-index:2147483000;background:#ECE7DB;color:#141414;font:14px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;display:none;overflow:hidden}',
+      '#cf-hub *{box-sizing:border-box}',
+      '#cf-hub .cf-bg{position:absolute;inset:0;background-image:radial-gradient(rgba(20,20,20,.075) 1px,transparent 1px);background-size:20px 20px;pointer-events:none}',
+      '#cf-hub button{font-family:inherit}',
+      '#cf-hub .cf-shell{position:relative;height:100%;display:flex;flex-direction:column;gap:12px;padding:16px 26px 20px}',
+      '#cf-hub .cf-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex:0 0 auto}',
+      '#cf-hub .cf-brand{display:flex;align-items:center;gap:14px;min-width:0}',
+      '#cf-hub .cf-logo{height:52px;width:auto;display:block;background:#F7F4EC;border:2px solid #141414;padding:2px 8px;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px))}',
+      '#cf-hub .cf-brand-txt .en{font:800 10px/1 Consolas,"Courier New",monospace;letter-spacing:2.4px;color:#E4561C;display:flex;align-items:center;gap:6px}',
+      '#cf-hub .cf-brand-txt .en:before{content:"";width:8px;height:8px;background:#FF5A1F;display:inline-block}',
+      '#cf-hub .cf-brand-txt h1{margin:3px 0 0;font-size:25px;font-weight:900;letter-spacing:2px;line-height:1.1}',
+      '#cf-hub .cf-brand-txt .sub{font-size:11px;color:#6A655C;margin-top:2px;letter-spacing:.5px}',
+      '#cf-hub .cf-top-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}',
+      '#cf-hub .cf-acct{background:#F7F4EC;border:2px solid #141414;padding:6px 12px;font-size:12px;font-weight:700;display:flex;align-items:center;gap:8px;clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,8px 100%,0 calc(100% - 8px))}',
+      '#cf-hub .cf-acct i{width:8px;height:8px;border-radius:50%;background:#19C79A;display:inline-block}',
+      '#cf-hub .cf-btn-ink{border:0;background:#141414;color:#F4F0E6;font-weight:800;font-size:13px;padding:10px 18px;cursor:pointer;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));letter-spacing:1px}',
+      '#cf-hub .cf-btn-ink:hover{background:#2B2B2B}',
+      '#cf-hub .cf-nav{display:flex;gap:10px;flex:0 0 auto;flex-wrap:wrap}',
+      '#cf-hub .cf-tab{border:2px solid #141414;background:#F7F4EC;color:#141414;padding:8px 18px 8px 14px;font-weight:900;font-size:14px;cursor:pointer;display:flex;align-items:center;gap:8px;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px));letter-spacing:1px}',
+      '#cf-hub .cf-tab small{font:800 10px/1 Consolas,monospace;opacity:.5}',
+      '#cf-hub .cf-tab.on{background:#141414;color:#F7F4EC}',
+      '#cf-hub .cf-tab .dot{width:7px;height:7px;border-radius:50%;background:#FF5A1F}',
+      '#cf-hub .cf-body{flex:1 1 auto;min-height:0;overflow:auto;padding-right:4px}',
+      '#cf-hub .cf-body::-webkit-scrollbar{width:8px}#cf-hub .cf-body::-webkit-scrollbar-thumb{background:#141414;border-radius:0}',
+      '#cf-hub .cf-eyebrow{font:800 10px/1 Consolas,monospace;letter-spacing:2px;color:#E4561C;display:flex;align-items:center;gap:6px;text-transform:uppercase}',
+      '#cf-hub .cf-eyebrow:before{content:"";width:8px;height:8px;background:#FF5A1F;display:inline-block}',
+      '#cf-hub .cf-hero{display:flex;gap:16px;background:#F7F4EC;border:2px solid #141414;padding:16px 18px;clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px));box-shadow:5px 5px 0 #141414;margin-bottom:14px;flex-wrap:wrap}',
+      '#cf-hub .cf-hero-l{flex:1 1 420px;min-width:280px}',
+      '#cf-hub .cf-hero h2{margin:6px 0 4px;font-size:23px;font-weight:900;letter-spacing:1px}',
+      '#cf-hub .cf-hero p{margin:0 0 12px;color:#4E4A42;font-size:13px;max-width:680px}',
+      '#cf-hub .cf-hero-btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}',
+      '#cf-hub .cf-big{border:2px solid #141414;background:#FF5A1F;color:#fff;font-weight:900;font-size:15px;padding:10px 20px;cursor:pointer;letter-spacing:1px;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));box-shadow:3px 3px 0 #141414}',
+      '#cf-hub .cf-big:hover{filter:brightness(1.06)}',
+      '#cf-hub .cf-ghost{border:2px solid #141414;background:#F7F4EC;color:#141414;font-weight:800;padding:9px 16px;cursor:pointer;clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,8px 100%,0 calc(100% - 8px))}',
+      '#cf-hub .cf-ghost:hover{background:#141414;color:#F7F4EC}',
+      '#cf-hub .cf-hero-r{flex:0 1 300px;display:flex;flex-direction:column;gap:8px;justify-content:center}',
+      '#cf-hub .cf-mini{border:2px solid #141414;background:#EFEADF;padding:8px 12px}',
+      '#cf-hub .cf-mini small{display:block;font:800 9px/1.2 Consolas,monospace;letter-spacing:1.5px;color:#7A7468;margin-bottom:3px}',
+      '#cf-hub .cf-mini b{font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '#cf-hub .cf-sec-title{display:flex;align-items:baseline;justify-content:space-between;margin:6px 0 10px}',
+      '#cf-hub .cf-sec-title span{font-size:17px;font-weight:900;letter-spacing:1.5px}',
+      '#cf-hub .cf-sec-title em{font:800 10px/1 Consolas,monospace;letter-spacing:2px;color:#7A7468;font-style:normal}',
+      '#cf-hub .cf-modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;padding-bottom:10px}',
+      '#cf-hub .cf-mode{background:#F7F4EC;border:2px solid #141414;display:flex;flex-direction:column;overflow:hidden;cursor:pointer;text-align:left;padding:0;box-shadow:5px 5px 0 #141414;clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,16px 100%,0 calc(100% - 16px));transition:transform .08s}',
+      '#cf-hub .cf-mode:hover{transform:translate(-2px,-2px);box-shadow:7px 7px 0 #141414}',
+      '#cf-hub .cf-mode .strip{position:relative;height:44px;background:repeating-linear-gradient(115deg,var(--c) 0 13px,var(--c2) 13px 26px);border-bottom:2px solid #141414;display:flex;align-items:center;justify-content:space-between;padding:0 12px;color:#fff;overflow:hidden}',
+      '#cf-hub .cf-mode .strip b{font:900 13px/1 Consolas,monospace;letter-spacing:1px;text-shadow:1px 1px 0 rgba(0,0,0,.35)}',
+      '#cf-hub .cf-mode .strip em{font:900 26px/1 Consolas,monospace;opacity:.36;font-style:normal}',
+      '#cf-hub .cf-mode .body{padding:10px 14px 12px;flex:1;display:flex;flex-direction:column;gap:4px}',
+      '#cf-hub .cf-mode .tagline{display:flex;align-items:center;gap:6px;font:800 9px/1 Consolas,monospace;letter-spacing:1.2px;color:#7A7468}',
+      '#cf-hub .cf-mode .tagline i{width:7px;height:7px;background:var(--c);display:inline-block}',
+      '#cf-hub .cf-mode h3{margin:0;font-size:20px;font-weight:900;letter-spacing:1px}',
+      '#cf-hub .cf-mode p{margin:0;font-size:12px;color:#5A554B;line-height:1.45}',
+      '#cf-hub .cf-mode .go{margin-top:8px;background:#141414;color:#F7F4EC;display:flex;align-items:center;justify-content:space-between;padding:7px 12px;font-weight:800;font-size:13px;clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,8px 100%,0 calc(100% - 8px))}',
+      '#cf-hub .cf-mode:hover .go{background:var(--c)}',
+      '#cf-hub .cf-skin-top{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}',
+      '#cf-hub .cf-skin-top h2{margin:5px 0 3px;font-size:21px;font-weight:900}',
+      '#cf-hub .cf-skin-top p{margin:0;color:#5A554B;font-size:12px;max-width:720px}',
+      '#cf-hub .cf-eqbox{border:2px solid #141414;background:#F7F4EC;padding:8px 14px;font-size:12px;font-weight:700;min-width:210px;box-shadow:3px 3px 0 #141414}',
+      '#cf-hub .cf-eqbox small{display:block;font:800 9px/1 Consolas,monospace;color:#7A7468;letter-spacing:1.2px;margin-bottom:2px}',
+      '#cf-hub .cf-guns{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}',
+      '#cf-hub .cf-gun{position:relative;border:2px solid #141414;background:#F7F4EC;padding:6px 12px;font-size:12px;font-weight:800;cursor:pointer;clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,7px 100%,0 calc(100% - 7px))}',
+      '#cf-hub .cf-gun.on{background:#FF5A1F;color:#fff}',
+      '#cf-hub .cf-gun .gd{position:absolute;top:3px;right:4px;width:6px;height:6px;border-radius:50%;background:#19C79A}',
+      '#cf-hub .cf-filters{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}',
+      '#cf-hub .cf-filter{border:2px solid #141414;background:transparent;padding:4px 11px;font-size:12px;font-weight:800;cursor:pointer;border-radius:0}',
+      '#cf-hub .cf-filter.on{background:#141414;color:#F7F4EC}',
+      '#cf-hub .cf-skins{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:12px;padding-bottom:14px}',
+      '#cf-hub .cf-sk{background:#F7F4EC;border:2px solid #141414;display:flex;flex-direction:column;overflow:hidden;clip-path:polygon(0 0,calc(100% - 13px) 0,100% 13px,100% 100%,13px 100%,0 calc(100% - 13px));box-shadow:4px 4px 0 #141414}',
+      '#cf-hub .cf-sk.is-eq{outline:3px solid #FFB020;outline-offset:-1px}',
+      '#cf-hub .cf-sk-strip{display:flex;align-items:center;justify-content:space-between;background:repeating-linear-gradient(115deg,var(--c) 0 11px,var(--c2) 11px 22px);border-bottom:2px solid #141414;padding:5px 10px;color:#fff;font:900 10px/1.2 Consolas,monospace;letter-spacing:1.2px;text-shadow:1px 1px 0 rgba(0,0,0,.35)}',
+      '#cf-hub .cf-sk-strip em{font-style:normal;font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:11px;letter-spacing:.5px}',
+      '#cf-hub .cf-sk-body{padding:9px 12px 8px;flex:1;display:flex;flex-direction:column;gap:3px}',
+      '#cf-hub .cf-sk-gun{font:800 9px/1 Consolas,monospace;color:#7A7468;letter-spacing:1.4px}',
+      '#cf-hub .cf-sk-body b{font-size:16px;font-weight:900;letter-spacing:.5px}',
+      '#cf-hub .cf-sk-body p{margin:0;font-size:11px;color:#5A554B;line-height:1.45}',
+      '#cf-hub .cf-sk-foot{border-top:2px solid #141414;display:flex;padding:6px 8px;gap:6px;align-items:center}',
+      '#cf-hub .cf-equip{border:2px solid #141414;background:#FFB020;color:#141414;font-weight:900;font-size:12px;padding:4px 14px;cursor:pointer;clip-path:polygon(0 0,calc(100% - 6px) 0,100% 6px,100% 100%,6px 100%,0 calc(100% - 6px))}',
+      '#cf-hub .cf-equip:hover{background:#FF5A1F;color:#fff}',
+      '#cf-hub .cf-eq{font-size:12px;font-weight:900;color:#E4561C}',
+      '#cf-hub .cf-panel{background:#F7F4EC;border:2px solid #141414;padding:14px 16px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));box-shadow:4px 4px 0 #141414}',
+      '#cf-hub .cf-panel h3{margin:0 0 8px;font-size:16px;font-weight:900}',
+      '#cf-hub .cf-panel p{font-size:12px;color:#5A554B}',
+      '#cf-hub .cf-sync-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;padding-bottom:16px}',
+      '#cf-hub .cf-look{display:flex;flex-direction:column;gap:6px;margin:8px 0 12px}',
+      '#cf-hub .cf-look-row{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed #C9C2B4;padding-bottom:5px;font-size:13px}',
+      '#cf-hub .cf-look-row span{color:#7A7468;font-weight:700;flex:0 0 72px}',
+      '#cf-hub .cf-look-row b{text-align:right}',
+      '#cf-hub .cf-sync-list{display:grid;grid-template-columns:1fr 1fr;gap:7px}',
+      '#cf-hub .cf-sync-item{border:2px solid #141414;background:#EFEADF;padding:5px 8px;font-size:12px;font-weight:800;display:flex;justify-content:space-between;gap:6px;align-items:center}',
+      '#cf-hub .cf-sync-item em{font:700 9px/1 Consolas,monospace;color:#E4561C;font-style:normal;letter-spacing:.5px}',
+      '#cf-hub .cf-note{font-size:11px;color:#7A7468;margin-top:8px}',
+      '#cf-hub .cf-toast{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);background:#141414;color:#F7F4EC;padding:8px 20px;font-weight:800;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:5}',
+      '#cf-hub .cf-toast.on{opacity:1}',
+      '#cf-hub .cf-game{position:absolute;inset:0;background:#000;display:none;flex-direction:column}',
+      '#cf-hub .cf-gbar{flex:0 0 46px;background:#F7F4EC;border-bottom:3px solid #141414;display:flex;align-items:center;justify-content:space-between;padding:0 14px;gap:12px}',
+      '#cf-hub .cf-gtitle{display:flex;align-items:center;gap:10px;font-weight:900;font-size:14px}',
+      '#cf-hub .cf-gtitle b{font-size:16px;letter-spacing:1px}',
+      '#cf-hub .cf-gtitle span{background:#141414;color:#F7F4EC;padding:2px 10px;font-size:12px}',
+      '#cf-hub .cf-gbtns{display:flex;gap:8px}',
+      '#cf-hub .cf-gbtns button{border:2px solid #141414;background:#F7F4EC;font-weight:800;font-size:12px;padding:5px 12px;cursor:pointer;clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,7px 100%,0 calc(100% - 7px))}',
+      '#cf-hub .cf-gbtns button.red{background:#E8423F;color:#fff;border-color:#141414}',
+      '#cf-hub .cf-frame-wrap{flex:1 1 auto;position:relative;background:#000}',
+      '#cf-hub iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}',
+      '@media (max-width:720px){#cf-hub .cf-shell{padding:10px 12px}#cf-hub .cf-logo{height:38px}#cf-hub .cf-brand-txt h1{font-size:19px}#cf-hub .cf-brand-txt .sub{display:none}#cf-hub .cf-gbar{height:auto;padding:6px 8px;flex-wrap:wrap}}'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
+
+  var MODES = [
+    { k: 'ranked', no: '01', c: '#FF5A1F', c2: '#FF8A5C', en: 'RANKED 1V1', title: '排位对战', desc: '1V1 对枪 · 计段位分 · 七档段位晋升', tag: '竞技' },
+    { k: 'casual', no: '02', c: '#2B9FE8', c2: '#63BFF5', en: 'CASUAL 1V1', title: '匹配对战', desc: '1V1 不计分 · 随机枪 · 轻松练手', tag: '休闲' },
+    { k: 'friends', no: '03', c: '#8F6BF2', c2: '#B79CFF', en: 'SQUAD / 2V2', title: '组队开黑', desc: '邀请队友 · 2V2 · 本地房间 p2p 直连', tag: 'p2p' },
+    { k: 'tdm', no: '04', c: '#19C79A', c2: '#57E3BC', en: 'TEAM DEATHMATCH', title: '团队竞技', desc: '合集对抗 · 团队刚枪 · 先拿击杀获胜', tag: '合集' },
+    { k: 'hotzone', no: '05', c: '#FFB020', c2: '#FFD166', en: 'HOT ZONE', title: '热区争夺', desc: '抢占热区 · 站在圈内先拿满分数获胜', tag: '合集' },
+    { k: 'bomb', no: '06', c: '#E8423F', c2: '#FF7A6B', en: 'BOMB 5V5', title: '爆破 5V5', desc: '回合制攻防 · 下包拆包 · 经济系统', tag: '合集' },
+    { k: 'extract', no: '07', c: '#14B8C8', c2: '#57DAE8', en: 'EXTRACT', title: '搜打撤', desc: '搜刮物资 · 交火 · 带着战利品撤离', tag: '模式' },
+    { k: 'train', no: '08', c: '#FF5AA5', c2: '#FF8FC4', en: 'RANGE / BOT', title: '训练靶场', desc: '自由靶场练枪 · 人机对战 · 调灵敏度', tag: '练习' }
+  ];
+
+  var S = { open: false, tab: 'home', gun: 'ar', setFilter: 'all', gameOpen: false, gameMode: '' };
+  var root, bodyEl, acctEl, gameEl, frameEl, modalEl;
+
+  function ensureDom() {
+    if (root) return;
+    injectCss();
+    root = document.createElement('div');
+    root.id = 'cf-hub';
+    root.innerHTML =
+      '<div class="cf-bg"></div>' +
+      '<div class="cf-shell" id="cf-main">' +
+        '<div class="cf-top">' +
+          '<div class="cf-brand">' +
+            '<img class="cf-logo" alt="猫猫激战" src="' + esc(cfGameBase() + 'potato/logo.svg') + '">' +
+            '<div class="cf-brand-txt"><div class="en">TINYMC BUILT-IN · CAT FIGHT</div><h1>猫猫激战</h1><div class="sub">内置于 TinyMC 的完整版 · 原版奶油界面 · 玩法大厅与枪皮管理</div></div>' +
+          '</div>' +
+          '<div class="cf-top-right"><div class="cf-acct" id="cf-acct"></div><button class="cf-btn-ink" data-act="close-hub">返回 TinyMC</button></div>' +
+        '</div>' +
+        '<div class="cf-nav">' +
+          '<button class="cf-tab" data-tab="home"><small>01</small> 玩法大厅</button>' +
+          '<button class="cf-tab" data-tab="skins"><small>02</small> 枪皮管理</button>' +
+          '<button class="cf-tab" data-tab="sync"><small>03</small> 皮肤与装饰</button>' +
+        '</div>' +
+        '<div class="cf-body" id="cf-body"></div>' +
+      '</div>' +
+      '<div class="cf-game" id="cf-game">' +
+        '<div class="cf-gbar"><div class="cf-gtitle"><b>猫猫激战</b><span id="cf-gmode"></span></div>' +
+          '<div class="cf-gbtns"><button data-act="game-hub">返回猫猫激战大厅</button><button class="red" data-act="game-exit">退出猫猫激战</button></div></div>' +
+        '<div class="cf-frame-wrap"><iframe id="cf-frame" allow="fullscreen; autoplay; gamepad; pointer-lock; clipboard-write"></iframe></div>' +
+      '</div>' +
+      '<div class="cf-toast" id="cf-toast"></div>';
+    document.body.appendChild(root);
+    bodyEl = document.getElementById('cf-body');
+    acctEl = document.getElementById('cf-acct');
+    gameEl = document.getElementById('cf-game');
+    frameEl = document.getElementById('cf-frame');
+
+    root.addEventListener('click', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest('[data-act],[data-tab],[data-mode],[data-gun],[data-filter],[data-equip],[data-paint]') : null;
+      if (!el) return;
+      var act = el.getAttribute('data-act');
+      if (act === 'close-hub') { closeHub(); return; }
+      if (act === 'game-hub') { showHubView(); return; }
+      if (act === 'game-exit') { closeGame(); return; }
+      if (act === 'open-wardrobe') { openTinyWardrobe(); return; }
+      if (act === 'open-skins') { S.tab = 'skins'; renderBody(); return; }
+      var tab = el.getAttribute('data-tab');
+      if (tab) { S.tab = tab; renderBody(); return; }
+      var mode = el.getAttribute('data-mode');
+      if (mode) { runMode(mode === 'lobby' ? 'lobby' : mode); return; }
+      var gun = el.getAttribute('data-gun');
+      if (gun) { S.gun = gun; renderBody(); return; }
+      var filt = el.getAttribute('data-filter');
+      if (filt) { S.setFilter = filt; renderBody(); return; }
+      var eq = el.getAttribute('data-equip');
+      if (eq !== null) {
+        var g = el.getAttribute('data-gunsel') || S.gun;
+        equipOne(g, eq === '__default__' ? null : eq);
+        toast('已装备：' + skinLabel(eq === '__default__' ? null : eq) + ' · ' + (GUN_CN[g] || g));
+        renderBody();
+        return;
+      }
+      if (el.hasAttribute('data-paint')) {
+        var p = el.getAttribute('data-paint');
+        equipPaint(p);
+        var pn = XZP_PAINTS.filter(function (x) { return x[0] === p; })[0];
+        toast('已给全部 12 把枪装备搜打撤涂装：' + (pn ? pn[1] : p));
+        renderBody();
+        return;
+      }
+    });
+  }
+
+  var toastT = 0;
+  function toast(msg) {
+    var t = document.getElementById('cf-toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('on');
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { t.classList.remove('on'); }, 2200);
+  }
+
+  function updateAccountBadge() {
+    if (!acctEl) return;
+    var od = readOffline() || {};
+    var nm = od.name || (typeof Account !== 'undefined' && Account.name) || 'Steve';
+    acctEl.innerHTML = '<i></i>' + esc(nm) + ' · 装扮已与 TinyMC 同步';
+  }
+
+  function lookName(kind, id) {
+    if (!id) return '无';
+    try {
+      if (kind === 'cape') {
+        var ci = (typeof Capes !== 'undefined' && Capes.info) ? Capes.info(id) : null;
+        return (ci ? ci.name : id) + (ci && ci.anim ? '（动态披风）' : '');
+      }
+      if (kind === 'skin') return id.indexOf('p:') === 0 ? '预设皮肤 · ' + id.slice(2) : (id.indexOf('u:') === 0 ? '上传皮肤' : (id.indexOf('m:') === 0 ? '玩家皮肤 · ' + id.slice(2) : id));
+      var info = (typeof Cosmetics !== 'undefined' && Cosmetics.info) ? Cosmetics.info(kind + ':' + id) : null;
+      return info ? info.name : id;
+    } catch (e) { return id; }
+  }
+
+  function renderHome() {
+    var od = tmLook().skin || {};
+    var lookStr = '披风 ' + lookName('cape', od.cape) + ' · 帽 ' + lookName('hat', od.hat) + ' · 宠 ' + lookName('pet', od.pet) + ' · 前缀 ' + lookName('pre', od.pre);
+    var eq = eqMap();
+    var equippedCount = 0;
+    for (var i = 0; i < GUNS.length; i++) if (eq[GUNS[i]]) equippedCount++;
+    var gunStr = (eq.ar ? skinLabel(eq.ar) : (eq.ak ? skinLabel(eq.ak) : '默认涂装')) + ' · 已配枪皮 ' + equippedCount + '/12';
+    var cards = MODES.map(function (m) {
+      return '<button class="cf-mode" data-mode="' + m.k + '" style="--c:' + m.c + ';--c2:' + m.c2 + '">' +
+        '<div class="strip"><b>' + m.en + '</b><em>' + m.no + '</em></div>' +
+        '<div class="body"><div class="tagline"><i></i>' + m.no + ' · ' + m.tag + '</div>' +
+        '<h3>' + m.title + '</h3><p>' + m.desc + '</p>' +
+        '<div class="go"><span>进入</span><span>GO ›</span></div></div></button>';
+    }).join('');
+    return '<div class="cf-hero"><div class="cf-hero-l">' +
+      '<div class="cf-eyebrow">QUICK START</div><h2>原版猫猫激战 · 内置完整版</h2>' +
+      '<p>猫猫激战的完整玩法已内置到 TinyMC：对枪、排位、匹配、组队 2V2、团竞、热区、爆破、搜打撤、训练靶场都在这里。点任意模式会直接在 TinyMC 内打开猫猫激战并跳到对应入口；真人联机走 p2p 直连，资料走你的自建服务器。披风、帽子、宠物、前缀与 TinyMC 衣柜共用一套账号。</p>' +
+      '<div class="cf-hero-btns"><button class="cf-big" data-mode="lobby">▶ 进入猫猫激战完整大厅</button><button class="cf-ghost" data-act="open-skins">枪皮管理（' + equippedCount + '/12 已配）→</button></div></div>' +
+      '<div class="cf-hero-r"><div class="cf-mini"><small>TINYMC LOOK · 同步装扮</small><b title="' + esc(lookStr) + '">' + esc(lookStr) + '</b></div>' +
+      '<div class="cf-mini"><small>PRIMARY SKIN · 主武器枪皮</small><b>' + esc(gunStr) + '</b></div></div></div>' +
+      '<div class="cf-sec-title"><span>玩法模式</span><em>MODES · ' + MODES.length + '</em></div>' +
+      '<div class="cf-modes">' + cards + '</div>';
+  }
+
+  function renderSkins() {
+    var eq = eqMap();
+    var gun = S.gun, f = S.setFilter;
+    var gunBtns = GUNS.map(function (g) {
+      return '<button class="cf-gun ' + (g === gun ? 'on' : '') + '" data-gun="' + g + '">' + GUN_CN[g] + (eq[g] ? '<span class="gd" title="已装备"></span>' : '') + '</button>';
+    }).join('');
+    var filters = [['all', '全部'], ['default', '默认'], ['harvest', '猫猫丰收节'], ['rank', '晋升'], ['core', '猫爪 CORE'], ['blossom', '落英缤纷'], ['manga', '墨染'], ['frost', '霜华'], ['xzp', '搜打撤涂装']].map(function (it) {
+      return '<button class="cf-filter ' + (f === it[0] ? 'on' : '') + '" data-filter="' + it[0] + '">' + it[1] + '</button>';
+    }).join('');
+    var cards = '';
+    if (f === 'xzp') {
+      cards = XZP_PAINTS.map(function (p) {
+        var id0 = 'xzp_' + p[0] + ':' + gun;
+        var isAll = GUNS.every(function (g) { return eq[g] === 'xzp_' + p[0] + ':' + g; });
+        return '<div class="cf-sk ' + (isAll ? 'is-eq' : '') + '" style="--c:' + SET_META.xzp.c + ';--c2:' + SET_META.xzp.c2 + '">' +
+          '<div class="cf-sk-strip"><span>RAID SKIN</span><em>搜打撤涂装</em></div>' +
+          '<div class="cf-sk-body"><div class="cf-sk-gun">' + GUN_CN[gun] + ' / 全部枪械</div><b>' + p[1] + '</b><p>搜打撤「兑换」枪皮 · 装备后 12 把枪统一换上「' + p[1] + '」涂装</p></div>' +
+          '<div class="cf-sk-foot">' + (isAll ? '<span class="cf-eq">● 已装备（全部枪械）</span>' : '<button class="cf-equip" data-paint="' + p[0] + '">装备全部枪械</button>') + '</div></div>';
+      }).join('');
+    } else {
+      var list = catCatalog(gun).filter(function (it) { return f === 'all' ? it.set !== 'xzp' : it.set === f; });
+      cards = list.map(function (it) {
+        var meta = SET_META[it.set];
+        var cur = (eq[gun] || null) === it.id;
+        return '<div class="cf-sk ' + (cur ? 'is-eq' : '') + '" style="--c:' + meta.c + ';--c2:' + meta.c2 + '">' +
+          '<div class="cf-sk-strip"><span>' + meta.en + '</span><em>' + meta.cn + '</em></div>' +
+          '<div class="cf-sk-body"><div class="cf-sk-gun">' + GUN_CN[gun] + '</div><b>' + esc(it.name) + '</b><p>' + it.desc + '</p></div>' +
+          '<div class="cf-sk-foot">' + (cur ? '<span class="cf-eq">● 装备中</span>' : '<button class="cf-equip" data-equip="' + (it.id === null ? '__default__' : esc(it.id)) + '" data-gunsel="' + gun + '">装备</button>') + '</div></div>';
+      }).join('');
+      if (f === 'all') {
+        var xz = '<div class="cf-panel" style="padding:10px 12px;margin-top:2px;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:none">' +
+          '<div><b style="font-size:14px">搜打撤涂装 · 16 款</b><div style="font-size:12px;color:#5A554B">橄榄哑光 / 枪灰 / 霓虹 / 青花 / 鎏金 / 熔岩… 装备后 12 把枪统一换上</div></div>' +
+          '<button class="cf-ghost" data-filter="xzp">查看涂装 →</button></div>';
+        cards += xz;
+      }
+    }
+    var curLabel = skinLabel(eq[gun] || null);
+    return '<div class="cf-skin-top"><div><div class="cf-eyebrow">GUN SKINS</div><h2>枪皮管理</h2>' +
+      '<p>与猫猫激战游戏里的衣柜实时同步（写入 potato_skins_sup，原版超级账号模式全枪皮可用）。选枪 → 选套装 → 点「装备」，进游戏立刻生效。</p></div>' +
+      '<div class="cf-eqbox"><small>' + GUN_CN[gun] + ' · 当前装备</small>' + esc(curLabel) + '</div></div>' +
+      '<div class="cf-guns">' + gunBtns + '</div>' +
+      '<div class="cf-filters">' + filters + '</div>' +
+      '<div class="cf-skins">' + cards + '</div>';
+  }
+
+  function renderSync() {
+    var od = tmLook().skin || {};
+    var rows = [
+      ['皮肤', lookName('skin', od.skin)],
+      ['披风', lookName('cape', od.cape)],
+      ['帽子', lookName('hat', od.hat)],
+      ['宠物', lookName('pet', od.pet)],
+      ['前缀', lookName('pre', od.pre)]
+    ].map(function (r) { return '<div class="cf-look-row"><span>' + r[0] + '</span><b>' + esc(r[1]) + '</b></div>'; }).join('');
+    var synced = [
+      ['cape:fireworks', '烟花夜空披风', '披风 · 动态'],
+      ['cape:whalesong', '星海鲸歌披风', '披风 · 动态'],
+      ['cape:auroranight', '极光披风', '披风 · 动态'],
+      ['cape:coinchest', '金币宝箱披风', '披风 · 动态'],
+      ['cape:frost', '霜华 · 冰晶披风', '披风 · 动态'],
+      ['hat:frostxmas', '圣诞帽', '帽子'],
+      ['pet:cloudwhale', '云鲸', '宠物'],
+      ['pet:chest', '宝箱', '宠物'],
+      ['pet:snowfox', '霜华 · 雪狐', '宠物']
+    ].map(function (r) { return '<div class="cf-sync-item"><span>' + r[1] + '</span><em>' + r[2] + '</em></div>'; }).join('');
+    return '<div class="cf-eyebrow">COSMETICS SYNC</div><h2 style="margin:5px 0 4px;font-size:21px;font-weight:900">皮肤与装饰同步</h2>' +
+      '<p style="font-size:12px;color:#5A554B;max-width:800px;margin:0 0 12px">猫猫激战里的皮肤、披风、帽子、宠物、名字前缀（除枪皮外）与 TinyMC 共用同一套账号与衣柜：在任一游戏换装，另一边都会同步显示。猫猫激战有而 TinyMC 没有的 9 件装饰已全部移植进 TinyMC 衣柜（动态披风按原版像素帧图集渲染，宠物/帽子用原版模型）。</p>' +
+      '<div class="cf-sync-cols">' +
+        '<div class="cf-panel"><h3>TinyMC 当前穿戴（会同步到猫猫激战）</h3><div class="cf-look">' + rows + '</div>' +
+          '<div class="cf-hero-btns"><button class="cf-big" data-act="open-wardrobe">打开 TinyMC 衣柜换装</button><button class="cf-ghost" data-act="open-skins">去管理枪皮 →</button></div>' +
+          '<div class="cf-note">换装保存后，下次进入猫猫激战会自动带上同一套装扮；在猫猫激战里换装后退出，也会写回 TinyMC 衣柜。</div></div>' +
+        '<div class="cf-panel"><h3>从猫猫激战同步到 TinyMC 的 9 件装饰</h3><div class="cf-sync-list">' + synced + '</div>' +
+          '<div class="cf-note">已同步：披风 5 款 · 帽子 1 款 · 宠物 3 只；名字前缀「猫猫前缀」同步改名。全部默认拥有，可在 TinyMC 衣柜「披风 / 帽子 / 宠物 / 前缀」页直接穿戴。</div></div>' +
+      '</div>';
+  }
+
+  function renderBody() {
+    if (!bodyEl) return;
+    updateAccountBadge();
+    var tabs = root.querySelectorAll('.cf-tab');
+    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('on', tabs[i].getAttribute('data-tab') === S.tab);
+    bodyEl.innerHTML = S.tab === 'skins' ? renderSkins() : S.tab === 'sync' ? renderSync() : renderHome();
+    bodyEl.scrollTop = 0;
+  }
+
+  function openHub(g) {
     try { g = g || window.game; } catch (e) {}
     try { g && g.ui && g.ui.hideInput && g.ui.hideInput(); } catch (e) {}
-    let box = document.getElementById('__catFightBox');
-    if (box) { box.style.display = 'flex'; window.__tmcPotatoActive = true; return; }
-    box = document.createElement('div');
-    box.id = '__catFightBox';
-    box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;flex-direction:column;';
-    const bar = document.createElement('div');
-    bar.style.cssText = 'height:32px;flex:0 0 32px;background:linear-gradient(90deg,#1a1207,#241a0d);color:#ffe1b8;display:flex;align-items:center;justify-content:space-between;padding:0 12px;font:14px "Microsoft YaHei",sans-serif;border-bottom:1px solid #3a2a18;';
-    bar.innerHTML = '<span>🐱 猫猫激战 · 本地自带完整版（对枪 / 排位 / 匹配 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜）</span>';
-    const btn = document.createElement('button');
-    btn.textContent = '退出猫猫激战';
-    btn.style.cssText = 'background:#ef4444;color:#fff;border:0;border-radius:5px;padding:4px 12px;cursor:pointer;font:13px "Microsoft YaHei",sans-serif;';
-    btn.onclick = function () { box.style.display = 'none'; window.__tmcPotatoActive = false; };
-    bar.appendChild(btn);
-    const fr = document.createElement('iframe');
-    fr.src = url();
-    fr.allow = 'fullscreen; autoplay; gamepad; pointer-lock; clipboard-write';
-    fr.style.cssText = 'flex:1 1 auto;width:100%;border:0;background:#000;';
-    box.appendChild(bar); box.appendChild(fr); document.body.appendChild(box);
-    window.__tmcPotatoActive = true;
+    ensureDom();
+    syncFromCat();
+    root.style.display = 'block';
+    S.open = true;
+    showHubView();
+    renderBody();
   }
-  window.__catFightOpen = open;
-  window.__tmcOpenPotatoNative = open;
-  window.__tmcOpenPotato = function () { open(window.game); };
-  window.__openCatFight = function () { open(window.game); };
 
-  // 标题界面按钮：活动中心那排的第 2 个（蓝底）
+  function showHubView() {
+    if (!root) return;
+    S.gameOpen = false;
+    gameEl.style.display = 'none';
+    document.getElementById('cf-main').style.display = 'flex';
+    try { if (frameEl) frameEl.src = 'about:blank'; } catch (e) {}
+    window.__tmcPotatoActive = false;
+    renderBody();
+  }
+
+  function closeGame() {
+    syncFromCat();
+    showHubView();
+    updateAccountBadge();
+  }
+
+  function closeHub() {
+    syncFromCat();
+    if (root) root.style.display = 'none';
+    S.open = false;
+    S.gameOpen = false;
+    try { if (frameEl) frameEl.src = 'about:blank'; } catch (e) {}
+    window.__tmcPotatoActive = false;
+  }
+
+  function openTinyWardrobe() {
+    closeHub();
+    try {
+      var g = window.game;
+      if (typeof Cosmetics !== 'undefined' && Cosmetics.openWardrobe) Cosmetics.openWardrobe(g, null, 'cape');
+      else if (typeof WardrobeScreen !== 'undefined') g.ui.open(new WardrobeScreen(g, null));
+    } catch (e) {}
+  }
+
+  function runMode(mode) {
+    ensureDom();
+    var m = MODES.filter(function (x) { return x.k === mode; })[0];
+    var label = mode === 'lobby' ? '完整大厅' : (m ? m.title : mode);
+    S.gameMode = label;
+    S.gameOpen = true;
+    root.style.display = 'block';
+    S.open = true;
+    document.getElementById('cf-main').style.display = 'none';
+    gameEl.style.display = 'flex';
+    document.getElementById('cf-gmode').textContent = '正在进入 · ' + label;
+    window.__tmcPotatoActive = true;
+    var pushAccount = function () {
+      try {
+        if (!frameEl || !frameEl.contentWindow) return;
+        var od = readOffline() || (typeof Account !== 'undefined' && Account.data) || {};
+        var name = String(od.name || 'Steve').slice(0, 16);
+        var tokenName = String(od.tokenName || name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16) || 'Player';
+        var owned = [];
+        try { owned = (typeof Cosmetics !== 'undefined' && Cosmetics.owned) ? Cosmetics.owned() : (od.owned || []); } catch (e) { owned = od.owned || []; }
+        frameEl.contentWindow.postMessage({ type: 'cf-sync-account', account: { token: 'off:' + tokenName, name: name, owned: owned, super: 1, skin: Object.assign({}, od.skin || {}) } }, '*');
+      } catch (e) {}
+    };
+    var go = function () {
+      var qs = [];
+      if (mode && mode !== 'lobby') qs.push('auto=' + encodeURIComponent(mode));
+      try {
+        var rb = (typeof RoomService !== 'undefined' && RoomService.base) ? RoomService.base() : '';
+        if (rb) qs.push('rooms=' + encodeURIComponent((rb || '').replace(/\/+$/, '') + '/catfight-api'));
+      } catch (e) {}
+      var u = cfGameBase() + 'index.html' + (qs.length ? '?' + qs.join('&') : '');
+      frameEl.onload = function () { pushAccount(); setTimeout(pushAccount, 400); setTimeout(pushAccount, 1200); setTimeout(pushAccount, 2600); };
+      frameEl.src = u;
+      frameEl.focus();
+      setTimeout(pushAccount, 600); setTimeout(pushAccount, 1600); setTimeout(pushAccount, 3200);
+    };
+    try {
+      Promise.resolve(syncToCat(window.game)).then(function () { setTimeout(go, 80); }).catch(go);
+    } catch (e) { go(); }
+  }
+
+  window.__catFightOpen = openHub;
+  window.__catFightHubOpen = openHub;
+  window.__tmcOpenCatFightHub = openHub;
+  window.__tmcOpenPotatoNative = openHub;
+  window.__tmcOpenPotato = function () { openHub(window.game); };
+  window.__openCatFight = function () { openHub(window.game); };
+  window.__catFightSync = { to: syncToCat, from: syncFromCat, eq: eqMap, catalog: catCatalog };
+
+  // 标题界面按钮：和「活动中心」一排的第 2 个（蓝底）
   function patchTitle() {
     if (typeof TitleScreen === 'undefined' || !TitleScreen.prototype || !TitleScreen.prototype.layout) { setTimeout(patchTitle, 300); return; }
     if (TitleScreen.prototype.layout.__catFight) return;
     TitleScreen.prototype.layout.__catFight = true;
-    const old = TitleScreen.prototype.layout;
+    var old = TitleScreen.prototype.layout;
     TitleScreen.prototype.layout = function () {
-      const r = old.apply(this, arguments), g = this.game, self = this;
-      const apply = function () {
+      var r = old.apply(this, arguments), g = this.game, self = this;
+      var apply = function () {
         try {
-          const ws = self.widgets || [];
-          let btn = ws.find(function (w) { const l = String(typeof w.label === 'function' ? w.label() : w.label); return l.indexOf('猫猫激战') >= 0 || l.indexOf('土豆史诗') >= 0; });
+          var ws = self.widgets || [];
+          var btn = ws.find(function (w) { var l = String(typeof w.label === 'function' ? w.label() : w.label); return l.indexOf('猫猫激战') >= 0 || l.indexOf('土豆史诗') >= 0; });
           if (!btn) {
-            let act = ws.find(function (w) { const l = String(typeof w.label === 'function' ? w.label() : w.label); return l.indexOf('活动中心') >= 0; });
+            var act = ws.find(function (w) { var l = String(typeof w.label === 'function' ? w.label() : w.label); return l.indexOf('活动中心') >= 0; });
             if (act) {
-              btn = { x: act.x, y: act.y + 22, w: act.w, h: act.h, blue: true, label: '🐱 猫猫激战', tip: ['原版猫猫激战（自带完整版）：对枪 / 排位 / 匹配 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜', '真人联机走 p2p 直连；账号、签到、资料走自建服务器'] };
+              btn = { x: act.x, y: act.y + 22, w: act.w, h: act.h, blue: true, label: '🐱 猫猫激战', tip: ['猫猫激战内置中心（奶油 UI）：排位/匹配/组队/团竞/热区/爆破/搜打撤/训练靶场', '枪皮管理 · 皮肤与装饰和 TinyMC 同步 · 真人联机走 p2p'] };
               ws.push(btn);
             }
           }
-          if (btn) { btn.label = '🐱 猫猫激战'; btn.blue = true; btn.gold = false; btn.tip = ['原版猫猫激战（自带完整版）：对枪 / 排位 / 匹配 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜', '真人联机走 p2p 直连；账号、签到、资料走自建服务器']; btn.onClick = function () { open(g); }; }
+          if (btn) {
+            btn.label = '🐱 猫猫激战'; btn.blue = true; btn.gold = false;
+            btn.tip = ['猫猫激战内置中心（奶油 UI）：排位/匹配/组队/团竞/热区/爆破/搜打撤/训练靶场', '枪皮管理 · 皮肤与装饰和 TinyMC 同步 · 真人联机走 p2p'];
+            btn.onClick = function () { openHub(g); };
+          }
         } catch (e) {}
       };
       apply(); setTimeout(apply, 0);

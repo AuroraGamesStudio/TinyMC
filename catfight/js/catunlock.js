@@ -53,6 +53,40 @@
       if (A.data) { A.data.unlocks = { follow: true, triple: true }; A.data.super = 1; A.data.bv = 1; }
     } catch (e) {}
 
+
+    /* ---------- 2.5 与 TinyMC 账号互通：复用 TinyMC 离线账号的名字、装扮、已拥有装饰 ---------- */
+    try {
+      var tm = null;
+      try { tm = JSON.parse(localStorage.getItem('mcjs-offline-account') || 'null'); } catch (e) {}
+      if (tm && tm.name) {
+        var lastKey = 'mcjs-account';
+        var rawAcc = null;
+        try { rawAcc = JSON.parse(localStorage.getItem(lastKey) || 'null'); } catch (e) {}
+        var tokName = String(tm.tokenName || tm.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16) || 'Player';
+        var wantTok = 'off:' + tokName;
+        if (!rawAcc || rawAcc.token !== wantTok || !rawAcc.account || rawAcc.account.name !== tm.name) {
+          var prev = (rawAcc && rawAcc.account) || {};
+          var sk = Object.assign({}, prev.skin || {}, tm.skin || {});
+          rawAcc = {
+            token: wantTok,
+            offline: false,
+            bili: rawAcc && rawAcc.bili,
+            account: Object.assign({}, prev, {
+              id: tokName, name: tm.name, super: 1, bv: 1,
+              unlocks: { follow: true, triple: true },
+              owned: Array.isArray(tm.owned) ? tm.owned.slice() : (prev.owned || []),
+              skin: sk
+            })
+          };
+          localStorage.setItem(lastKey, JSON.stringify(rawAcc));
+        }
+        if (rawAcc && rawAcc.token && rawAcc.account) {
+          A.token = rawAcc.token; A.data = rawAcc.account; A.offline = false;
+          A.data.super = 1; A.data.bv = 1; A.data.unlocks = { follow: true, triple: true };
+          A.save && A.save();
+        }
+      }
+    } catch (e) {}
     // 没登录也给一个本地身份，别让“未登录”挡住界面（Account.load 之后会重置，所以反复补齐）
     var ensureLocal = function () {
       try {
@@ -116,6 +150,90 @@
     st.id = 'cat-unlock-css';
     st.textContent = '#lobby .lb-mg{display:none!important}#lobby .lb-mg[hidden]{display:none!important}';
     (document.head || document.documentElement).appendChild(st);
+  } catch (e) {}
+
+
+  /* ---------- 6. TinyMC 内置大厅自动进入指定玩法（?auto=ranked|casual|friends|extract|train|tdm|hotzone|bomb） ---------- */
+  try {
+    var auto = null;
+    try { auto = new URLSearchParams(location.search).get('auto'); } catch (e) {}
+    if (auto) {
+      var map = { ranked: 'rank', casual: 'casual', friends: 'friends', squad: 'squad', extract: 'extract', train: 'train', v5: 'v5', tdm: 'v5', hotzone: 'v5', bomb: 'v5' };
+      var target = map[auto] || auto;
+      var tries = 0;
+      var timer = setInterval(function () {
+        if (++tries > 160) { clearInterval(timer); return; }
+        var el = document.querySelector('#lobby [data-a="' + target + '"]');
+        if (!el || el.offsetParent === null) return;
+        clearInterval(timer);
+        try { el.click(); } catch (e) {}
+        if (auto === 'train') {
+          setTimeout(function () {
+            try {
+              var cs = [].slice.call(document.querySelectorAll('.sp-ov .sp-c'));
+              var c = cs.filter(function (x) { return /靶场训练/.test(x.innerText || ''); })[0];
+              if (c) c.click();
+            } catch (e) {}
+          }, 700);
+        }
+        if (auto === 'tdm' || auto === 'hotzone' || auto === 'bomb') {
+          setTimeout(function () {
+            try {
+              var rx = { tdm: /团竞|团队/, hotzone: /热区/, bomb: /爆破/ }[auto];
+              var cs = [].slice.call(document.querySelectorAll('.sp-ov .sp-c, .sp-ov [data-a], .sp-ov button'));
+              var c = cs.filter(function (x) { return rx.test(x.innerText || ''); })[0];
+              if (c) c.click();
+            } catch (e) {}
+          }, 700);
+        }
+      }, 500);
+    }
+  } catch (e) {}
+
+
+  /* ---------- 7. 与 TinyMC 跨域账号互通（postMessage：进游戏带入装扮，换装后实时回传） ---------- */
+  try {
+    var postAccount = function () {
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'cf-account', account: {
+            token: (A && A.token) || '',
+            name: (A && A.data && A.data.name) || '',
+            skin: (A && A.data && A.data.skin) || {},
+            owned: (A && A.data && A.data.owned) || [],
+            super: 1
+          } }, '*');
+        }
+      } catch (e) {}
+    };
+    var _rawSave = A && A.save && A.save.bind(A);
+    if (A && _rawSave) {
+      A.save = function () { var r = _rawSave(); try { postAccount(); } catch (e) {} return r; };
+    }
+    window.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (!d || typeof d !== 'object' || !A) return;
+      if (d.type === 'cf-sync-account' && d.account) {
+        var acc = d.account;
+        try {
+          var nm = String(acc.name || (A.data && A.data.name) || '玩家').slice(0, 16);
+          var tk = String(acc.token || ('off:' + nm.replace(/[^A-Za-z0-9_]/g, '')));
+          A.token = tk; A.offline = false;
+          A.data = A.data || {};
+          A.data.name = nm; A.data.super = 1; A.data.bv = 1;
+          A.data.unlocks = { follow: true, triple: true };
+          if (acc.skin && typeof acc.skin === 'object') A.data.skin = Object.assign({}, A.data.skin || {}, acc.skin);
+          if (Array.isArray(acc.owned)) A.data.owned = acc.owned.slice();
+          try { localStorage.setItem('mcjs-account', JSON.stringify({ token: A.token, offline: false, account: A.data })); } catch (e) {}
+          if (_rawSave) _rawSave(); else if (A.save) A.save();
+          postAccount();
+        } catch (e) {}
+      } else if (d.type === 'cf-request-account') {
+        postAccount();
+      }
+    });
+    setTimeout(postAccount, 800);
+    setTimeout(postAccount, 2500);
   } catch (e) {}
 
   window.__catUnlockReady = true;

@@ -1209,29 +1209,38 @@ function catAccOf(tok) {
   if (!COMM.catAcc[k]) COMM.catAcc[k] = {};
   return COMM.catAcc[k];
 }
-function catAccView(rec) {
+function catAccView(rec, tok) {
   const r = rec || {};
-  return Object.assign({
+  const v = Object.assign({
     super: 1, bv: 1,
     unlocks: { follow: true, triple: true },
     owned: [], coins: r.coins || 0, potato: r.potato || 0, rp: r.rp || 0,
     ticket: r.ticket || 0, level: r.level || 1, exp: r.exp || 0, days: r.days || 0
   }, r);
+  // 与 TinyMC 账号同步：名字与活动奖励装饰（宠物、头衔等）共用同一份社区存档
+  const who = identityOf(tok);
+  if (who) {
+    const p = commPlayer(who);
+    v.name = v.name || who.name;
+    const ex = (p.extras || []).filter(x => typeof x === 'string' && !x.startsWith('companion:'));
+    v.owned = [...new Set([...(Array.isArray(v.owned) ? v.owned : []), ...ex])];
+  }
+  return v;
 }
 function catLocalApi(req, res, url, body) {
   const tok = String((body && (body._t || body.t || body.token)) || req.headers['x-token'] || '').slice(0, 64);
   const rec = catAccOf(tok);
   const p = url.pathname.replace('/catfight-api', '');
   if (p === '/api/gate') return json(res, 200, { ok: true, follow: false, triple: false, videos: [], jump: {}, requireAccount: false });
-  if (p === '/api/account/me') return json(res, 200, { ok: true, account: catAccView(rec) });
+  if (p === '/api/account/me') return json(res, 200, { ok: true, account: catAccView(rec, tok) });
   if (p === '/api/account/update') {
     const patch = Object.assign({}, body || {});
     delete patch._t; delete patch.t; delete patch.token;
     Object.assign(rec, patch);
     commSave();
-    return json(res, 200, { ok: true, account: catAccView(rec) });
+    return json(res, 200, { ok: true, account: catAccView(rec, tok) });
   }
-  if (p === '/api/account/unlocks') return json(res, 200, { ok: true, unlocks: catAccView(rec).unlocks, super: 1 });
+  if (p === '/api/account/unlocks') return json(res, 200, { ok: true, unlocks: catAccView(rec, tok).unlocks, super: 1 });
   if (p === '/api/account/bv/state') return json(res, 200, { ok: true, bv: 1 });
   if (p === '/api/ladder/me') return json(res, 200, { ok: true, me: { score: rec.rp || 0, tier: rec.tier || 0, wins: rec.wins || 0, losses: rec.losses || 0 } });
   if (p === '/api/ladder/top') return json(res, 200, { ok: true, list: [] });
