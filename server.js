@@ -25,9 +25,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const https = require('node:https');
 const { WebSocketServer } = require('ws');
-const WebSocketClient = require('ws');
 
 // ============================ 配置 ============================
 const CONFIG = {
@@ -844,7 +842,7 @@ const EV_MILE = [
 ];
 const EV_DAY_CAP = 7200;      // 每天最多计入活动 120 分钟
 const EV_ACT_CAP = 36000;     // 活动累计上限 10 小时（防止挂机刷）
-const EV_SIGN_NEED = 180;     // 签到要求：当天游玩 3 分钟
+const EV_SIGN_NEED = 0;       // 活动从现在起立即开放：签到不设等待（原来的 3 分钟门槛已取消）
 const EV_MODE_NEED = 120;     // 今日玩法任务：指定玩法 2 分钟
 const COMM_FILE = path.join(CONFIG.cloudDir, 'community.json');
 let COMM = readJson(COMM_FILE, { players: {} });
@@ -880,7 +878,7 @@ function commStatus(p, now) {
   rewards.forEach(r => { r.claimed = signedToday && cycleDay >= r.day; });
   const mile = EV_MILE.map(m => { const cur = m.unit === 'sec' ? Math.min(p.actSec | 0, m.need) : Math.min(p.playDays | 0, m.need); return { key: m.key, label: m.label, need: m.need, unit: m.unit, cur, voucher: m.voucher, done: cur >= m.need, claimed: !!p.mile[m.key] }; });
   return {
-    ok: true, now, day,
+    ok: true, now, day, startAt: 0, liveNow: true,
     name: p.name,
     secToday: Math.min(d.sec | 0, EV_DAY_CAP), dailyCap: EV_DAY_CAP,
     signNeedSec: EV_SIGN_NEED, signedToday, canSign, streak: p.streak | 0, bestStreak: p.bestStreak | 0, nextStreak: streakNext, cycleDay,
@@ -893,6 +891,99 @@ function commStatus(p, now) {
     capNote: '每天最多计入 120 分钟，活动累计最多计入 10 小时'
   };
 }
+// ============================ 土豆史诗（原生玩法，自建服务器） ============================
+const POTATO_MODES = new Set(['ranked', 'casual', 'duel2', 'tdm', 'hotzone', 'bomb', 'extract', 'train']);
+const POTATO_SKINS = [
+  { id: 'default', name: '原味土豆', price: 0, color: '#FF8A2A', tip: '经典橘色土豆步枪' },
+  { id: 'emerald', name: '翡翠土豆', price: 80, color: '#19C79A', tip: '翠绿涂装' },
+  { id: 'frost', name: '冰霜土豆', price: 120, color: '#58C8F0', tip: '冰蓝枪身' },
+  { id: 'violet', name: '虚空紫薯', price: 180, color: '#8F6BF2', tip: '紫黑渐变' },
+  { id: 'sakura', name: '樱花薯', price: 150, color: '#FF6B9A', tip: '粉樱枪身' },
+  { id: 'gold', name: '黄金薯王', price: 260, color: '#FFD84A', tip: '金色传说' }
+];
+const POTATO_RANKS = [
+  { min: 0, name: '土豆新兵', icon: 'Ⅰ' }, { min: 60, name: '青铜土豆', icon: 'Ⅱ' },
+  { min: 160, name: '白银土豆', icon: 'Ⅲ' }, { min: 320, name: '黄金薯', icon: 'Ⅳ' },
+  { min: 520, name: '铂金薯', icon: 'Ⅴ' }, { min: 800, name: '钻石薯王', icon: 'Ⅵ' },
+  { min: 1200, name: '传说薯神', icon: '★' }
+];
+function potatoP(p) {
+  if (!p.potato || typeof p.potato !== 'object') p.potato = {};
+  const q = p.potato;
+  q.rp = q.rp | 0; q.coins = q.coins | 0; q.wins = q.wins | 0; q.losses = q.losses | 0; q.kills = q.kills | 0; q.matches = q.matches | 0;
+  if (!Array.isArray(q.skins)) q.skins = ['default'];
+  if (!q.skins.includes('default')) q.skins.push('default');
+  if (!q.skin || !q.skins.includes(q.skin)) q.skin = 'default';
+  return q;
+}
+function potatoRank(rp) { let r = POTATO_RANKS[0]; for (const x of POTATO_RANKS) if (rp >= x.min) r = x; return r; }
+function potatoProfile(p) {
+  const q = potatoP(p), r = potatoRank(q.rp);
+  const nextR = POTATO_RANKS.find(x => x.min > q.rp) || null;
+  const idx = Object.values(COMM.players).filter(x => x && x.potato).sort((a, b) => (b.potato.rp | 0) - (a.potato.rp | 0));
+  const rank = idx.indexOf(p) + 1;
+  return {
+    ok: true, name: p.name || '玩家', rp: q.rp, tier: r.name, tierIcon: r.icon, nextRp: nextR ? nextR.min : q.rp, nextTier: nextR ? nextR.name : '最高段位',
+    coins: q.coins, wins: q.wins, losses: q.losses, kills: q.kills, matches: q.matches,
+    skin: q.skin, skins: POTATO_SKINS.map(x => ({ ...x, owned: q.skins.includes(x.id) })),
+    leaderboardRank: rank
+  };
+}
+function potatoApplyResult(p, body) {
+  const q = potatoP(p);
+  const mode = POTATO_MODES.has(String(body.mode)) ? String(body.mode) : 'casual';
+  const win = !!body.win;
+  const kills = Math.max(0, Math.min(200, Number(body.kills) || 0));
+  const sec = Math.max(0, Math.min(7200, Number(body.sec) || 0));
+  q.matches++;
+  if (win) q.wins++; else q.losses++;
+  q.kills += kills;
+  let rpDelta = 0;
+  if (mode === 'ranked') rpDelta = win ? 24 : -8;
+  if (q.rp + rpDelta < 0) rpDelta = -q.rp;
+  q.rp += rpDelta;
+  const rewardCoins = Math.max(0, Math.min(60, kills * 2 + (win ? 12 : 4) - (mode === 'train' ? 2 : 0)));
+  q.coins += rewardCoins;
+  commSave();
+  return { ok: true, profile: potatoProfile(p), reward: { coins: rewardCoins, rp: rpDelta } };
+}
+async function potatoApi(p, req, res, url) {
+  let raw = Buffer.alloc(0);
+  if (req.method !== 'GET') { try { raw = await readBody(req, 128 * 1024); } catch (e) {} }
+  const b = raw.length ? (jsonBody(raw) || {}) : {};
+  if (p === '/api/potato/leaderboard') {
+    const list = [];
+    for (const pl of Object.values(COMM.players)) {
+      if (!pl || !pl.potato) continue;
+      const q = pl.potato, r = potatoRank(q.rp | 0);
+      list.push({ name: pl.name || '玩家', rp: q.rp | 0, tier: r.name, wins: q.wins | 0, matches: q.matches | 0 });
+    }
+    list.sort((a, b) => b.rp - a.rp || b.wins - a.wins);
+    return json(res, 200, { ok: true, list: list.slice(0, 20), skins: POTATO_SKINS });
+  }
+  const who = identityOf(b._t) || identityOf(url.searchParams.get('t'));
+  if (!who) return json(res, 401, { ok: false, error: '没有身份（先在游戏里填玩家名）' });
+  const pl = commPlayer(who);
+  if (p === '/api/potato/profile') return json(res, 200, potatoProfile(pl));
+  if (p === '/api/potato/result') return json(res, 200, potatoApplyResult(pl, b));
+  if (p === '/api/potato/shop/buy') {
+    const q = potatoP(pl), item = POTATO_SKINS.find(x => x.id === String(b.id || ''));
+    if (!item) return json(res, 400, { ok: false, error: '没有这个枪皮' });
+    if (q.skins.includes(item.id)) return json(res, 200, { ok: true, already: true, profile: potatoProfile(pl) });
+    if (q.coins < item.price) return json(res, 200, { ok: false, error: '土豆币不够（还差 ' + (item.price - q.coins) + '）', profile: potatoProfile(pl) });
+    q.coins -= item.price; q.skins.push(item.id); commSave();
+    return json(res, 200, { ok: true, profile: potatoProfile(pl) });
+  }
+  if (p === '/api/potato/shop/equip') {
+    const q = potatoP(pl), item = POTATO_SKINS.find(x => x.id === String(b.id || ''));
+    if (!item) return json(res, 400, { ok: false, error: '没有这个枪皮' });
+    if (!q.skins.includes(item.id)) return json(res, 200, { ok: false, error: '还没有这个枪皮，先用土豆币购买', profile: potatoProfile(pl) });
+    q.skin = item.id; commSave();
+    return json(res, 200, { ok: true, profile: potatoProfile(pl) });
+  }
+  return json(res, 404, { ok: false, error: 'not found' });
+}
+
 function agnesKey() {
   try { if (process.env.AGNES_API_KEY) return process.env.AGNES_API_KEY.trim(); }
   catch (e) {}
@@ -1029,37 +1120,6 @@ function modsStoreList() {
 let mcBridge = null;
 try { mcBridge = require('./mcbridge.js'); } catch (e) { console.warn('[mcbridge] 未启用：' + (e && e.message || e)); }
 
-// ---- 土豆史诗（原 potatoepic）后端代理：补上 B站 Toy 来源头，HTTP 与 WebSocket 都走这台服务器 ----
-const POTATO_UP = { host: 'xz.honghemc.cn', port: 8443, origin: 'https://www.bilibili.com', referer: 'https://www.bilibili.com/toy/potatoepic/57267118414848-v93852/index.html' };
-function potatoProxyHttp(req, res, url) {
-  const rest = url.pathname.slice('/potato-api'.length) || '/';
-  const headers = Object.assign({}, req.headers, { host: POTATO_UP.host + ':' + POTATO_UP.port, origin: POTATO_UP.origin, referer: POTATO_UP.referer });
-  delete headers['x-forwarded-for']; delete headers['cf-connecting-ip']; delete headers['cf-ray']; delete headers['cf-visitor'];
-  const up = https.request({ host: POTATO_UP.host, port: POTATO_UP.port, path: rest + (url.search || ''), method: req.method, headers, rejectUnauthorized: false }, r => {
-    const h = Object.assign({}, r.headers, { 'access-control-allow-origin': '*' });
-    res.writeHead(r.statusCode || 502, h); r.pipe(res);
-  });
-  up.on('error', e => { try { if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' }); res.end(JSON.stringify({ error: '土豆史诗服务器连不上：' + (e.code || e.message) })); } catch (x) {} });
-  req.pipe(up);
-}
-const potatoWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
-function potatoProxyUpgrade(req, socket, head, url) {
-  potatoWss.handleUpgrade(req, socket, head, ws => {
-    const up = new WebSocketClient('wss://' + POTATO_UP.host + ':' + POTATO_UP.port + '/ws' + (url.search || ''), {
-      headers: { Origin: POTATO_UP.origin, Referer: POTATO_UP.referer, 'User-Agent': req.headers['user-agent'] || 'Mozilla/5.0' },
-      rejectUnauthorized: false, maxPayload: 16 * 1024 * 1024
-    });
-    const q = []; let opened = false;
-    ws.on('message', (m, isBin) => { if (opened && up.readyState === 1) up.send(m, { binary: isBin }); else if (q.length < 256) q.push([m, isBin]); });
-    up.on('open', () => { opened = true; for (const [m, isBin] of q) { try { up.send(m, { binary: isBin }); } catch (e) {} } q.length = 0; });
-    up.on('message', (m, isBin) => { if (ws.readyState === 1) ws.send(m, { binary: isBin }); });
-    up.on('close', () => { try { ws.close(); } catch (e) {} });
-    ws.on('close', () => { try { up.close(); } catch (e) {} });
-    up.on('error', () => { try { ws.close(1011); } catch (e) {} });
-    ws.on('error', () => { try { up.close(); } catch (e) {} });
-  });
-}
-
 const server = http.createServer(async (req, res) => {
   let url;
   try {
@@ -1068,24 +1128,6 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(400);
     res.end();
     return;
-  }
-  // 土豆史诗后端代理（/potato-api/* → xz.honghemc.cn:8443，带 B站 Toy 来源头）
-  if (url.pathname === '/potato-api' || url.pathname.startsWith('/potato-api/')) return potatoProxyHttp(req, res, url);
-  // 内置「土豆史诗」网页（从 B站 Toy potatoepic 抓取后托管在这台服务器）
-  if (url.pathname.startsWith('/potato/') && req.method === 'GET') {
-    try {
-      const rel = decodeURIComponent(url.pathname.slice('/potato/'.length));
-      if (rel.includes('..')) { res.writeHead(400); res.end(); return; }
-      const root = path.join(__dirname, 'potato');
-      let file = path.join(root, rel || 'index.html');
-      if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html');
-      const ext = path.extname(file).toLowerCase();
-      const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.css': 'text/css', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
-      const buf = fs.readFileSync(file);
-      const hdr = { 'Content-Type': types[ext] || 'application/octet-stream', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' };
-      if (/\.(js|html)$/.test(ext)) hdr['Content-Encoding'] = 'identity';
-      res.writeHead(200, hdr); res.end(buf); return;
-    } catch (e) { res.writeHead(404); res.end('not found'); return; }
   }
   if (req.method === 'OPTIONS') {
     cors(res);
@@ -1233,6 +1275,11 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/api/announce') {
     return json(res, 200, { list: [], live: 1 });
+  }
+  // 土豆史诗（原生玩法资料 / 排位 / 土豆币 / 枪皮）
+  if (p.startsWith('/api/potato/')) {
+    try { await potatoApi(p, req, res, url); } catch (e) { log('土豆史诗接口出错：', e && e.message); try { json(res, 500, { ok: false, error: '土豆史诗服务器出错' }); } catch (e2) {} }
+    return;
   }
   // 活动中心 / 签到 / 每日任务 / 累计奖励 / LittleSkin 皮肤
   if (p === '/api/event/status' || p === '/api/event/heartbeat' || p === '/api/event/sign' || p === '/api/event/chest' || p === '/api/event/mile' || p === '/api/event/claimskin' || p === '/api/littleskin/search' || p === '/api/littleskin/raw') {
@@ -1469,12 +1516,72 @@ const server = http.createServer(async (req, res) => {
 // ============================ WebSocket（/p2p） ============================
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
 const mcWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+// ---- 土豆史诗在线匹配 / 1V1 对战转发（全部走自己的服务器） ----
+const potatoGameWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+const potatoQueue = new Map();
+const potatoMatches = new Map();
+let potatoMidSeq = 1;
+potatoGameWss.on('connection', ws => {
+  ws.pInfo = { mode: '', name: '玩家', mid: '', side: 0, peer: '' };
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('message', raw => {
+    let m; try { m = JSON.parse(String(raw)); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'queue') {
+      if (ws.pInfo.mid) return;
+      const mode = m.mode === 'ranked' ? 'ranked' : 'casual';
+      const who = identityOf(m.token);
+      const name = (who && who.name) || (String(m.name || '玩家').replace(/[\x00-\x1f]/g, '').slice(0, 16) || '玩家');
+      ws.pInfo.mode = mode; ws.pInfo.name = name;
+      let other = null;
+      for (const [k, w] of potatoQueue) { if (w !== ws && w.readyState === 1 && w.pInfo.mode === mode) { other = w; potatoQueue.delete(k); break; } }
+      if (other) {
+        const mid = 'pm' + (potatoMidSeq++) + '_' + Date.now().toString(36);
+        ws.pInfo.mid = other.pInfo.mid = mid; ws.pInfo.side = 1; other.pInfo.side = 0;
+        ws.pInfo.peer = other.pInfo.name; other.pInfo.peer = ws.pInfo.name;
+        potatoMatches.set(mid, [other, ws]);
+        try { other.send(JSON.stringify({ t: 'matched', mid, mode, side: 0, peer: name, name: other.pInfo.name })); } catch (e) {}
+        try { ws.send(JSON.stringify({ t: 'matched', mid, mode, side: 1, peer: other.pInfo.name, name })); } catch (e) {}
+      } else {
+        potatoQueue.set(ws, ws);
+        try { ws.send(JSON.stringify({ t: 'queued', mode })); } catch (e) {}
+      }
+      return;
+    }
+    if (m.t === 'cancel' || m.t === 'queue_cancel') { potatoQueue.delete(ws); return; }
+    if (ws.pInfo.mid) {
+      const pair = potatoMatches.get(ws.pInfo.mid); if (!pair) return;
+      const peer = pair[0] === ws ? pair[1] : pair[0];
+      if (peer && peer.readyState === 1) { try { peer.send(JSON.stringify(Object.assign({}, m, { from: ws.pInfo.name }))); } catch (e) {} }
+      if (m.t === 'leave') { potatoMatches.delete(ws.pInfo.mid); ws.pInfo.mid = ''; }
+    }
+  });
+  const leave = () => {
+    potatoQueue.delete(ws);
+    const mid = ws.pInfo && ws.pInfo.mid;
+    if (mid) {
+      const pair = potatoMatches.get(mid);
+      if (pair) { const peer = pair[0] === ws ? pair[1] : pair[0]; if (peer && peer.readyState === 1) { try { peer.send(JSON.stringify({ t: 'leave', from: ws.pInfo.name })); } catch (e) {} } potatoMatches.delete(mid); }
+    }
+    if (ws.pInfo) ws.pInfo.mid = '';
+  };
+  ws.on('close', leave); ws.on('error', leave);
+});
+const potatoPing = setInterval(() => {
+  for (const ws of potatoGameWss.clients) {
+    if (ws.isAlive === false) { try { ws.terminate(); } catch (e) {} continue; }
+    ws.isAlive = false; try { ws.ping(); } catch (e) {}
+  }
+}, 25000);
+potatoPing.unref?.();
+
 server.on('upgrade', (req, socket, head) => {
   let upath = '', uobj = null;
   try { uobj = new URL(req.url, 'http://x'); upath = uobj.pathname; } catch (e) { try { socket.destroy(); } catch (e2) {} return; }
   if (upath === '/mcws' && mcBridge) return mcWss.handleUpgrade(req, socket, head, ws => mcWss.emit('connection', ws, req));
   if (upath === '/p2p') return wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
-  if (upath === '/potato-api/ws') return potatoProxyUpgrade(req, socket, head, uobj);
+  if (upath === '/potato-ws') return potatoGameWss.handleUpgrade(req, socket, head, ws => potatoGameWss.emit('connection', ws, req));
   try { socket.destroy(); } catch (e) {}
 });
 if (mcBridge) { try { mcBridge.attach(server, { wss: mcWss }); console.log('[mcbridge] 原版 Java 服务器网关已挂载：/mcws'); } catch (e) { console.warn('[mcbridge] attach 失败：' + e.message); } }

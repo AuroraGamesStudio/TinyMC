@@ -342,105 +342,415 @@ const Cosmetics = (() => {
     pivot: [0, 8, 0],
     boxes: [[-1.5, 0, -0.5, 1, 2, 1, 0, () => IRON_L], [0.5, 0, -0.5, 1, 2, 1, 0, () => IRON_L], [-1.5, 2, -0.5, 3, 1, 1, 0, () => IRON]]
   }];
-  // ---- 活动签到赠送的新宠物（全部原创像素小模型） ----
-  const eyes2 = (f, i, j, fw, fh, c1, c2) => f === 'front' && j === 2 && (i === 2 || i === fw - 3) ? (j === 2 && i === 2 ? '#FFFFFF' : '#FFFFFF') : null;
-  // 猫猫虫咖波：蓝色圆滚滚的猫猫虫，四只小短腿 + 猫耳 + 大眼睛 + 红嘴
-  const capoo = (f, i, j, fw, fh) => {
+  // ---- 活动签到赠送的新宠物：完整多部件 3D 像素建模（头、身体、耳朵、四肢、尾巴、表情都可随动作摆动） ----
+  const eyeShine = (i, j, cols) => cols.includes(i) && j === 1 ? '#FFFFFF' : null;
+  // 1) 猫猫虫（咖波）：圆滚滚的蓝色虫猫，六只小短腿 + 猫耳 + 白肚皮 + 大眼睛 + 粉红小嘴
+  const cbBody = (f, i, j, fw, fh) => {
     if (f === 'front') {
-      if (j === 2 && (i === 2 || i === 5)) return '#FFFFFF';
-      if (j === 2 && (i === 2 || i === 5)) return '#FFFFFF';
-      if (j === 3 && (i === 1 || i === 2 || i === 5 || i === 6)) return '#1C2B4A';
-      if (j === 4 && i === 3) return '#FF6B7A';
-      if (j === 4 && (i === 2 || i === 4)) return '#FF9AA6';
-      if (j >= 5 && j <= 6 && i >= 1 && i <= 6) return '#BCE8FF';
+      if (j >= 4 && i >= 2 && i <= 7) return j === 4 ? '#D8F4FF' : '#B4E4FF';
+      if (j >= 5 && (i === 3 || i === 5)) return '#9BD8FA';
+      if (j === fh - 1) return '#3A84CA';
+      return (i + j) % 5 === 0 ? '#61C0F6' : '#4FAEEA';
     }
-    if (f === 'top' && (i === 0 || i === 6 || j === 0 || j === 6)) return '#3B8FD4';
-    return (i + j) % 4 === 0 ? '#3F9BE0' : '#55B4F2';
+    if (f === 'top') return (i + j) % 4 === 0 ? '#73CCFA' : '#5CB9F2';
+    if (f === 'bottom') return '#2B6FAE';
+    if (f === 'back') return j >= 4 ? '#3D8FD4' : (i % 3 === 0 ? '#4398DA' : '#4EA9E6');
+    return j === fh - 1 ? '#2E78B8' : (hash(i, j, 11) > 0.8 ? '#63BFF5' : '#4EA8E4');
   };
+  const cbHead = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j >= 1 && j <= 2 && (i === 1 || i === 2 || i === 7 || i === 8)) return (j === 2 && (i === 2 || i === 7)) ? '#16243A' : '#FFFFFF';
+      if (j === 2 && (i === 2 || i === 7)) return '#16243A';
+      if (j === 4 && (i === 1 || i === 8)) return '#FFB2CF';
+      if (j === 4 && (i === 4 || i === 5)) return '#FF6B86';
+      if (j === 5 && (i === 4 || i === 5)) return '#FF9CB0';
+      if (j === fh - 1) return '#3B86CC';
+      return (i + j) % 6 === 0 ? '#69C3F7' : '#55B4EF';
+    }
+    if (f === 'top') return (i + j) % 4 === 0 ? '#7AD0FA' : '#5DB9F2';
+    if (f === 'bottom') return '#2C71B0';
+    if (f === 'back') return '#4092D6';
+    return j === fh - 1 ? '#347EC0' : '#4BA6E4';
+  };
+  const blueArm = (side) => (f, i, j, fw, fh) => j >= fh - 1 ? '#2E78B8' : (i === 0 ? '#3F8FD2' : '#5CB8F0');
   PETS.catbug = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-4, 1, -4, 8, 6, 8, 0, capoo], [-3, 0, -3, 2, 1, 2, 0, () => '#3F9BE0'], [1, 0, -3, 2, 1, 2, 0, () => '#3F9BE0'], [-3, 0, 1, 2, 1, 2, 0, () => '#3F9BE0'], [1, 0, 1, 2, 1, 2, 0, () => '#3F9BE0']]
+    boxes: [
+      [-5, 2, -4, 10, 7, 8, 0, cbBody],
+      [-4, 0, -3, 2, 2, 2, 0, blueArm()], [-1, 0, -3, 2, 2, 2, 0, blueArm()], [2, 0, -3, 2, 2, 2, 0, blueArm()],
+      [-4, 0, 2, 2, 2, 2, 0, blueArm()], [-1, 0, 2, 2, 2, 2, 0, blueArm()], [2, 0, 2, 2, 2, 2, 0, blueArm()],
+      [-1, 4, 4, 2, 2, 2, 0, blueArm()]
+    ]
   }, {
-    name: 'ear', parent: 'body', pivot: [0, 7, 0],
-    boxes: [[-3.5, 0, -1.5, 2, 2.5, 2, 0, f => f === 'front' ? '#7BCBFF' : '#3B8FD4'], [1.5, 0, -1.5, 2, 2.5, 2, 0, f => f === 'front' ? '#7BCBFF' : '#3B8FD4'], [-1, -1.5, 3.5, 2, 2, 3, 0, () => '#449FE0']]
+    name: 'head', parent: 'body', pivot: [0, 8, 0],
+    boxes: [
+      [-5, 0, -4, 10, 6, 8, 0, cbHead],
+      [-4, 5, -3, 2, 3, 2, 0, (f, i, j) => f === 'front' ? (i === 0 ? '#F8B4D0' : '#5CB9F2') : '#459DDE'],
+      [2, 5, -3, 2, 3, 2, 0, (f, i, j) => f === 'front' ? (i === 1 ? '#F8B4D0' : '#5CB9F2') : '#459DDE'],
+      [-1, 6, -1, 2, 1, 2, 0, () => '#6AC4F7']
+    ]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [5, 6, 0],
+    boxes: [[0, -2, -1, 2, 4, 2, 0, blueArm()]]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-5, 6, 0],
+    boxes: [[-2, -2, -1, 2, 4, 2, 0, blueArm()]]
   }];
-  // 小橘猫
-  const kitty = (f, i, j, fw, fh) => {
-    if (f === 'front' && j === 2 && (i === 1 || i === 3)) return '#2A1A12';
-    if (f === 'front' && j === 2 && (i === 2)) return '#FFB3A0';
-    if (j >= 4 && i >= 1 && i <= fw - 2) return '#FFF1D6';
-    return (j === 1 || j === 2) && i % 3 === 0 ? '#D97A2B' : '#F2A24A';
+
+  // 2) 小橘猫：虎斑纹、白手套、白围兜、绿眼睛、翘尾巴
+  const kitBody = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j >= 3 && i >= 1 && i <= fw - 2) return '#FFF3DE';
+      return (j <= 1 && i % 2 === 0) ? '#D8792A' : '#F3A64E';
+    }
+    if (f === 'top') return i % 2 === 0 ? '#D8792A' : '#E8943C';
+    if (f === 'bottom') return '#F7D9AF';
+    if (f === 'left' || f === 'right') return (j <= 1 && i % 2 === 0) ? '#D8792A' : '#F2A24A';
+    return (j <= 2 && i % 2 === 0) ? '#D8792A' : '#F2A24A';
+  };
+  const kitHead = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j === 2 && (i === 1 || i === 4)) return i === 1 ? '#2F6E38' : '#2F6E38';
+      if (j === 2 && (i === 2 || i === 3)) return '#FFF3DE';
+      if (j === 3 && (i === 2 || i === 3)) return '#FF9AA6';
+      if (j >= 3 && i >= 1 && i <= 4) return '#FFF3DE';
+      if (j === 0 && (i === 1 || i === 4)) return '#C96F24';
+      return '#F4A950';
+    }
+    if (f === 'top') return (i === 1 || i === 4 || j === 2) ? '#D8792A' : '#F4A950';
+    if (f === 'bottom') return '#F9DFC0';
+    return j === 0 ? '#D8792A' : (i === 0 && j === 2 ? '#D8792A' : '#F2A24A');
   };
   PETS.kitten = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-3, 0, -4, 6, 5, 7, 0, kitty], [-3.5, 0, -3.5, 1.5, 2, 1.5, 0, () => '#F2A24A'], [2, 0, -3.5, 1.5, 2, 1.5, 0, () => '#F2A24A'], [-1, 1, 3, 2, 2, 3, 0, () => '#F2A24A']]
+    boxes: [
+      [-3, 2, -4, 6, 5, 8, 0, kitBody],
+      [-3, 0, 3, 2, 2, 2, 0, kitBody], [1, 0, 3, 2, 2, 2, 0, kitBody],
+      [1, 4, 3, 2, 2, 2, 0, () => '#F2A24A'], [1, 6, 4, 2, 2, 2, 0, () => '#D8792A'], [1, 8, 3, 2, 2, 2, 0, () => '#FFF3DE']
+    ]
   }, {
-    name: 'head', parent: 'body', pivot: [0, 5, -2],
-    boxes: [[-3, 0, -3, 6, 5, 5, 0, kitty], [-3, 4, -2, 2, 2, 2, 0, f => f === 'front' ? '#FFB8A6' : '#F2A24A'], [1, 4, -2, 2, 2, 2, 0, f => f === 'front' ? '#FFB8A6' : '#F2A24A']]
+    name: 'head', parent: 'body', pivot: [0, 7, -2],
+    boxes: [
+      [-3, 0, -3, 6, 5, 5, 0, kitHead],
+      [-3, 4, -2, 2, 2, 2, 0, (f, i, j) => f === 'front' ? (i === 1 ? '#FFB7C4' : '#F4A950') : '#F2A24A'],
+      [1, 4, -2, 2, 2, 2, 0, (f, i, j) => f === 'front' ? (i === 0 ? '#FFB7C4' : '#F4A950') : '#F2A24A']
+    ]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [3, 5, -2],
+    boxes: [[0, -4, -1, 2, 4, 2, 0, (f, i, j, fw, fh) => j >= fh - 1 ? '#FFF8EC' : '#F2A24A']]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-3, 5, -2],
+    boxes: [[-2, -4, -1, 2, 4, 2, 0, (f, i, j, fw, fh) => j >= fh - 1 ? '#FFF8EC' : '#F2A24A']]
   }];
-  // 雪团兔
-  const bunnyPx = (f, i, j, fw, fh) => f === 'front' && j === 2 && (i === 1 || i === 3) ? '#C92A4A' : '#F4F6FB';
+
+  // 3) 雪团兔：长耳朵（粉色内耳）、红宝石眼、粉鼻子、白绒球尾巴
+  const bunnyFur = (f, i, j, fw, fh) => {
+    if (f === 'front' && j === fh - 1) return '#DDE6F3';
+    if (f === 'top') return '#FFFFFF';
+    return hash(i, j, 31) > 0.8 ? '#EAF1FA' : '#F8FAFF';
+  };
+  const bunnyHead = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j === 2 && (i === 1 || i === 4)) return '#B72A54';
+      if (j === 2 && (i === 1 || i === 4)) return '#B72A54';
+      if (j === 2 && (i === 2 || i === 3)) return '#FFFFFF';
+      if (j === 4 && (i === 2 || i === 3)) return '#FF9DB8';
+      if (j === 3 && (i === 2 || i === 3)) return '#F3B7CA';
+      if (j >= 4) return '#F0F4FB';
+      return '#F8FAFF';
+    }
+    return f === 'bottom' ? '#DCE5F2' : '#F8FAFF';
+  };
+  const earOuter = (side) => (f, i, j, fw, fh) => f === 'front' ? (i === 0 || i === 1 ? '#FFC0D4' : '#F8FAFF') : (j === fh - 1 ? '#F2C6D6' : '#F8FAFF');
   PETS.bunny = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-2.5, 0, -3, 5, 4, 6, 0, bunnyPx], [-1, 1, 3, 2, 2, 2, 0, () => '#FFFFFF']]
+    boxes: [
+      [-3, 1, -3, 6, 5, 7, 0, bunnyFur],
+      [-3, 0, -2, 2, 2, 4, 0, bunnyFur], [1, 0, -2, 2, 2, 4, 0, bunnyFur],
+      [-1, 2, 4, 2, 2, 2, 0, () => '#FFFFFF'], [0, 1, 5, 2, 2, 1, 0, () => '#EEF3FA']
+    ]
   }, {
-    name: 'head', parent: 'body', pivot: [0, 4, -1],
-    boxes: [[-2.5, 0, -2.5, 5, 4.5, 4.5, 0, bunnyPx], [-2, 4, 0, 1.5, 4, 1.5, 0, f => f === 'front' ? '#FFD6E0' : '#F4F6FB'], [0.5, 4, 0, 1.5, 4, 1.5, 0, f => f === 'front' ? '#FFD6E0' : '#F4F6FB']]
+    name: 'head', parent: 'body', pivot: [0, 6, 0],
+    boxes: [
+      [-3, 0, -3, 6, 6, 6, 0, bunnyHead],
+      [-3, 5, -2, 2, 6, 2, 0, earOuter()], [1, 5, -2, 2, 6, 2, 0, earOuter()],
+      [-3, 10, -2, 2, 2, 2, 0, () => '#F8FAFF'], [1, 10, -2, 2, 2, 2, 0, () => '#F8FAFF'],
+      [-1, 6, -1, 2, 1, 2, 0, () => '#FFFFFF']
+    ]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [3, 4, -1],
+    boxes: [[0, -2, -1, 2, 3, 2, 0, (f, i, j, fw, fh) => f === 'front' ? '#FFD4E0' : '#F8FAFF']]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-3, 4, -1],
+    boxes: [[-2, -2, -1, 2, 3, 2, 0, (f, i, j, fw, fh) => f === 'front' ? '#FFD4E0' : '#F8FAFF']]
   }];
-  // 小黄鸭
-  const duckPx = (f, i, j, fw, fh) => f === 'front' && j === 2 && (i === 1 || i === 3) ? '#1B1B1B' : '#FFD84A';
+
+  // 4) 小黄鸭：橘色大扁嘴、会扇的翅膀、橘脚蹼、翘尾羽
+  const duckBody = (f, i, j, fw, fh) => {
+    if (f === 'front') return j >= 2 ? '#FFE884' : '#FFD84A';
+    if (f === 'top') return '#FFE98C';
+    if (f === 'bottom') return '#F2BE30';
+    if (f === 'back') return j >= 3 ? '#FFE884' : '#F9CB36';
+    return j >= 3 ? '#FFE884' : '#FFD84A';
+  };
+  const duckHead = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j === 3 && (i === 1 || i === 4)) return '#1B1B1B';
+      if (j === 3 && (i === 2 || i === 3)) return '#FFE884';
+      if (j === 1 && (i === 1 || i === 4)) return '#FFF4B8';
+      return '#FFDA4E';
+    }
+    if (f === 'top') return '#FFE98C';
+    return '#F9CF3A';
+  };
   PETS.duck = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-3, 0.5, -4, 6, 4, 7, 0, (f, i, j) => j >= 3 ? '#FFE98A' : '#FFD84A'], [-2.5, 0, -2, 1.5, 1, 2, 0, () => '#F28C28'], [1, 0, -2, 1.5, 1, 2, 0, () => '#F28C28']]
+    boxes: [
+      [-3, 1, -4, 6, 4, 7, 0, duckBody],
+      [-2, 0, -3, 2, 1, 3, 0, (f, i, j) => f === 'top' ? '#FFB23E' : '#F08A1E'],
+      [0, 0, -3, 2, 1, 3, 0, (f, i, j) => f === 'top' ? '#FFB23E' : '#F08A1E'],
+      [0, 3, 3, 2, 2, 3, 0, (f, i, j) => j >= 1 ? '#FFE884' : '#F6C23A'],
+      [-2, 2, 3, 2, 1, 2, 0, () => '#F6C23A']
+    ]
   }, {
-    name: 'head', parent: 'body', pivot: [0, 4.5, -2],
-    boxes: [[-2, 0, -2, 4, 4, 4, 0, duckPx], [-1.5, 1.2, -3.2, 3, 1, 1.5, 0, () => '#F28C28']]
+    name: 'head', parent: 'body', pivot: [0, 5, 0],
+    boxes: [
+      [-3, 0, -3, 6, 6, 6, 0, duckHead],
+      [-2, 1, -5, 4, 2, 2, 0, (f, i, j, fw, fh) => j === fh - 1 ? '#D97014' : '#F79524'],
+      [-2, 0, -5, 4, 1, 2, 0, () => '#E07A18'],
+      [-1, 6, -1, 2, 1, 2, 0, () => '#FFE27A']
+    ]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [3, 4, -1],
+    boxes: [[0, -2, -2, 2, 4, 4, 0, (f, i, j) => j >= 2 ? '#FFE884' : '#F6C23A']]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-3, 4, -1],
+    boxes: [[-2, -2, -2, 2, 4, 4, 0, (f, i, j) => j >= 2 ? '#FFE884' : '#F6C23A']]
   }];
-  // 小狐狸
-  const foxPx = (f, i, j, fw, fh) => f === 'front' && j === 2 && (i === 1 || i === 3) ? '#2A1A12' : (f === 'front' && j >= 3 ? '#FFF2E0' : '#E87432');
+
+  // 5) 小狐狸：尖耳朵、白围脖、黑鼻头、大尾巴（白色尾尖）
+  const foxBody = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j >= 2 && i >= 1 && i <= fw - 2) return '#FFF4E6';
+      return j >= 3 ? '#E87432' : '#F2842B';
+    }
+    if (f === 'top') return '#D9662A';
+    if (f === 'bottom') return '#FFF1DE';
+    return j >= 3 ? '#FFF1DE' : '#E87432';
+  };
+  const foxHead = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j === 2 && (i === 1 || i === 4)) return '#2A1A12';
+      if (j >= 3) return '#FFF4E6';
+      if (j === 0) return '#D9662A';
+      return '#F2842B';
+    }
+    if (f === 'top') return '#D9662A';
+    if (f === 'bottom') return '#FFF4E6';
+    return '#E87432';
+  };
+  const foxEar = (f, i, j, fw, fh) => f === 'front' ? (i === 0 ? '#FFD9C2' : '#F2842B') : (j >= fh - 1 ? '#3A2418' : '#E87432');
+  const foxTail = (f, i, j, fw, fh) => j >= fh - 2 || i >= fw - 2 ? '#FFF6EA' : (f === 'top' ? '#E87432' : '#F2842B');
   PETS.fox = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-3, 1, -4, 6, 4, 6, 0, foxPx], [-2.5, 0, -3, 1.5, 1, 2, 0, () => '#3A2A22'], [1, 0, -3, 1.5, 1, 2, 0, () => '#3A2A22'], [-1.5, 1, 2, 3, 3, 4, 0, (f, i, j, fw, fh) => j >= fh - 2 ? '#FFF2E0' : '#E87432']]
+    boxes: [
+      [-3, 1, -4, 6, 4, 7, 0, foxBody],
+      [-3, 0, -3, 2, 2, 2, 0, () => '#3A2A22'], [1, 0, -3, 2, 2, 2, 0, () => '#3A2A22'],
+      [-3, 0, 2, 2, 2, 2, 0, () => '#3A2A22'], [1, 0, 2, 2, 2, 2, 0, () => '#3A2A22'],
+      [0, 1, 3, 4, 3, 4, 0, foxTail], [1, 3, 6, 3, 3, 4, 0, foxTail], [2, 5, 8, 2, 2, 2, 0, () => '#FFF6EA']
+    ]
   }, {
     name: 'head', parent: 'body', pivot: [0, 5, -2],
-    boxes: [[-3, 0, -3, 6, 4.5, 4.5, 0, foxPx], [-3, 4, -1, 2, 2.2, 1.5, 0, f => f === 'front' ? '#FFB199' : '#E87432'], [1, 4, -1, 2, 2.2, 1.5, 0, f => f === 'front' ? '#FFB199' : '#E87432']]
+    boxes: [
+      [-3, 0, -3, 6, 5, 5, 0, foxHead],
+      [-2, 0, -5, 4, 2, 3, 0, (f, i, j) => f === 'front' ? (j === 0 ? '#2A1A12' : (i === 0 || i === 3 ? '#E87432' : '#FFF4E6')) : '#E87432'],
+      [-3, 4, -2, 2, 3, 2, 0, foxEar], [1, 4, -2, 2, 3, 2, 0, foxEar],
+      [-2, 4, -3, 4, 1, 1, 0, () => '#FFF4E6']
+    ]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [3, 4, -1],
+    boxes: [[0, -2, -1, 2, 3, 2, 0, (f, i, j, fw, fh) => j >= fh - 1 ? '#3A2A22' : '#F2842B']]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-3, 4, -1],
+    boxes: [[-2, -2, -1, 2, 3, 2, 0, (f, i, j, fw, fh) => j >= fh - 1 ? '#3A2A22' : '#F2842B']]
   }];
-  // 熊猫团子
-  const pandaPx = (f, i, j, fw, fh) => {
-    if (f === 'front' && j === 2 && (i === 1 || i === 2 || i === 4 || i === 5)) return '#151515';
-    if (f === 'front' && j === 2 && (i === 1 || i === 5)) return '#FFFFFF';
-    if (f === 'front' && j === 4 && i === 3) return '#151515';
-    return '#F7F7F7';
+
+  // 6) 熊猫团子：黑眼圈、黑耳朵、黑手臂、白肚皮
+  const pandaWhite = (f, i, j, fw, fh) => f === 'bottom' ? '#D9DDE6' : (hash(i, j, 41) > 0.85 ? '#F0F2F7' : '#FAFBFD');
+  const pandaHead = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (((i === 1 || i === 2) || (i === 5 || i === 6)) && j >= 1 && j <= 3) {
+        if (j === 2 && (i === 2 || i === 5)) return '#FFFFFF';
+        return '#151515';
+      }
+      if (j === 4 && (i === 3 || i === 4)) return '#151515';
+      if (j === 5 && (i === 3 || i === 4)) return '#D9A0A8';
+      return '#FAFBFD';
+    }
+    if (f === 'top') return (i < 2 || i > fw - 3) ? '#1E1E1E' : '#FAFBFD';
+    return f === 'bottom' ? '#DBDEE7' : '#F5F6FA';
   };
+  const pandaBlack = (f, i, j) => j >= 4 && hash(i, j, 43) > 0.8 ? '#2C2C34' : '#1B1B20';
   PETS.panda = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-3.5, 0, -3.5, 7, 5.5, 7, 0, (f, i, j, fw, fh) => f === 'front' ? pandaPx(f, i, j, fw, fh) : (f === 'top' && (i < 2 || i > fw - 3) || j < 1 ? '#1E1E1E' : '#F7F7F7')], [-3.5, 0, -3, 2, 1.2, 2, 0, () => '#1E1E1E'], [1.5, 0, -3, 2, 1.2, 2, 0, () => '#1E1E1E'], [-2, 4, -4.5, 4, 3, 3, 0, pandaPx], [-3, 4.5, -2, 2.4, 2.4, 2, 0, () => '#151515'], [0.6, 4.5, -2, 2.4, 2.4, 2, 0, () => '#151515']]
+    boxes: [
+      [-3, 1, -3, 6, 5, 6, 0, (f, i, j, fw, fh) => {
+        if (f === 'front' && j >= 1 && i >= 1 && i <= 4) return '#FAFBFD';
+        if ((f === 'left' || f === 'right') && j <= 1) return '#1B1B20';
+        if (f === 'top') return (i < 2 || i > 3) ? '#1B1B20' : '#FAFBFD';
+        return '#F2F4F8';
+      }],
+      [-3, 0, -2, 2, 2, 2, 0, pandaBlack], [1, 0, -2, 2, 2, 2, 0, pandaBlack],
+      [-3, 0, 2, 2, 2, 2, 0, pandaBlack], [1, 0, 2, 2, 2, 2, 0, pandaBlack],
+      [-1, 3, 3, 2, 2, 2, 0, () => '#FAFBFD']
+    ]
+  }, {
+    name: 'head', parent: 'body', pivot: [0, 5, 0],
+    boxes: [
+      [-4, 0, -3, 8, 6, 6, 0, pandaHead],
+      [-4, 5, -2, 2, 2, 2, 0, pandaBlack], [2, 5, -2, 2, 2, 2, 0, pandaBlack]
+    ]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [3, 5, 0],
+    boxes: [[0, -3, -1, 2, 5, 2, 0, pandaBlack]]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-3, 5, 0],
+    boxes: [[-2, -3, -1, 2, 5, 2, 0, pandaBlack]]
   }];
-  // 小恐龙
+
+  // 7) 小恐龙：绿色小霸王龙，奶油肚皮、背刺、长尾巴、小短手
+  const dinoBody = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j >= 1 && i >= 1 && i <= 4) return '#D6F2A8';
+      return j >= 3 ? '#6FC96F' : '#58B85A';
+    }
+    if (f === 'top') return '#4CA64E';
+    if (f === 'bottom') return '#C9EFA0';
+    if (f === 'back') return j >= 2 ? '#C9EAA0' : '#4FA851';
+    return j >= 3 ? '#C9EAA0' : '#58B85A';
+  };
+  const dinoHead = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j === 3 && (i === 1 || i === 4)) return '#162416';
+      if (j === 3 && (i === 2 || i === 3)) return '#BFEF8E';
+      if (i === 1 || i === 4) return '#58B85A';
+      return '#6FC96F';
+    }
+    if (f === 'top') return '#4CA64E';
+    return f === 'bottom' ? '#C9EAA0' : '#58B85A';
+  };
   PETS.dino = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-2.5, 0.5, -4, 5, 4, 7, 0, (f, i, j) => j >= 3 ? '#C8F0A0' : '#58B85A'], [-2, 0, -2, 1.5, 1, 2, 0, () => '#3E8E42'], [0.5, 0, -2, 1.5, 1, 2, 0, () => '#3E8E42'], [-1.5, 1, 3, 2.5, 2.5, 5, 0, () => '#58B85A'], [-1, 4, -2.5, 2, 1.5, 1.5, 0, () => '#7CCB6A'], [-1, 4, 0.5, 2, 1.5, 1.5, 0, () => '#7CCB6A'], [-1.5, 4.5, -4, 3, 3, 3, 0, (f, i, j, fw, fh) => f === 'front' && j === 1 && (i === 0 || i === fw - 1) ? '#1B2A1B' : '#6BC46E'], [-1, 4, -4.5, 2, 1.2, 1.2, 0, () => '#58B85A']]
+    boxes: [
+      [-3, 1, -4, 6, 5, 7, 0, dinoBody],
+      [-3, 0, -3, 2, 2, 3, 0, (f, i, j) => j === 1 && f === 'front' ? '#F6F6E8' : '#4FA851'],
+      [1, 0, -3, 2, 2, 3, 0, (f, i, j) => j === 1 && f === 'front' ? '#F6F6E8' : '#4FA851'],
+      [-1, 2, 3, 2, 3, 3, 0, () => '#58B85A'], [-1, 3, 6, 2, 3, 3, 0, () => '#58B85A'], [-1, 5, 8, 2, 2, 3, 0, () => '#6FC96F'],
+      [-1, 6, -2, 2, 2, 2, 0, () => '#FFB347'], [-1, 6, 1, 2, 2, 2, 0, () => '#FFB347'], [-1, 7, 4, 2, 2, 2, 0, () => '#FFB347']
+    ]
+  }, {
+    name: 'head', parent: 'body', pivot: [0, 6, -2],
+    boxes: [
+      [-3, 0, -3, 6, 5, 6, 0, dinoHead],
+      [-2, 0, -5, 4, 2, 3, 0, (f, i, j) => f === 'front' ? (j === 0 ? '#F6F6E8' : '#8AD76E') : '#7CCB6A'],
+      [-1, 4, -3, 2, 1, 2, 0, () => '#FFB347'],
+      [-3, 1, -2, 1, 1, 1, 0, () => '#F6F6E8'], [2, 1, -2, 1, 1, 1, 0, () => '#F6F6E8']
+    ]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [3, 4, -2],
+    boxes: [[0, -1, -1, 2, 2, 2, 0, () => '#6FC96F']]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-3, 4, -2],
+    boxes: [[-2, -1, -1, 2, 2, 2, 0, () => '#6FC96F']]
   }];
-  // 果冻史莱姆
-  const jellyPx = (f, i, j, fw, fh) => {
-    if (f === 'front' && j === 2 && (i === 1 || i === 4)) return '#222244';
-    if (f === 'front' && j === 3 && i === 2) return '#FF8FB3';
-    return hash(i, j, 21) > 0.82 ? '#B8F8FF' : '#6AD8F8';
+
+  // 8) 果冻史莱姆：半透明果冻质感、高光气泡、Q 弹大眼睛
+  const jellyBody = (f, i, j, fw, fh) => {
+    const h = hash(i, j, 51);
+    if (f === 'top') return h > 0.7 ? '#E6FFFF' : '#A5EEFF';
+    if (f === 'front') {
+      if (j >= 3 && j <= 4 && (i === 2 || i === 3 || i === 6 || i === 7)) return (j === 3 && (i === 2 || i === 6)) ? '#F2FFFF' : '#16384A';
+      if (j === 5 && (i === 4 || i === 5)) return '#2E8AB0';
+      if (j === 5 && (i === 1 || i === 8)) return '#FF9BC8';
+      if (h > 0.9) return '#D8FBFF';
+    }
+    if (f === 'bottom') return '#3A9EC4';
+    return h > 0.88 ? '#BDF7FF' : (h > 0.5 ? '#7FE0F8' : '#6AD4F4');
   };
+  const jellyCap = (f, i, j, fw, fh) => f === 'top' ? (hash(i, j, 53) > 0.65 ? '#F0FFFF' : '#C4F8FF') : (j === fh - 1 ? '#8FE8FF' : '#B3F4FF');
   PETS.jelly = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-3.5, 0, -3.5, 7, 5.5, 7, 0, jellyPx], [-2.5, 5.5, -2.5, 5, 1, 5, 0, f => f === 'top' ? '#D6FBFF' : '#6AD8F8'], [-2.5, 4, -1, 2, 1, 2.5, 0, () => '#4FC4EC'], [1, 4, -1, 1.5, 1, 2, 0, () => '#4FC4EC']]
+    boxes: [
+      [-5, 0, -5, 10, 6, 10, 0, jellyBody],
+      [-4, 6, -4, 8, 1, 8, 0, jellyCap],
+      [-3, 7, -3, 2, 1, 2, 0, () => '#E8FFFF'], [1, 7, 2, 2, 1, 2, 0, () => '#E8FFFF'],
+      [-4, 2, -6, 2, 2, 1, 0, () => '#7FE0F8'], [2, 3, -6, 2, 2, 1, 0, () => '#7FE0F8']
+    ]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [5, 3, 0],
+    boxes: [[0, -1, -1, 1, 2, 2, 0, () => '#7FE0F8']]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-5, 3, 0],
+    boxes: [[-1, -1, -1, 1, 2, 2, 0, () => '#7FE0F8']]
   }];
-  // 小水母
+
+  // 9) 小水母：粉紫渐变伞盖、花边裙、六条摆动触手、腮红
+  const jfDome = (f, i, j, fw, fh) => {
+    const h = hash(i, j, 61);
+    if (f === 'front') {
+      if (j === 2 && (i === 2 || i === 3 || i === 6 || i === 7)) return (j === 2 && (i === 2 || i === 6)) ? '#FFFFFF' : '#2A2350';
+      if (j === 4 && (i === 1 || i === 8)) return '#FFB7DA';
+      if (j === 4 && (i === 4 || i === 5)) return '#B552C8';
+      if (j === 0) return '#FFD4F4';
+      return h > 0.8 ? '#F7C2F2' : '#E2A2F0';
+    }
+    if (f === 'top') return h > 0.75 ? '#FFE6FA' : '#EFC0F8';
+    if (f === 'bottom') return '#C488DC';
+    return h > 0.82 ? '#F6CBF7' : (h > 0.4 ? '#D894EE' : '#C985E6');
+  };
+  const jfTent = (f, i, j, fw, fh) => j >= fh - 1 ? '#8FE8FF' : (j % 2 ? '#E8A8F4' : '#F5C6FA');
   PETS.jellyfish = [{
-    name: 'body', pivot: [0, 5, 0],
-    boxes: [[-3.5, 0, -3.5, 7, 4.5, 7, 0, (f, i, j, fw, fh) => f === 'front' && j === 2 && (i === 2 || i === 4) ? '#2A2A5A' : (hash(i, j, 33) > 0.8 ? '#F7B8F0' : '#D88CF0')], [-3, 4.5, -3, 6, 1.2, 6, 0, () => '#F7B8F0'], [-2, -3, -2, 0.8, 3, 0.8, 0, () => '#E7A6F5'], [0, -3.5, -1, 0.8, 3.5, 0.8, 0, () => '#E7A6F5'], [1.5, -3, 0, 0.8, 3, 0.8, 0, () => '#E7A6F5'], [-1, -2.5, 1.5, 0.8, 2.5, 0.8, 0, () => '#E7A6F5']]
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [
+      [-4, 0, -3, 1, 3, 1, 0, jfTent], [-2, 0, -4, 1, 4, 1, 0, jfTent], [0, 0, -3, 1, 3, 1, 0, jfTent],
+      [1, 0, -4, 1, 4, 1, 0, jfTent], [3, 0, -3, 1, 3, 1, 0, jfTent],
+      [-3, 0, 1, 1, 2, 1, 0, jfTent], [0, 0, 2, 1, 5, 1, 0, jfTent], [2, 0, 1, 1, 3, 1, 0, jfTent],
+      [-5, 2, -5, 10, 1, 10, 0, (f, i, j) => (i + j) % 2 ? '#F8C8FA' : '#E6A2F2']
+    ]
+  }, {
+    name: 'head', parent: 'body', pivot: [0, 3, 0],
+    boxes: [
+      [-5, 0, -5, 10, 6, 10, 0, jfDome],
+      [-4, 6, -4, 8, 1, 8, 0, (f, i, j) => hash(i, j, 63) > 0.6 ? '#FFE8FC' : '#F3C4FA'],
+      [-6, 2, -1, 1, 2, 2, 0, () => '#EEB4F6'], [5, 2, -1, 1, 2, 2, 0, () => '#EEB4F6']
+    ]
   }];
-  // 星星精灵
+
+  // 10) 星星精灵：五角星立体造型、发光金色渐变、腮红和小小的手臂
+  const starPaint = (f, i, j, fw, fh) => {
+    if (f === 'front' && j === 2 && (i === 1 || i === 4)) return '#4A3200';
+    if (f === 'front' && j === 3 && (i === 0 || i === 5)) return '#FF9DB8';
+    if (f === 'front' && j === 4 && (i === 2 || i === 3)) return '#C97B00';
+    if (f === 'top' || f === 'front') return hash(i, j, 71) > 0.8 ? '#FFF6B8' : '#FFE45A';
+    return '#F6C934';
+  };
   PETS.star = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-2, 1, -1.5, 4, 4, 3, 0, (f, i, j, fw, fh) => f === 'front' && j === 1 && (i === 0 || i === 2) ? '#5A3A00' : '#FFE45A'], [-3, 1, -1, 6, 2, 2, 0, () => '#FFD22E'], [-1, 1, -3, 2, 2, 6, 0, () => '#FFD22E'], [-1, 4, -1, 2, 2, 2, 0, () => '#FFF2A0'], [-3, 0, -1, 2, 1, 2, 0, () => '#FFE45A'], [1, 0, -1, 2, 1, 2, 0, () => '#FFE45A']]
+    boxes: [
+      [-3, 3, -2, 6, 6, 4, 0, starPaint],
+      [-1, 9, -1, 2, 4, 2, 0, () => '#FFE45A'],
+      [-6, 3, -1, 3, 4, 2, 0, () => '#FFD84A'], [3, 3, -1, 3, 4, 2, 0, () => '#FFD84A'],
+      [-4, 0, -1, 3, 3, 2, 0, () => '#FFD24A'], [1, 0, -1, 3, 3, 2, 0, () => '#FFD24A'],
+      [-5, 8, -1, 1, 1, 1, 0, () => '#FFF6C4'], [5, 5, 0, 1, 1, 1, 0, () => '#FFF6C4']
+    ]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [6, 5, 0],
+    boxes: [[0, -1, -1, 2, 2, 2, 0, () => '#FFE45A']]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-6, 5, 0],
+    boxes: [[-2, -1, -1, 2, 2, 2, 0, () => '#FFE45A']]
   }];
+  // (每只新宠物都有 5-16 个立体方块：头/身体/耳朵/四肢/尾巴/触手独立建模，不是平面贴图)
   // pets that float by the shoulder all the time; pets that light themselves (block light 0-1, flickering)
   const PET_FLOAT = {
       lantern: true,
