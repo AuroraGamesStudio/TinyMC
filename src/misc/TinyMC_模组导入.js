@@ -2536,7 +2536,7 @@
 })();
 
 
-// ================= 活动中心（14 天签到 / 每日任务 / 累计奖励 / LittleSkin / 土豆史诗） =================
+// ================= 活动中心（14 天签到 / 每日任务 / 累计奖励 / LittleSkin / 猫猫激战） =================
 (function () {
   'use strict';
   function cu() { return (typeof RoomService !== 'undefined' && RoomService.base()) || ''; }
@@ -2564,7 +2564,7 @@
       if (this.busy || !g || g.state !== 'play' || g.ui.screen) return;
       if (typeof Account === 'undefined' || !Account.data) return;
       let mode = 'survival';
-      if (window.__tmcPotatoActive) mode = 'potato';
+      if (window.__tmcPotatoActive) mode = 'catfight';
       else if (window.__tmcExternal && window.__tmcExternal.active && window.__tmcExternal.game === g) mode = 'server';
       else if (g.mode === 'creative') mode = 'creative';
       this.busy = true;
@@ -2575,29 +2575,9 @@
   setInterval(function () { EC.tick(); }, 5000);
   setTimeout(function () { EC.refresh(); }, 2500);
 
-  function openPotato(g) {
-    try { g.ui.hideInput(); } catch (e) {}
-    if (window.__tmcPotatoBox) { window.__tmcPotatoBox.style.display = 'flex'; window.__tmcPotatoActive = true; return; }
-    const box = document.createElement('div');
-    box.id = '__tmcPotatoBox';
-    box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;flex-direction:column;';
-    const bar = document.createElement('div');
-    bar.style.cssText = 'height:30px;flex:0 0 30px;background:#111827;color:#e5e7eb;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font:14px sans-serif;';
-    bar.innerHTML = '<span>🥔 土豆史诗 · 内置玩法（对枪 / 排位 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜）</span>';
-    const btn = document.createElement('button');
-    btn.textContent = '退出土豆史诗';
-    btn.style.cssText = 'background:#ef4444;color:#fff;border:0;border-radius:4px;padding:3px 12px;cursor:pointer;font:13px sans-serif;';
-    btn.onclick = function () { box.style.display = 'none'; window.__tmcPotatoActive = false; EC.tick(); };
-    bar.appendChild(btn);
-    const fr = document.createElement('iframe');
-    fr.src = cu() + '/potato/index.html';
-    fr.allow = 'fullscreen; autoplay; gamepad; pointer-lock';
-    fr.style.cssText = 'flex:1 1 auto;width:100%;border:0;background:#000;';
-    box.appendChild(bar); box.appendChild(fr); document.body.appendChild(box);
-    window.__tmcPotatoBox = box; window.__tmcPotatoActive = true;
-    EC.lastBeat = 0; EC.tick();
-  }
+  function openPotato(g) { if (window.__tmcOpenPotatoNative) window.__tmcOpenPotatoNative(g); }
   window.__tmcOpenPotato = function () { if (window.game) openPotato(window.game); };
+
 
   class ActivityScreen extends FormScreen {
     constructor(game, parent) {
@@ -2727,7 +2707,7 @@
       const r = old.apply(this, arguments), self = this, g = this.game;
       try {
         this.widgets.push({ x: 4, y: 68, w: 96, h: 18, gold: true, label: '活动中心 · 签到', tip: ['14 天连续签到：猫猫虫/新宠物/大肥鱼伙伴/猫猫头衔', '每日玩法任务、累计奖励、LittleSkin 皮肤兑换券'], onClick: function () { g.ui.hideInput(); g.ui.open(new ActivityScreen(g, self)); } });
-        this.widgets.push({ x: 4, y: 90, w: 96, h: 18, blue: true, label: '🥔 土豆史诗', tip: ['内置土豆史诗：对枪、排位、爆破、热区、淘汰赛、搜打撤、枪皮'], onClick: function () { openPotato(g); } });
+        this.widgets.push({ x: 4, y: 90, w: 96, h: 18, blue: true, label: '🐱 猫猫激战', tip: ['原版猫猫激战（自带完整版）：对枪 / 排位 / 匹配 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜'], onClick: function () { window.__catFightOpen ? window.__catFightOpen(g) : openPotato(g); } });
       } catch (e) {}
       return r;
     };
@@ -2736,727 +2716,70 @@
 })();
 
 /* ==========================================================================================
- * 原生「土豆史诗」玩法（不再使用 iframe）：自建服务器资料、在线匹配/对战、引擎内竞技场
- * 模式：排位/匹配 1V1、2V2 淘汰、团队竞技、热区、爆破、搜打撤、训练场、枪皮衣柜、排行榜
+ * 猫猫激战：原版游戏（改名后的本地自带版本）以全屏 iframe 打开
+ *   静态文件：自建服务器 /catfight/（js、mods 全量自带）
+ *   非联机服务（账号 / 签到 / 公告 / 皮肤 / 排位资料）走 /tinymc/catfight-api 代理
+ *   真人联机走 p2p：本地房间信令用自建联机服务（NET_CONFIG.p2p），画面与数据 WebRTC 直连
  * ========================================================================================== */
 (function () {
-  if (window.__potatoNativeReady) return;
-  window.__potatoNativeReady = true;
+  if (window.__catFightFrameReady) return;
+  window.__catFightFrameReady = true;
 
-  const MODES = {
-    ranked: { name: '排位 · 1V1 对枪', en: 'RANKED DUEL', desc: '五局三胜制 · 胜 +24 分 / 负 -8 分', kind: 'duel', target: 5, concurrency: 1, time: 180, color: '#FF5A1F', icon: '♛', tag: 'RANKED' },
-    casual: { name: '匹配 · 1V1 对枪', en: 'CASUAL DUEL', desc: '不计分练枪 · 先到 5 杀获胜', kind: 'duel', target: 5, concurrency: 1, time: 180, color: '#19C79A', icon: '⚔', tag: 'DUEL' },
-    duel2: { name: '2V2 淘汰赛', en: '2V2 ELIMINATION', desc: '双人围攻 · 淘汰 6 名特工', kind: 'duel', target: 6, concurrency: 2, time: 150, color: '#19C79A', icon: '⛨', tag: '2V2' },
-    tdm: { name: '团队竞技 · 4V4', en: 'TEAM DEATHMATCH', desc: '团队对抗 · 击杀 12 名敌人', kind: 'duel', target: 12, concurrency: 3, time: 180, color: '#3E7BFA', icon: '☠', tag: '4V4' },
-    hotzone: { name: '热区争夺', en: 'HOT ZONE', desc: '占领中央热区冲到 100% 获胜', kind: 'zone', concurrency: 2, time: 120, color: '#FF7A45', icon: '◎', tag: 'CONTROL' },
-    bomb: { name: '爆破 · 5V5 竹海基地', en: 'DEFUSE 5V5', desc: '在中央安放炸弹并守住 25 秒', kind: 'bomb', concurrency: 2, time: 200, color: '#E8423F', icon: '✹', tag: 'DEFUSE' },
-    extract: { name: '搜打撤 · 撤离行动', en: 'EXTRACTION', desc: '搜刮 3 个物资箱，去信标撤离', kind: 'extract', concurrency: 2, time: 180, color: '#F2B705', icon: '▣', tag: 'EXTRACT' },
-    train: { name: '训练场 · 靶场', en: 'TRAINING', desc: '60 秒打靶练枪 · 不扣分', kind: 'train', concurrency: 3, time: 60, color: '#8F6BF2', icon: '✦', tag: 'TRAINING' },
-    wardrobe: { name: '枪皮衣柜', en: 'ARMORY', desc: '用土豆币买枪皮并装备', kind: 'ui', color: '#58C8F0', icon: '❖', tag: 'ARMORY' },
-    leaderboard: { name: '排行榜', en: 'LEADERBOARD', desc: '自建服段位积分榜', kind: 'ui', color: '#FFD84A', icon: '♜', tag: 'TOP 20' }
-  };
-
-  const FALLBACK_PROFILE = {
-    name: '玩家', rp: 0, tier: '土豆新兵', tierIcon: 'Ⅰ', nextRp: 60, nextTier: '青铜土豆', coins: 0, wins: 0, losses: 0, kills: 0, matches: 0,
-    skin: 'default', skins: [{ id: 'default', name: '原味土豆', price: 0, color: '#FF8A2A', tip: '经典橘色土豆步枪', owned: true }], leaderboardRank: 0, offline: true
-  };
-
-  const S = window.__potato = {
-    active: false, ended: false, online: false, mode: null, cfg: null, kind: null, profile: null, bots: [], arenaWorld: null,
-    baseY: 4, hp: 100, maxHp: 100, kills: 0, sec: 0, ammo: 30, mag: 30, reloading: false, reloadAt: 0, nextShot: 0,
-    zoneProg: 0, plantProg: 0, bombAt: 0, bombPhase: 'plant', loots: [], lootProg: {}, lootCount: 0, extractProg: 0,
-    peerHp: 100, ws: null, mid: '', peer: '', side: 0, skin: { color: '#FF8A2A', name: '原味土豆' }, botsList: [],
-    hitT: 0, lastHurt: 0, lastTick: 0, lastClean: 0, queueing: false, queueWs: null, raf: 0, lobbyOpen: false
-  };
-
-  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-  function pBase() { try { return (typeof RoomService !== 'undefined' && RoomService.base && RoomService.base()) || ''; } catch (e) { return ''; } }
-  function pApi(path, body) {
-    if (typeof Account !== 'undefined' && Account.api) return Account.api(path, body || {});
-    const base = pBase();
-    return fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ _t: (typeof Account !== 'undefined' && Account.token) || '' }, body || {})) }).then(r => r.json());
-  }
-  function wsBase() {
-    const base = pBase();
-    if (base) return base.replace(/^http/, 'ws');
-    return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
-  }
-
-  // ---------------- CSS ----------------
-  const CSS = `
-#potato-lobby{position:fixed;inset:0;z-index:9990;display:none;overflow:auto;color:#eef2f8;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;background:radial-gradient(120% 90% at 75% 0%,#2a1a10 0%,#14161c 45%,#0b0d12 100%);} 
-#potato-lobby *{box-sizing:border-box}
-#potato-lobby .pl-wrap{max-width:1120px;margin:0 auto;padding:22px 24px 30px}
-#potato-lobby .pl-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-#potato-lobby .pl-logo{font:900 26px/1 "Arial Black",Impact,sans-serif;letter-spacing:2px;color:#fff;display:flex;align-items:center;gap:10px}
-#potato-lobby .pl-logo i{display:inline-flex;width:38px;height:38px;align-items:center;justify-content:center;border-radius:10px;background:linear-gradient(135deg,#ff8a2a,#b64500);color:#fff;font-style:normal;font-size:22px;box-shadow:0 0 22px rgba(255,138,42,.45)}
-#potato-lobby .pl-logo span{font-size:13px;letter-spacing:1px;color:#ffb36a;font-weight:700}
-#potato-lobby .pl-live{margin-left:4px;font-size:11px;border:1px solid rgba(25,199,154,.55);color:#37e3b7;border-radius:99px;padding:4px 10px;background:rgba(25,199,154,.1)}
-#potato-lobby .pl-close{margin-left:auto;background:#20242e;border:1px solid #3a4050;color:#cfd6e4;border-radius:8px;padding:8px 16px;cursor:pointer;font-size:13px}
-#potato-lobby .pl-close:hover{border-color:#ff8a2a;color:#fff}
-#potato-lobby .pl-stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-#potato-lobby .pl-stat{flex:1;min-width:140px;background:linear-gradient(160deg,#1c2029,#151820);border:1px solid #2c3240;border-radius:12px;padding:10px 14px}
-#potato-lobby .pl-stat small{display:block;color:#7d879b;font-size:10px;letter-spacing:1px;margin-bottom:4px}
-#potato-lobby .pl-stat b{font-size:19px;color:#fff}
-#potato-lobby .pl-stat b em{font-style:normal;color:#ffb04a}
-#potato-lobby .pl-hero{display:flex;align-items:center;gap:16px;margin-top:18px;padding:18px 20px;border-radius:14px;background:linear-gradient(100deg,rgba(255,90,31,.22),rgba(255,138,42,.05) 55%,rgba(25,199,154,.12));border:1px solid rgba(255,138,42,.35);flex-wrap:wrap}
-#potato-lobby .pl-hero h1{margin:0;font:900 34px/1.05 "Microsoft YaHei",sans-serif;letter-spacing:2px}
-#potato-lobby .pl-hero h1 small{font:800 12px "Arial Black",sans-serif;color:#ffae60;letter-spacing:2px;margin-left:8px}
-#potato-lobby .pl-hero p{margin:7px 0 0;color:#b9c2d4;font-size:12px}
-#potato-lobby .pl-online{margin-left:auto;display:flex;gap:10px;flex-wrap:wrap}
-#potato-lobby .pl-online button{border:0;border-radius:10px;padding:12px 16px;font-weight:800;font-size:14px;cursor:pointer;color:#1b1006;background:linear-gradient(135deg,#ffb347,#ff7a1a);box-shadow:0 6px 20px rgba(255,122,26,.28);transition:.15s}
-#potato-lobby .pl-online button[data-online="casual"]{background:linear-gradient(135deg,#37e3b7,#129d82);color:#04261f;box-shadow:0 6px 20px rgba(25,199,154,.24)}
-#potato-lobby .pl-online button:hover{transform:translateY(-2px);filter:brightness(1.08)}
-#potato-lobby .pl-sec{display:flex;align-items:center;gap:10px;margin:20px 0 10px;color:#8e98ab;font-size:12px;letter-spacing:1px}
-#potato-lobby .pl-sec b{color:#fff;font-size:14px;letter-spacing:0}
-#potato-lobby .pl-modes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-@media(max-width:900px){#potato-lobby .pl-modes{grid-template-columns:repeat(2,minmax(0,1fr))}#potato-lobby .pl-online{margin-left:0}}
-#potato-lobby .pl-card{position:relative;text-align:left;border:1px solid #2b303c;border-radius:13px;padding:14px 13px 12px;background:linear-gradient(165deg,#1c2029,#12151c);color:#eef2f8;cursor:pointer;overflow:hidden;transition:.16s;min-height:118px;display:flex;flex-direction:column}
-#potato-lobby .pl-card:before{content:"";position:absolute;left:0;top:0;right:0;height:3px;background:var(--mc,#ff8a2a);opacity:.9}
-#potato-lobby .pl-card:hover{transform:translateY(-3px);border-color:var(--mc,#ff8a2a);box-shadow:0 10px 26px rgba(0,0,0,.4),0 0 0 1px var(--mc,#ff8a2a) inset}
-#potato-lobby .pl-card .ic{font-size:22px;color:var(--mc,#ff8a2a);line-height:1}
-#potato-lobby .pl-card .tg{font-size:9px;letter-spacing:1.5px;color:#7d879b;margin-top:8px}
-#potato-lobby .pl-card .tt{font-weight:800;font-size:14px;margin-top:3px}
-#potato-lobby .pl-card .de{font-size:11px;color:#98a3b6;margin-top:5px;line-height:1.45;flex:1}
-#potato-lobby .pl-card .go{font-size:11px;color:var(--mc,#ff8a2a);margin-top:8px;font-weight:700}
-#potato-lobby .pl-foot{margin-top:18px;color:#6f7a8f;font-size:11px;line-height:1.7;border-top:1px solid #242a36;padding-top:12px}
-.pl-modal{position:fixed;inset:0;z-index:9995;background:rgba(5,7,11,.78);display:none;align-items:center;justify-content:center;padding:20px}
-.pl-modal.on{display:flex}
-.pl-modal .box{width:min(820px,96vw);max-height:88vh;overflow:auto;background:linear-gradient(170deg,#1d222c,#12151c);border:1px solid #343c4c;border-radius:16px;padding:20px 22px;color:#eef2f8;font-family:"Microsoft YaHei",sans-serif}
-.pl-modal h2{margin:0 0 4px;font-size:20px}
-.pl-modal .sub{color:#8d98ad;font-size:12px;margin-bottom:14px}
-.pl-modal .x{float:right;background:#252b37;border:1px solid #3b4456;color:#cfd6e4;border-radius:8px;padding:5px 12px;cursor:pointer}
-.pl-skins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-@media(max-width:700px){.pl-skins{grid-template-columns:1fr 1fr}}
-.pl-skin{border:1px solid #2f3644;border-radius:11px;padding:12px;background:#181c25;position:relative}
-.pl-skin .sw{height:7px;border-radius:4px;margin-bottom:9px}
-.pl-skin b{display:block;font-size:14px}
-.pl-skin small{display:block;color:#8f9ab0;font-size:11px;margin:4px 0 9px}
-.pl-skin button{border:0;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer;background:#2a3140;color:#dfe5f2}
-.pl-skin button.buy{background:linear-gradient(135deg,#ffb347,#ff7a1a);color:#201005}
-.pl-skin button.on{background:#12483c;color:#53e7bf}
-.pl-rank{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;background:#191d26;margin-bottom:7px;font-size:13px}
-.pl-rank .no{width:26px;color:#ffae4a;font-weight:800}
-.pl-rank .nm{flex:1;font-weight:700}
-.pl-rank .ti{color:#9ea9bc;font-size:11px;width:100px}
-.pl-rank .rp{color:#ffd24a;font-weight:800}
-#potato-queue{position:fixed;inset:0;z-index:9997;display:none;align-items:center;justify-content:center;background:rgba(5,7,11,.78);color:#eef2f8;font-family:"Microsoft YaHei",sans-serif}
-#potato-queue .qbox{width:min(430px,92vw);border:1px solid #3a4354;border-radius:16px;padding:24px;background:linear-gradient(170deg,#1e232d,#12151b);text-align:center}
-#potato-queue h3{margin:0 0 8px;font-size:19px}
-#potato-queue p{margin:0 0 16px;color:#9aa6bb;font-size:13px;line-height:1.6}
-#potato-queue .spin{width:34px;height:34px;border:3px solid #333c4d;border-top-color:#ff8a2a;border-radius:50%;margin:0 auto 14px;animation:plspin .8s linear infinite}
-@keyframes plspin{to{transform:rotate(360deg)}}
-#potato-queue button{background:#2a3140;border:1px solid #465066;color:#e6ecf7;border-radius:9px;padding:9px 18px;cursor:pointer}
-#potato-loading{position:fixed;inset:0;z-index:9998;display:none;align-items:center;justify-content:center;background:#0b0d12;color:#fff;font-family:"Microsoft YaHei",sans-serif;text-align:center}
-#potato-loading .lb{max-width:460px;padding:24px}
-#potato-loading .spin{width:38px;height:38px;border:3px solid #2d3444;border-top-color:#ff8a2a;border-radius:50%;margin:0 auto 16px;animation:plspin .8s linear infinite}
-#potato-loading h2{margin:0 0 8px;font-size:20px}
-#potato-loading p{color:#98a4b8;font-size:13px;margin:0}
-#potato-result{position:fixed;inset:0;z-index:9996;display:none;align-items:center;justify-content:center;background:rgba(5,7,11,.82);color:#eef2f8;font-family:"Microsoft YaHei",sans-serif}
-#potato-result .rb{width:min(520px,93vw);border-radius:18px;padding:26px 28px;background:linear-gradient(170deg,#1f242f,#12151b);border:1px solid #3a4355;text-align:center}
-#potato-result.win .rb{border-color:#2e9c7f;box-shadow:0 0 40px rgba(25,199,154,.18)}
-#potato-result.lose .rb{border-color:#9c3a3a;box-shadow:0 0 40px rgba(232,66,63,.15)}
-#potato-result h1{margin:0;font-size:38px;letter-spacing:4px}
-#potato-result.win h1{color:#4de5bd}#potato-result.lose h1{color:#ff6b66}
-#potato-result .rs{color:#a4afc2;font-size:13px;margin:8px 0 16px}
-#potato-result .rst{display:flex;gap:10px;justify-content:center;margin-bottom:14px}
-#potato-result .rst div{flex:1;background:#181c25;border:1px solid #2d3444;border-radius:10px;padding:10px}
-#potato-result .rst small{display:block;color:#7e899d;font-size:10px}
-#potato-result .rst b{font-size:18px}
-#potato-result .rw{color:#ffd24a;font-size:13px;margin-bottom:18px}
-#potato-result button{border:0;border-radius:10px;padding:11px 22px;margin:0 5px;font-weight:800;cursor:pointer;font-size:14px;background:#2a3140;color:#eef2f8}
-#potato-result button.again{background:linear-gradient(135deg,#ffb347,#ff7a1a);color:#201005}
-#potato-hud{position:fixed;inset:0;z-index:9000;pointer-events:none;display:none;font-family:"Microsoft YaHei",system-ui,sans-serif;color:#fff;user-select:none}
-#potato-hud .ph-top{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;padding:8px 18px;border-radius:12px;background:rgba(12,15,21,.72);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(4px);font-size:13px;font-weight:700}
-#potato-hud .ph-top b{color:#ffb04a;font-size:15px}
-#potato-hud .ph-left{position:absolute;left:22px;bottom:78px;width:220px}
-#potato-hud .ph-hp{height:14px;border-radius:8px;background:rgba(10,12,18,.72);border:1px solid rgba(255,255,255,.18);overflow:hidden}
-#potato-hud .ph-hp i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff4b4b,#ffb347);transition:width .12s}
-#potato-hud .ph-hpn{margin-top:5px;font-size:12px;color:#ffd7d7;text-shadow:0 1px 3px #000}
-#potato-hud .ph-right{position:absolute;right:24px;bottom:66px;text-align:right}
-#potato-hud .ph-ammo{font:900 36px/1 "Arial Black",Arial;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.65)}
-#potato-hud .ph-ammo span{font-size:16px;color:#b9c4d6}
-#potato-hud .ph-gun{margin-top:7px;font-size:12px;color:var(--skin,#ff8a2a);font-weight:700;text-shadow:0 1px 3px #000}
-#potato-hud .ph-gun i{display:inline-block;width:72px;height:5px;border-radius:3px;background:var(--skin,#ff8a2a);vertical-align:middle;margin-left:6px;box-shadow:0 0 12px var(--skin,#ff8a2a)}
-#potato-hud .ph-cross{position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);opacity:.95}
-#potato-hud .ph-cross:before,#potato-hud .ph-cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 3px #000}
-#potato-hud .ph-cross:before{left:10px;top:2px;width:2px;height:18px}
-#potato-hud .ph-cross:after{top:10px;left:2px;height:2px;width:18px}
-#potato-hud .ph-hit{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;opacity:0;background:linear-gradient(45deg,transparent 45%,#fff 45% 55%,transparent 55%),linear-gradient(-45deg,transparent 45%,#fff 45% 55%,transparent 55%);filter:drop-shadow(0 0 3px #ff7a1a)}
-#potato-hud .ph-dmg{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 52%,rgba(232,40,40,.85) 100%)}
-#potato-hud .ph-obj{position:absolute;left:50%;top:72px;transform:translateX(-50%);width:min(460px,72vw);text-align:center;padding:9px 16px;border-radius:11px;background:rgba(12,15,21,.68);border:1px solid rgba(255,255,255,.12);font-size:13px;font-weight:700}
-#potato-hud .ph-obj .bar{height:6px;border-radius:4px;background:rgba(255,255,255,.14);margin-top:7px;overflow:hidden;display:none}
-#potato-hud .ph-obj .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff8a2a,#ffd24a)}
-#potato-hud .ph-feed{position:absolute;right:24px;top:70px;text-align:right;font-size:12px;line-height:1.8;color:#ffe0b8;text-shadow:0 1px 3px #000}
-#potato-hud .ph-hint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:6px 14px;border-radius:8px;background:rgba(12,15,21,.66);font-size:11px;color:#aab6c9}
-#potato-hud .ph-exit{position:absolute;right:16px;top:14px;pointer-events:auto;background:#b62e2e;border:1px solid #ff8a8a;color:#fff;border-radius:7px;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:700}
-#potato-hud .ph-exit:hover{background:#d63a3a}
-#potato-hud.ph-dim .ph-top,#potato-hud.ph-dim .ph-left,#potato-hud.ph-dim .ph-right,#potato-hud.ph-dim .ph-cross,#potato-hud.ph-dim .ph-obj,#potato-hud.ph-dim .ph-feed,#potato-hud.ph-dim .ph-hint{display:none}
-`;
-  const stEl = document.createElement('style'); stEl.id = 'potato-native-style'; stEl.textContent = CSS; document.head.appendChild(stEl);
-
-  // ---------------- DOM ----------------
-  let lobbyEl = null, modalEl = null, queueEl = null, loadEl = null, hudEl = null, resEl = null;
-  function ensureLobby() {
-    if (lobbyEl) return;
-    lobbyEl = document.createElement('div'); lobbyEl.id = 'potato-lobby'; document.body.appendChild(lobbyEl);
-    lobbyEl.addEventListener('click', function (ev) {
-      const el = ev.target.closest('[data-act]'); if (!el) return; ev.preventDefault(); ev.stopPropagation();
-      const act = el.dataset.act;
-      if (act === 'close') closeLobby();
-      else if (act === 'mode') { const m = el.dataset.mode; if (MODES[m] && MODES[m].kind === 'ui') { m === 'wardrobe' ? openWardrobeModal() : openLeaderboardModal(); } else startMode(m); }
-      else if (act === 'online') startOnline(el.dataset.online);
-      else if (act === 'modal-close') closeModal();
-      else if (act === 'skin-buy') buySkin(el.dataset.id);
-      else if (act === 'skin-equip') equipSkin(el.dataset.id);
-    });
-    modalEl = document.createElement('div'); modalEl.className = 'pl-modal'; modalEl.id = 'potato-modal'; document.body.appendChild(modalEl);
-    modalEl.addEventListener('click', function (ev) { if (ev.target === modalEl || ev.target.closest('[data-act="modal-close"]')) closeModal(); const el = ev.target.closest('[data-act]'); if (!el) return; const act = el.dataset.act; if (act === 'skin-buy') buySkin(el.dataset.id); else if (act === 'skin-equip') equipSkin(el.dataset.id); });
-    queueEl = document.createElement('div'); queueEl.id = 'potato-queue'; queueEl.innerHTML = '<div class="qbox"><div class="spin"></div><h3 id="pq-title">正在连接自建服务器…</h3><p id="pq-text">在线匹配 1V1 · 服务器：api.catmeowgo.top/tinymc</p><button id="pq-cancel">取消匹配</button></div>'; document.body.appendChild(queueEl);
-    queueEl.querySelector('#pq-cancel').addEventListener('click', cancelQueue);
-    loadEl = document.createElement('div'); loadEl.id = 'potato-loading'; loadEl.innerHTML = '<div class="lb"><div class="spin"></div><h2>正在准备土豆史诗竞技场…</h2><p>原生引擎地图生成中，首次进入约需几秒</p></div>'; document.body.appendChild(loadEl);
-    resEl = document.createElement('div'); resEl.id = 'potato-result'; document.body.appendChild(resEl);
-    resEl.addEventListener('click', function (ev) { const el = ev.target.closest('[data-act]'); if (!el) return; if (el.dataset.act === 'again') { hideResult(); if (S.online) startOnline(S.mode); else startMode(S.mode); } else if (el.dataset.act === 'lobby') { hideResult(); leaveMatch(true); } });
-  }
-  function getProfile() { if (!S.profile) S.profile = Object.assign({}, FALLBACK_PROFILE); return S.profile; }
-  function renderLobby() {
-    ensureLobby(); const p = getProfile();
-    const cards = Object.keys(MODES).map(function (k) {
-      const m = MODES[k];
-      return '<button class="pl-card" style="--mc:' + m.color + '" data-act="mode" data-mode="' + k + '"><div class="ic">' + m.icon + '</div><div class="tg">' + esc(m.tag || '') + '</div><div class="tt">' + esc(m.name) + '</div><div class="de">' + esc(m.desc) + '</div><div class="go">点击进入 ›</div></button>';
-    }).join('');
-    lobbyEl.innerHTML = '<div class="pl-wrap">' +
-      '<div class="pl-top"><div class="pl-logo"><i>🥔</i>POTATO EPIC <span>土豆史诗</span></div><div class="pl-live">自建服务器 · 运行中</div><button class="pl-close" data-act="close">返回标题</button></div>' +
-      '<div class="pl-stats">' +
-        '<div class="pl-stat"><small>段位 / RANK</small><b><em>' + esc(p.tierIcon || 'Ⅰ') + '</em> ' + esc(p.tier || '土豆新兵') + '</b></div>' +
-        '<div class="pl-stat"><small>段位积分 / RP</small><b>' + (p.rp | 0) + ' <span style="font-size:11px;color:#8793a8">→ ' + (p.nextRp | 0) + ' ' + esc(p.nextTier || '') + '</span></b></div>' +
-        '<div class="pl-stat"><small>土豆币 / COINS</small><b><em>' + (p.coins | 0) + '</em> 🥔</b></div>' +
-        '<div class="pl-stat"><small>胜场 / WINS</small><b>' + (p.wins | 0) + ' <span style="font-size:11px;color:#8793a8">/' + (p.matches | 0) + ' 场</span></b></div>' +
-        '<div class="pl-stat"><small>当前枪皮 / SKIN</small><b style="color:' + esc((p.skins || []).find(function (s) { return s.id === p.skin; })?.color || '#ffb04a') + '">' + esc(((p.skins || []).find(function (s) { return s.id === p.skin; }) || {}).name || '原味土豆') + '</b></div>' +
-      '</div>' +
-      '<div class="pl-hero"><div><h1>土豆史诗<small>VOXEL SHOOTER</small></h1><p>原生内置玩法 · 无需 iframe · 排位 / 匹配 / 团队竞技 / 热区 / 爆破 / 搜打撤 / 枪皮衣柜</p></div>' +
-        '<div class="pl-online"><button data-act="online" data-online="ranked">⚡ 在线排位 1V1</button><button data-act="online" data-online="casual">🌐 在线匹配 1V1</button></div></div>' +
-      '<div class="pl-sec"><b>选择玩法</b><span>SOLO / BOT MATCH · 点击卡片立即进入引擎内对局</span></div>' +
-      '<div class="pl-modes">' + cards + '</div>' +
-      '<div class="pl-foot">在线对战由自建服务器 api.catmeowgo.top/tinymc 承载：/potato-ws 真人匹配与状态转发、/api/potato/* 段位积分 / 土豆币 / 枪皮 / 排行榜。所有模式都在 TinyMC 引擎世界内进行真实枪战（左键射击 · R 换弹 · M 返回大厅）。</div>' +
-      '</div>';
-  }
-  async function refreshProfile() {
-    try { const r = await pApi('/api/potato/profile', {}); if (r && r.ok) S.profile = r; else if (!S.profile) S.profile = Object.assign({}, FALLBACK_PROFILE); }
-    catch (e) { if (!S.profile) S.profile = Object.assign({}, FALLBACK_PROFILE); }
-    if (lobbyEl && lobbyEl.style.display !== 'none' && !S.queueing) renderLobby();
-  }
-  function openModal(html) { ensureLobby(); modalEl.innerHTML = '<div class="box"><button class="x" data-act="modal-close">关闭 ✕</button>' + html + '</div>'; modalEl.classList.add('on'); }
-  function closeModal() { if (modalEl) modalEl.classList.remove('on'); }
-  function openWardrobeModal() {
-    const p = getProfile(); const skins = p.skins || [];
-    openModal('<h2>枪皮衣柜</h2><div class="sub">用土豆币购买枪皮并装备，射击时枪身/HUD 会换成对应颜色。当前土豆币：' + (p.coins | 0) + '</div><div class="pl-skins">' +
-      skins.map(function (s) {
-        const own = s.owned !== false;
-        const eq = p.skin === s.id;
-        const btn = !own ? '<button class="buy" data-act="skin-buy" data-id="' + esc(s.id) + '">购买 · ' + (s.price | 0) + ' 🥔</button>' : (eq ? '<button class="on">已装备</button>' : '<button data-act="skin-equip" data-id="' + esc(s.id) + '">装备</button>');
-        return '<div class="pl-skin"><div class="sw" style="background:' + esc(s.color) + '"></div><b>' + esc(s.name) + '</b><small>' + esc(s.tip || '') + '</small>' + btn + '</div>';
-      }).join('') + '</div>');
-  }
-  async function openLeaderboardModal() {
-    openModal('<h2>段位排行榜</h2><div class="sub">自建服务器 TOP 20 · 按段位积分排序</div><div id="pl-lb-list"><div class="sub">正在读取…</div></div>');
-    try {
-      const r = await pApi('/api/potato/leaderboard', {});
-      const list = (r && r.list) || [];
-      const p = getProfile();
-      const html = '<div class="pl-rank" style="border:1px solid #3d5a4d"><span class="no">我</span><span class="nm">' + esc(p.name || '玩家') + '</span><span class="ti">' + esc(p.tier || '土豆新兵') + '</span><span class="rp">' + (p.rp | 0) + ' RP</span></div>' +
-        (list.length ? list.map(function (x, i) { return '<div class="pl-rank"><span class="no">#' + (i + 1) + '</span><span class="nm">' + esc(x.name) + '</span><span class="ti">' + esc(x.tier) + ' · ' + (x.wins | 0) + ' 胜</span><span class="rp">' + (x.rp | 0) + ' RP</span></div>'; }).join('') : '<div class="sub">还没有人上榜，快去打一把排位吧！</div>');
-      const el = document.getElementById('pl-lb-list'); if (el) el.innerHTML = html;
-    } catch (e) { const el = document.getElementById('pl-lb-list'); if (el) el.innerHTML = '<div class="sub">读取排行榜失败：' + esc(e.message || e) + '</div>'; }
-  }
-  async function buySkin(id) {
-    try { const r = await pApi('/api/potato/shop/buy', { id: id }); if (r && r.profile) S.profile = r.profile; if (!r || !r.ok) { alert((r && r.error) || '购买失败'); } } catch (e) { alert('购买失败：' + (e.message || e)); }
-    if (S.lobbyOpen && lobbyEl) renderLobby(); openWardrobeModal();
-  }
-  async function equipSkin(id) {
-    try { const r = await pApi('/api/potato/shop/equip', { id: id }); if (r && r.profile) S.profile = r.profile; if (!r || !r.ok) alert((r && r.error) || '装备失败'); } catch (e) { alert('装备失败：' + (e.message || e)); }
-    if (S.lobbyOpen && lobbyEl) renderLobby(); openWardrobeModal();
-  }
-  function openLobby(g, parent) {
-    ensureLobby(); S.lobbyOpen = true; closeModal();
-    lobbyEl.style.display = 'block';
-    try { document.exitPointerLock && document.exitPointerLock(); } catch (e) {}
-    if (g && g.state === 'play' && !S.active) {
-      try {
-        if (!g.ui.screen || g.ui.screen.constructor.name !== 'PotatoPauseScreen') {
-          class PotatoPauseScreen extends MenuScreen { constructor(game) { super(game, ''); this.pauses = true; } layout() { this.widgets = []; } draw() {} }
-          window.PotatoPauseScreen = PotatoPauseScreen;
-          g.ui.open(new PotatoPauseScreen(g));
-        }
-      } catch (e) {}
-    }
-    const p = getProfile();
-    renderLobby();
-    refreshProfile();
-  }
-  function closeLobby() {
-    S.lobbyOpen = false; closeModal(); if (lobbyEl) lobbyEl.style.display = 'none';
-    const g = window.game;
-    if (g) {
-      if (g.state === 'play') { S.active = false; window.__tmcPotatoActive = false; try { g.quitToTitle(); } catch (e) {} }
-      else { try { if (g.ui.screen) g.ui.open(new TitleScreen(g)); } catch (e) {} }
-    }
-  }
-
-  // ---------------- 匹配队列 ----------------
-  function showQueue(text, title) {
-    ensureLobby(); S.queueing = true;
-    queueEl.style.display = 'flex';
-    queueEl.querySelector('#pq-title').textContent = title || '正在寻找真人对手…';
-    queueEl.querySelector('#pq-text').textContent = text || '在线匹配 1V1 · 服务器：api.catmeowgo.top/tinymc';
-  }
-  function hideQueue() { S.queueing = false; if (queueEl) queueEl.style.display = 'none'; }
-  function cancelQueue() {
-    if (S.queueWs) { try { S.queueWs.send(JSON.stringify({ t: 'cancel' })); S.queueWs.close(); } catch (e) {} }
-    S.queueWs = null; S.queueCanceled = true; hideQueue();
-  }
-  function startOnline(mode) {
-    if (S.queueing) return; S.queueCanceled = false; S.queueMatched = false;
-    showQueue('正在连接自建服务器…');
-    let ws;
-    try { ws = new WebSocket(wsBase() + '/potato-ws'); } catch (e) { hideQueue(); startMode(mode); return; }
-    S.queueWs = ws;
-    const fallback = function () {
-      if (S.queueMatched || S.queueCanceled) return; S.queueCanceled = true; hideQueue();
-      try { ws.close(); } catch (e) {}
-      S.queueWs = null; S.note = '暂时没等到真人玩家，已进入人机对局';
-      startMode(mode);
-    };
-    const timer = setTimeout(fallback, 8000);
-    ws.onopen = function () {
-      if (S.queueCanceled) return;
-      ws.send(JSON.stringify({ t: 'queue', mode: mode, name: (typeof Account !== 'undefined' && Account.name) || '玩家', token: (typeof Account !== 'undefined' && Account.token) || '' }));
-      showQueue('已连接自建服务器，等待对手加入…（8 秒内没人就进入人机）');
-    };
-    ws.onmessage = function (ev) {
-      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.t === 'queued') { showQueue('正在匹配真人玩家… 服务器已收到排队请求'); return; }
-      if (m.t === 'matched') {
-        if (S.queueMatched || S.queueCanceled) return;
-        S.queueMatched = true; clearTimeout(timer); hideQueue();
-        startMode(mode, { online: true, ws: ws, mid: m.mid, side: m.side || 0, peer: m.peer || '对手' });
-      }
-    };
-    ws.onerror = function () { if (!S.queueMatched) { clearTimeout(timer); fallback(); } };
-    ws.onclose = function () { if (!S.queueMatched && !S.queueCanceled && S.queueing) { clearTimeout(timer); fallback(); } };
-  }
-
-  // ---------------- 场景 ----------------
-  function blockId(k, fb) { return (typeof BID !== 'undefined' && BID[k] != null) ? BID[k] : fb; }
-  function buildArena(g) {
-    const w = g.world; if (!w) return;
-    const Y = Math.floor(w.flatTop != null ? w.flatTop : 3) + 1; S.baseY = Y;
-    const stoneB = blockId('stone_bricks', 98), smooth = blockId('smooth_stone', 43), quartz = blockId('quartz_block', 155), terr = blockId('terracotta', 172), lamp = blockId('sea_lantern', 169) || blockId('glowstone', 89), glow = blockId('glowstone', 89), glass = blockId('glass', 20);
-    const R = 21;
-    for (let x = -R; x <= R; x++) for (let z = -R; z <= R; z++) {
-      const edge = x === -R || x === R || z === -R || z === R;
-      const stripe = (Math.floor((x + R) / 3) + Math.floor((z + R) / 3)) % 2;
-      w.setBlock(x, Y - 1, z, edge ? terr : (Math.abs(x) + Math.abs(z) < 4 ? quartz : (stripe ? smooth : stoneB)), 0, 0);
-      for (let y = Y; y <= Y + 7; y++) {
-        if (edge) {
-          if (y === Y + 4 && Math.abs(x) % 5 !== 0 && Math.abs(z) % 5 !== 0) w.setBlock(x, y, z, glass, 0, 0);
-          else if (y <= Y || y === Y + 5) w.setBlock(x, y, z, (Math.abs(x) % 6 === 0 || Math.abs(z) % 6 === 0) ? quartz : stoneB, 0, 0);
-          else w.setBlock(x, y, z, 0, 0, 0);
-        } else w.setBlock(x, y, z, 0, 0, 0);
-      }
-    }
-    // 中央热区/炸弹点：发光地砖圆环
-    for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) { const d = Math.hypot(x, z); if (d >= 3.1 && d <= 4.0) w.setBlock(x, Y - 1, z, lamp, 0, 0); }
-    w.setBlock(0, Y - 1, 0, glow, 0, 0);
-    // 掩体墙（四角 + 中间矮墙）
-    const covers = [[-8, -5, 2, 2, 3, terr], [8, -5, 2, 2, 3, terr], [-8, 5, 2, 1, 3, stoneB], [8, 5, 2, 1, 3, stoneB], [-14, 0, 2, 2, 3, stoneB], [14, 0, 2, 2, 3, stoneB], [-3, -9, 6, 1, 2, quartz], [3, 9, 6, 1, 2, quartz]];
-    for (const c of covers) for (let dx = 0; dx < c[2]; dx++) for (let dz = 0; dz < c[3]; dz++) for (let dy = 0; dy < c[4]; dy++) w.setBlock(c[0] + dx, Y + dy, c[1] + dz, c[5], 0, 0);
-    // 四个角柱灯
-    for (const c of [[-R + 1, -R + 1], [R - 1, -R + 1], [-R + 1, R - 1], [R - 1, R - 1]]) { for (let y = Y; y < Y + 4; y++) w.setBlock(c[0], y, c[1], quartz, 0, 0); w.setBlock(c[0], Y + 4, c[1], lamp, 0, 0); }
-    // 出生点与撤离信标（黄色灯柱）
-    for (let y = Y; y < Y + 4; y++) w.setBlock(0, y, 18, quartz, 0, 0); w.setBlock(0, Y + 4, 18, lamp, 0, 0);
-    S.loots = [[-14, -10], [14, -10], [0, -16]];
-    S.baseFloor = { lamp, glow, quartz };
-  }
-  async function ensureArena() {
-    const g = window.game;
-    if (g.state === 'play' && g.world && g.world.flat && S.arenaWorld === g.world) return;
-    await g.createWorld('土豆史诗 · 竞技场', 'potatoepic', 'creative', true, { structures: false, cheats: true });
-    for (let i = 0; i < 100; i++) {
-      await sleep(160);
-      if (g.state === 'play' && g.world && g.world.flat) {
-        const sc = g.ui.screen && g.ui.screen.constructor.name;
-        if (sc !== 'LoadingScreen') break;
-      }
-    }
-    if (g.state !== 'play' || !g.world) throw new Error('竞技场世界创建失败');
-    S.arenaWorld = g.world;
-  }
-  async function startMode(mode, onlineOpts) {
-    if (!MODES[mode] || MODES[mode].kind === 'ui') return;
-    hideQueue(); closeModal(); if (lobbyEl) lobbyEl.style.display = 'none';
-    if (loadEl) loadEl.style.display = 'flex';
-    S.lobbyOpen = false; S.queueCanceled = false;
-    try { await ensureArena(); } catch (e) { if (loadEl) loadEl.style.display = 'none'; openLobby(window.game); alert('场景加载失败：' + (e.message || e)); return; }
-    if (loadEl) loadEl.style.display = 'none';
-    try { startMatch(mode, MODES[mode], onlineOpts || {}); } catch (e) { alert('对局启动失败：' + (e.message || e)); openLobby(window.game); }
-  }
-
-  // ---------------- 对局核心 ----------------
-  function spawnBot(g, x, z, opt) {
-    opt = opt || {}; const id = ++S.botSeq;
-    const types = ['husk', 'zombie', 'skeleton'];
-    const type = opt.type || types[id % types.length];
-    let e;
-    try { e = new Mob(g, type, x, S.baseY, z); } catch (err) { return null; }
-    try { e.T = Object.assign({}, e.T, { drops: [] }); e.fireproof = true; e.persistent = true; } catch (err) {}
-    e.customName = opt.name || (opt.remote ? (S.peer || '对手') : ('土豆特工 ' + String(id).padStart(2, '0')));
-    e.__potatoBot = true;
-    e.yaw = Math.PI; e.bodyYaw = Math.PI; e.headYaw = Math.PI;
-    if (!opt.frozen && !opt.remote) { try { e.target = g.player; } catch (err) {} }
-    if (opt.remote) { try { e.tick = function () { this.dead = false; this.deathTime = 0; this.health = 20; }; } catch (err) {} }
-    try { g.addEntity(e); } catch (err) { g.entities.push(e); }
-    const bot = { e: e, id: id, alive: true, remote: !!opt.remote, frozen: !!opt.frozen, home: [x, S.baseY, z], name: e.customName, shotAt: 0, diedAt: 0 };
-    S.bots.push(bot); return bot;
-  }
-  let spawnIdx = 0;
-  const SPAWNS = [[-13, -13], [13, -13], [0, -16], [-16, -2], [16, -2], [-6, -14], [6, -14]];
-  function spawnNextBot(g) {
-    const cfg = S.cfg;
-    if (cfg.kind === 'train') {
-      const spots = [[-8, -11], [0, -14], [8, -11]];
-      for (const sp of spots) if (!S.bots.some(function (b) { return b.alive && b.home[0] === sp[0] && b.home[1] === sp[1]; })) {
-        const bot = spawnBot(g, sp[0], sp[1], { frozen: true, name: '训练靶子', type: 'husk' });
-        if (bot) bot.frozen = true;
-        return true;
-      }
-      return false;
-    }
-    const sp = SPAWNS[spawnIdx++ % SPAWNS.length];
-    const jitter = (Math.random() - 0.5) * 2;
-    const x = sp[0] + jitter, z = sp[1];
-    if (g.player && Math.hypot(x - g.player.pos[0], z - g.player.pos[2]) < 7) { spawnIdx++; }
-    spawnBot(g, x, z, {}); return true;
-  }
-  function startMatch(mode, cfg, opt) {
-    const g = window.game, p = g.player;
-    if (!g || !p || !g.world) throw new Error('游戏世界尚未就绪');
-    try { const sc = g.ui && g.ui.screen && g.ui.screen.constructor.name; if (sc === 'PotatoPauseScreen' || sc === 'LoadingScreen') { g.ui.close ? g.ui.close() : g.ui.open(null); } } catch (e) {}
-    S.mode = mode; S.cfg = cfg; S.kind = cfg.kind; S.online = !!opt.online;
-    S.ws = opt.ws || null; S.mid = opt.mid || ''; S.peer = opt.peer || ''; S.side = opt.side || 0;
-    S.active = true; S.ended = false; S.kills = 0; S.sec = 0; S.hp = 100; S.maxHp = 100;
-    S.ammo = S.mag = 30; S.reloading = false; S.reloadAt = 0; S.nextShot = 0;
-    S.zoneProg = 0; S.plantProg = 0; S.bombPhase = 'plant'; S.bombAt = 0; S.lootCount = 0; S.lootProg = {}; S.extractProg = 0; S.peerHp = 100;
-    S.bots = []; S.botSeq = 0; S.nextSpawn = 0; spawnIdx = 0; S.lastTick = performance.now(); S.lastClean = 0; S.lastHurt = 0; S.hitT = 0;
-    S.bombPhase = 'plant'; S.looted = {};
-    buildArena(g);
-    try { g.entities.length = 0; } catch (e) { g.entities = []; }
-    try { g.worldTime = 6000; g.weather = 0; g.stats.kills = 0; g.ui.chat.length = 0; g.ui.toasts.length = 0; } catch (e) {}
-    p.pos = [0.5, S.baseY, 15.5]; p.vel = [0, 0, 0]; p.yaw = 0; p.pitch = 0; p.flying = false; p.onGround = true; p.health = 20;
-    try { p.prevPos = p.pos.slice(); } catch (e) {}
-    const prof = getProfile(); S.skin = (prof.skins || []).find(function (x) { return x.id === prof.skin; }) || { color: '#FF8A2A', name: '原味土豆' };
-    if (S.online) {
-      const rb = spawnBot(g, 0.5, -14.5, { remote: true, name: S.peer || '对手', type: 'husk' });
-      S.remoteBot = rb;
-      attachMatchWs(S.ws);
-    } else {
-      S.remoteBot = null;
-      if (cfg.kind === 'extract') {
-        const w = g.world, chest = blockId('chest', 54), lamp = blockId('sea_lantern', 169) || 89;
-        S.loots.forEach(function (c, i) { try { w.setBlock(c[0], S.baseY, c[1], chest, 0, 0); w.setBlock(c[0], S.baseY + 1, c[1], lamp, 0, 0); } catch (e) {} });
-      }
-      for (let i = 0; i < (cfg.concurrency || 1); i++) spawnNextBot(g);
-    }
+  function base() { try { return (typeof RoomService !== 'undefined' && RoomService.base && RoomService.base()) || ''; } catch (e) { return ''; } }
+  function url() { const b = base(); return (b || '') + '/catfight/index.html'; }
+  function open(g) {
+    try { g = g || window.game; } catch (e) {}
+    try { g && g.ui && g.ui.hideInput && g.ui.hideInput(); } catch (e) {}
+    let box = document.getElementById('__catFightBox');
+    if (box) { box.style.display = 'flex'; window.__tmcPotatoActive = true; return; }
+    box = document.createElement('div');
+    box.id = '__catFightBox';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;flex-direction:column;';
+    const bar = document.createElement('div');
+    bar.style.cssText = 'height:32px;flex:0 0 32px;background:linear-gradient(90deg,#1a1207,#241a0d);color:#ffe1b8;display:flex;align-items:center;justify-content:space-between;padding:0 12px;font:14px "Microsoft YaHei",sans-serif;border-bottom:1px solid #3a2a18;';
+    bar.innerHTML = '<span>🐱 猫猫激战 · 本地自带完整版（对枪 / 排位 / 匹配 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜）</span>';
+    const btn = document.createElement('button');
+    btn.textContent = '退出猫猫激战';
+    btn.style.cssText = 'background:#ef4444;color:#fff;border:0;border-radius:5px;padding:4px 12px;cursor:pointer;font:13px "Microsoft YaHei",sans-serif;';
+    btn.onclick = function () { box.style.display = 'none'; window.__tmcPotatoActive = false; };
+    bar.appendChild(btn);
+    const fr = document.createElement('iframe');
+    fr.src = url();
+    fr.allow = 'fullscreen; autoplay; gamepad; pointer-lock; clipboard-write';
+    fr.style.cssText = 'flex:1 1 auto;width:100%;border:0;background:#000;';
+    box.appendChild(bar); box.appendChild(fr); document.body.appendChild(box);
     window.__tmcPotatoActive = true;
-    createHud();
-    if (S.raf) cancelAnimationFrame(S.raf);
-    const loop = function () { if (!S.active) return; S.raf = requestAnimationFrame(loop); try { updateHud(); } catch (e) {} };
-    S.raf = requestAnimationFrame(loop);
   }
-  function attachMatchWs(ws) {
-    if (!ws) return;
-    if (ws.readyState !== 1) { setTimeout(function () { if (S.active && S.online && !S.ended) finish(true, '对手已离开对局'); }, 400); return; }
-    ws.onmessage = function (ev) {
-      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (!S.active || S.ended || !S.online) return;
-      if (m.t === 'st') {
-        S.peerHp = Number(m.hp != null ? m.hp : S.peerHp);
-        const b = S.remoteBot; if (b && b.e) { b.e.pos[0] = m.x; b.e.pos[1] = m.y; b.e.pos[2] = m.z; b.e.yaw = m.yaw || 0; b.e.bodyYaw = m.yaw || 0; b.e.headYaw = m.yaw || 0; b.e.vel = [0, 0, 0]; }
-      } else if (m.t === 'hit') {
-        S.hp -= Number(m.dmg) || 0; S.lastHurt = performance.now();
-        if (S.hp <= 0) { try { ws.send(JSON.stringify({ t: 'dead' })); } catch (e) {} finish(false, '你被 ' + (S.peer || '对手') + ' 击倒了'); }
-      } else if (m.t === 'dead') { S.kills = Math.max(S.kills, 1); finish(true, '击败了 ' + (S.peer || '对手')); }
-      else if (m.t === 'leave') { finish(true, '对手已离开对局'); }
-    };
-    ws.onclose = function () { if (S.active && S.online && !S.ended && S.ws === ws) finish(true, '对手已断开连接'); };
-  }
-  function sendWs(obj) { if (S.online && S.ws && S.ws.readyState === 1) { try { S.ws.send(JSON.stringify(obj)); } catch (e) {} } }
-  function startReload(now) {
-    if (S.reloading || S.ammo >= S.mag) return;
-    S.reloading = true; S.reloadAt = now + 1150;
-  }
-  function shoot(g, now) {
-    const p = g.player; if (!p) return;
-    S.ammo--; S.nextShot = now + 120; S.hitT = 0;
-    try { p.swing && p.swing(); } catch (e) {}
-    const eye = [p.pos[0], p.pos[1] + p.eye(), p.pos[2]], dir = g.lookDir();
-    let bt = 64, bh = null;
-    try { bh = g.raycast(eye, dir, 64, false); if (bh) bt = bh.t; } catch (e) {}
-    let eh = null; try { eh = g.rayEntity(eye, dir, bt); } catch (e) {}
-    if (eh && eh.e && eh.e.__potatoBot) {
-      const bot = S.bots.find(function (b) { return b.e === eh.e && b.alive; });
-      if (bot) {
-        const py = eye[1] + dir[1] * eh.t, head = py > eh.e.pos[1] + ((eh.e.T && eh.e.T.h) || 1.8) * 0.72;
-        const dmg = head ? 26 : 13;
-        S.hitT = now; S.hitHead = head;
-        if (bot.remote && S.online) sendWs({ t: 'hit', dmg: dmg });
-        else if (!bot.remote) { try { eh.e.hurt(dmg, { type: 'player', attacker: p, player: true, knockFrom: p.pos.slice(), knock: 0.12 }); } catch (e) {} }
-      }
-    } else if (bh && bh.point) { try { g.particles.spawn('crit', bh.point[0], bh.point[1], bh.point[2], 0, 0, 0, {}); } catch (e) {} }
-    if (S.ammo <= 0) startReload(now);
-    try { Sound.ev && Sound.ev('entity.arrow.shoot', p.pos, 1, 1); } catch (e) { try { Sound.click && Sound.click(); } catch (e2) {} }
-  }
-  function hurtSelf(n) {
-    if (S.ended) return; S.hp -= n; S.lastHurt = performance.now();
-    if (S.hp <= 0) { S.hp = 0; finish(false, S.online ? ('你被 ' + (S.peer || '对手') + ' 击倒了') : '你被土豆特工击倒了'); }
-  }
-  function killBot(bot) {
-    if (!bot.alive) return; bot.alive = false; bot.diedAt = performance.now();
-    if (bot.remote) return;
-    S.kills++; feed('击杀 ' + bot.name + '  +1');
-    if (S.kind === 'zone') S.zoneProg = Math.min(100, S.zoneProg + 6);
-    if ((S.kind === 'duel') && S.cfg.target && S.kills >= S.cfg.target) { finish(true, '目标达成 · 淘汰 ' + S.cfg.target + ' 名敌人'); return; }
-    if (S.kind === 'train') S.spawnSoon = 0;
-  }
-  let feedLines = [];
-  function feed(txt) { feedLines.push({ t: performance.now(), s: txt }); if (feedLines.length > 5) feedLines.shift(); }
-  function finish(win, reason) {
-    if (S.ended || !S.active) return;
-    S.ended = true; S.win = !!win; window.__tmcPotatoActive = false;
-    if (S.ws && S.online) { try { S.ws.send(JSON.stringify({ t: 'leave' })); } catch (e) {} }
-    if (hudEl) hudEl.style.display = 'none';
-    showResult(win, reason);
-    const body = { mode: S.mode, win: !!win, kills: S.kills, sec: Math.round(S.sec), online: !!S.online };
-    pApi('/api/potato/result', body).then(function (r) {
-      if (r && r.ok) {
-        S.profile = r.profile;
-        const rw = r.reward || { coins: 0, rp: 0 };
-        const el = document.getElementById('pr-reward');
-        if (el) el.textContent = '获得奖励：土豆币 +' + (rw.coins | 0) + (rw.rp ? (' · 段位分 ' + (rw.rp > 0 ? '+' : '') + rw.rp) : '');
-      }
-    }).catch(function () { const el = document.getElementById('pr-reward'); if (el) el.textContent = '（服务器奖励同步失败，稍后在战绩中查看）'; });
-  }
-  function showResult(win, reason) {
-    ensureLobby();
-    resEl.className = win ? 'win' : 'lose'; resEl.style.display = 'flex';
-    const mm = Math.floor(S.sec / 60), ss = String(Math.floor(S.sec % 60)).padStart(2, '0');
-    resEl.innerHTML = '<div class="rb"><h1>' + (win ? '胜利' : '失败') + '</h1><div class="rs">' + esc(reason || '') + ' · ' + esc(S.cfg ? S.cfg.name : '') + '</div>' +
-      '<div class="rst"><div><small>击杀</small><b>' + S.kills + '</b></div><div><small>用时</small><b>' + mm + ':' + ss + '</b></div><div><small>模式</small><b>' + esc(S.cfg ? S.cfg.tag || '' : '') + '</b></div></div>' +
-      '<div class="rw" id="pr-reward">正在向自建服务器结算奖励…</div>' +
-      '<button class="again" data-act="again">再来一局</button><button data-act="lobby">返回大厅</button></div>';
-  }
-  function hideResult() { if (resEl) { resEl.style.display = 'none'; resEl.className = ''; } }
-  function leaveMatch(toLobby) {
-    S.active = false; S.ended = true; window.__tmcPotatoActive = false;
-    if (S.online && S.ws) { try { S.ws.send(JSON.stringify({ t: 'leave' })); S.ws.close(); } catch (e) {} S.ws = null; }
-    S.online = false; S.mid = ''; S.peer = '';
-    const g = window.game;
-    if (g) {
-      try { g.entities = (g.entities || []).filter(function (e) { return !e.__potatoBot; }); } catch (e) {}
-      try { if (g.player) { g.player.pos = [0.5, S.baseY + 1, 15.5]; g.player.vel = [0, 0, 0]; g.player.health = 20; } } catch (e) {}
-    }
-    S.bots = []; S.remoteBot = null; feedLines = [];
-    if (S.raf) { cancelAnimationFrame(S.raf); S.raf = 0; }
-    hideResult(); if (hudEl) hudEl.style.display = 'none';
-    if (toLobby) openLobby(g);
-  }
+  window.__catFightOpen = open;
+  window.__tmcOpenPotatoNative = open;
+  window.__tmcOpenPotato = function () { open(window.game); };
+  window.__openCatFight = function () { open(window.game); };
 
-  // ---------------- HUD ----------------
-  function createHud() {
-    if (!hudEl) { hudEl = document.createElement('div'); hudEl.id = 'potato-hud'; document.body.appendChild(hudEl); }
-    hudEl.style.display = 'block'; hudEl.style.setProperty('--skin', S.skin.color || '#FF8A2A');
-    hudEl.innerHTML = '<div class="ph-dmg"></div><div class="ph-top"><b class="ph-mode"></b><span class="ph-timer">00:00</span></div>' +
-      '<div class="ph-obj"><div class="ph-objt"></div><div class="bar"><i></i></div></div>' +
-      '<div class="ph-left"><div class="ph-hp"><i></i></div><div class="ph-hpn">100 HP</div></div>' +
-      '<div class="ph-cross"></div><div class="ph-hit"></div>' +
-      '<div class="ph-right"><div class="ph-ammo"><span class="ph-am">30</span><span>/ ∞</span></div><div class="ph-gun">' + esc(S.skin.name || '原味土豆') + '<i></i></div></div>' +
-      '<div class="ph-feed"></div><div class="ph-hint">左键射击（按住连发） · R 换弹 · M 返回大厅 · ESC 暂停</div>' +
-      '<button class="ph-exit">退出对局</button>';
-    hudEl.querySelector('.ph-exit').onclick = function (ev) { ev.stopPropagation(); leaveMatch(true); };
-  }
-  function updateHud() {
-    if (!S.active || !hudEl) { if (hudEl) hudEl.style.display = 'none'; return; }
-    const g = window.game; if (!g) return;
-    const screenOpen = !!(g.ui && g.ui.screen); hudEl.classList.toggle('ph-dim', screenOpen);
-    const now = performance.now();
-    const hp = Math.max(0, Math.round(S.hp));
-    hudEl.querySelector('.ph-hp i').style.width = hp + '%';
-    hudEl.querySelector('.ph-hpn').textContent = hp + ' HP' + (hp < 35 ? ' · 危险！' : '');
-    hudEl.querySelector('.ph-am').textContent = S.reloading ? '换弹…' : String(S.ammo);
-    hudEl.querySelector('.ph-mode').textContent = S.cfg ? S.cfg.name : '土豆史诗';
-    const remain = Math.max(0, Math.ceil((S.cfg ? S.cfg.time : 0) - S.sec));
-    hudEl.querySelector('.ph-timer').textContent = String(Math.floor(remain / 60)).padStart(2, '0') + ':' + String(remain % 60).padStart(2, '0');
-    const objT = hudEl.querySelector('.ph-objt'), bar = hudEl.querySelector('.ph-obj .bar'), barI = hudEl.querySelector('.ph-obj .bar i');
-    let txt = '', bw = null, showBar = false;
-    if (S.online) { txt = '真人 1V1 · ' + esc(S.peer || '对手') + ' · 敌方 HP ' + Math.max(0, Math.round(S.peerHp)) + ' · 击杀对手获胜'; }
-    else if (S.kind === 'duel') { txt = '击杀 ' + S.kills + ' / ' + S.cfg.target + ' · 剩余时间 ' + remain + ' 秒'; bw = Math.min(100, S.kills / S.cfg.target * 100); showBar = true; }
-    else if (S.kind === 'zone') { const d = Math.hypot(g.player.pos[0], g.player.pos[2]); txt = '热区占领 ' + Math.floor(S.zoneProg) + '%' + (d < 3.8 ? ' · 正在占领！' : ' · 进入中央发光圆环占领热区'); bw = S.zoneProg; showBar = true; }
-    else if (S.kind === 'bomb') {
-      if (S.bombPhase === 'plant') { const d = Math.hypot(g.player.pos[0], g.player.pos[2]); txt = '前往中央炸弹点安放炸弹 ' + Math.floor(S.plantProg * 100) + '%' + (d < 2.8 ? ' · 正在安装…' : ''); bw = S.plantProg * 100; showBar = true; }
-      else { const br = Math.max(0, Math.ceil((S.bombAt - now) / 1000)); txt = '炸弹已安放！守住倒计时 ' + br + ' 秒'; bw = Math.max(0, (S.bombAt - now) / 25000 * 100); showBar = true; }
-    } else if (S.kind === 'extract') {
-      if (S.lootCount < 3) { txt = '搜刮物资箱 ' + S.lootCount + ' / 3 · 靠近发光的箱子自动搜刮'; bw = S.lootCount / 3 * 100; showBar = true; }
-      else { txt = '三箱到手！前往出生点黄色信标撤离 ' + Math.floor(S.extractProg * 100) + '%'; bw = S.extractProg * 100; showBar = true; }
-    } else if (S.kind === 'train') { txt = '训练评分：命中击杀 ' + S.kills + ' 个靶子'; }
-    objT.textContent = txt; bar.style.display = showBar ? 'block' : 'none'; if (showBar && bw != null) barI.style.width = Math.max(0, Math.min(100, bw)) + '%';
-    const hit = hudEl.querySelector('.ph-hit'); hit.style.opacity = S.hitT ? Math.max(0, 1 - (now - S.hitT) / 200) : 0;
-    const dmg = hudEl.querySelector('.ph-dmg'); dmg.style.opacity = S.lastHurt ? Math.max(0, 1 - (now - S.lastHurt) / 500) * 0.8 : 0;
-    const feeds = feedLines.filter(function (f) { return now - f.t < 4000; }).map(function (f) { return '<div>' + esc(f.s) + '</div>'; }).join('');
-    hudEl.querySelector('.ph-feed').innerHTML = feeds;
-  }
-
-  // ---------------- Tick hooks ----------------
-  function beforeTick(g) {
-    if (!S.active) return;
-    try { if (g.ui) { if (g.ui.chat && g.ui.chat.length) g.ui.chat.length = 0; if (g.ui.toasts && g.ui.toasts.length) g.ui.toasts.length = 0; } } catch (e) {}
-    const now = performance.now();
-    try {
-      if (g.entities && now - S.lastClean > 1200) { S.lastClean = now; g.entities = g.entities.filter(function (e) { return e && e.__potatoBot && !e.dead; }); }
-    } catch (e) {}
-    try { if (g.ui && g.ui.screen && g.ui.screen.constructor.name === 'PauseScreen') { g.ui.close ? g.ui.close() : g.ui.open(null); } } catch (e) {}
-    if (g.ui && g.ui.screen) return;
-    if (S.ended) { if (g.mouseBtn) { g.mouseBtn[0] = false; g.mouseBtn[2] = false; } g.mouseClicked0 = false; return; }
-    if (S.reloading && now >= S.reloadAt) { S.reloading = false; S.ammo = S.mag; }
-    const want = (g.mouseBtn && g.mouseBtn[0]) || g.mouseClicked0;
-    if (want && !S.reloading && now >= S.nextShot) {
-      if (S.ammo <= 0) startReload(now); else shoot(g, now);
-    }
-    if (g.mouseBtn) { g.mouseBtn[0] = false; g.mouseBtn[2] = false; }
-    g.mouseClicked0 = false; g.useClicked = false;
-  }
-  function afterTick(g) {
-    if (!S.active || S.ended) return;
-    const p = g.player; if (!p) return;
-    const now = performance.now(), dt = Math.min(0.1, Math.max(0, (now - (S.lastTick || now)) / 1000)); S.lastTick = now;
-    if (!(g.ui && g.ui.screen)) S.sec += dt;
-    else return;
-    if (S.hp < S.maxHp && now - S.lastHurt > 4500) S.hp = Math.min(S.maxHp, S.hp + dt * 4);
-    // dead / health check bots
-    for (const b of S.bots) {
-      if (!b.alive) continue;
-      if (b.remote) continue;
-      const e = b.e;
-      if (!e || e.dead || e.health <= 0 || e.deathTime > 0) { killBot(b); continue; }
-      if (b.frozen) { try { e.pos[0] = b.home[0]; e.pos[1] = b.home[1]; e.pos[2] = b.home[2]; e.vel = [0, 0, 0]; e.yaw = Math.PI; } catch (err) {} continue; }
-    }
-    if (!S.online && !S.ended) {
-      const cfg = S.cfg, alive = S.bots.filter(function (b) { return b.alive && !b.remote && !b.frozen; }).length;
-      const need = cfg.kind === 'train' ? 3 : (cfg.concurrency || 1);
-      const activeNow = S.bots.filter(function (b) { return b.alive && !b.remote; }).length;
-      if (activeNow < need && now >= (S.nextSpawn || 0)) {
-        if (cfg.kind === 'train') {
-          for (let i = 0; i < 3; i++) spawnNextBot(g);
-          S.nextSpawn = now + 100;
-        } else { spawnNextBot(g); S.nextSpawn = now + 850; }
-      }
-      // bot damage
-      let close = 0;
-      for (const b of S.bots) {
-        if (!b.alive || b.remote || b.frozen || !b.e) continue;
-        const e = b.e, d = Math.hypot(e.pos[0] - p.pos[0], e.pos[1] - p.pos[1], e.pos[2] - p.pos[2]);
-        if (d < 1.9) close++;
-        else if (d < 17 && now - b.shotAt > 1900) { b.shotAt = now; if (Math.random() < 0.38) { hurtSelf(4); if (S.ended) return; } }
-      }
-      if (close > 0) { hurtSelf(Math.min(close, 2) * dt * 18); if (S.ended) return; }
-    }
-    if (S.online) {
-      if (S.remoteBot && S.remoteBot.e) { const e = S.remoteBot.e; try { e.tick && (e.tick = function () { this.dead = false; this.deathTime = 0; }); } catch (err) {} }
-      if (now - (S.nextNet || 0) > 90) {
-        S.nextNet = now;
-        sendWs({ t: 'st', x: Math.round(p.pos[0] * 100) / 100, y: Math.round(p.pos[1] * 100) / 100, z: Math.round(p.pos[2] * 100) / 100, yaw: Math.round(p.yaw * 1000) / 1000, pitch: Math.round(p.pitch * 1000) / 1000, hp: Math.max(0, Math.round(S.hp)) });
-      }
-    } else {
-      // objectives
-      if (S.kind === 'zone') {
-        const d = Math.hypot(p.pos[0], p.pos[2]);
-        if (d < 3.8) S.zoneProg += dt * 8.5;
-        if (S.zoneProg >= 100) { finish(true, '成功占领热区'); return; }
-      } else if (S.kind === 'bomb') {
-        if (S.bombPhase === 'plant') {
-          const d = Math.hypot(p.pos[0], p.pos[2]);
-          if (d < 2.8) S.plantProg = Math.min(1, S.plantProg + dt / 2.2); else S.plantProg = Math.max(0, S.plantProg - dt * 0.4);
-          if (S.plantProg >= 1) {
-            S.bombPhase = 'bomb'; S.bombAt = now + 25000; feed('炸弹已安放！守住 25 秒');
-            try { g.world.setBlock(0, S.baseY - 1, 0, blockId('gold_block', 41), 0, 0); } catch (e) {}
-          }
-        } else if (now >= S.bombAt) { finish(true, '炸弹引爆 · 爆破成功'); return; }
-      } else if (S.kind === 'extract') {
-        for (let i = 0; i < S.loots.length; i++) {
-          if (S.looted[i]) continue;
-          const c = S.loots[i], d = Math.hypot(p.pos[0] - c[0], p.pos[2] - c[1]);
-          if (d < 2.0) {
-            S.lootProg[i] = (S.lootProg[i] || 0) + dt / 0.8;
-            if (S.lootProg[i] >= 1) {
-              S.looted[i] = true; S.lootCount++; feed('搜刮到物资 ' + S.lootCount + ' / 3');
-              try { g.world.setBlock(c[0], S.baseY, c[1], 0, 0, 0); g.world.setBlock(c[0], S.baseY + 1, c[1], 0, 0, 0); } catch (e) {}
-            }
-          }
-        }
-        if (S.lootCount >= 3) {
-          const d = Math.hypot(p.pos[0], p.pos[2] - 17);
-          if (d < 2.6) S.extractProg = Math.min(1, S.extractProg + dt / 2.0); else S.extractProg = Math.max(0, S.extractProg - dt * 0.3);
-          if (S.extractProg >= 1) { finish(true, '成功撤离 · 物资带出'); return; }
-        }
-      }
-    }
-    if (S.sec >= (S.cfg ? S.cfg.time : 180)) {
-      if (S.kind === 'train') finish(true, '训练完成 · 打靶 ' + S.kills + ' 个');
-      else if (S.online) finish(S.hp >= S.peerHp, S.hp >= S.peerHp ? '时间到 · 血量占优获胜' : '时间到 · 血量落后');
-      else finish(false, '时间到');
-    }
-  }
-  try {
-    const oldTick = Game.prototype.tick;
-    if (oldTick && !oldTick.__potatoNative) {
-      Game.prototype.tick = function () {
-        if (S.active) {
-          try { beforeTick(this); } catch (e) {}
-          const r = oldTick.apply(this, arguments);
-          try { afterTick(this); } catch (e) {}
-          return r;
-        }
-        return oldTick.apply(this, arguments);
-      };
-      Game.prototype.tick.__potatoNative = true;
-    }
-  } catch (e) {}
-  window.addEventListener('keydown', function (ev) {
-    if (!S.active) return;
-    if (ev.code === 'KeyM') { try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {} leaveMatch(true); }
-    else if (ev.code === 'KeyR' && !S.ended && !(window.game.ui && window.game.ui.screen)) { try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {} startReload(performance.now()); }
-  }, true);
-
-  // 覆盖旧的 iframe 入口：标题界面「土豆史诗」按钮打开原生大厅
-  window.__tmcOpenPotatoNative = openLobby;
-  window.__tmcOpenPotato = openLobby;
-  function hookNativeTitle() {
-    if (typeof TitleScreen === 'undefined' || !TitleScreen.prototype || !TitleScreen.prototype.layout) { setTimeout(hookNativeTitle, 300); return; }
-    if (TitleScreen.prototype.layout.__tmcPotatoNative) return;
-    TitleScreen.prototype.layout.__tmcPotatoNative = true;
+  // 标题界面按钮：活动中心那排的第 2 个（蓝底）
+  function patchTitle() {
+    if (typeof TitleScreen === 'undefined' || !TitleScreen.prototype || !TitleScreen.prototype.layout) { setTimeout(patchTitle, 300); return; }
+    if (TitleScreen.prototype.layout.__catFight) return;
+    TitleScreen.prototype.layout.__catFight = true;
     const old = TitleScreen.prototype.layout;
     TitleScreen.prototype.layout = function () {
       const r = old.apply(this, arguments), g = this.game, self = this;
-      const patch = function () {
+      const apply = function () {
         try {
-          const btn = ((self.widgets) || []).find(function (w) { return String(typeof w.label === 'function' ? w.label() : w.label).includes('土豆史诗'); });
-          if (btn) { btn.label = '🥔 土豆史诗'; btn.tip = ['原生对局：排位/匹配对枪、2V2、团竞、热区、爆破、搜打撤、枪皮']; btn.onClick = function () { g.ui.hideInput(); openLobby(g, self); }; }
+          const ws = self.widgets || [];
+          let btn = ws.find(function (w) { const l = String(typeof w.label === 'function' ? w.label() : w.label); return l.indexOf('猫猫激战') >= 0 || l.indexOf('土豆史诗') >= 0; });
+          if (!btn) {
+            let act = ws.find(function (w) { const l = String(typeof w.label === 'function' ? w.label() : w.label); return l.indexOf('活动中心') >= 0; });
+            if (act) {
+              btn = { x: act.x, y: act.y + 22, w: act.w, h: act.h, blue: true, label: '🐱 猫猫激战', tip: ['原版猫猫激战（自带完整版）：对枪 / 排位 / 匹配 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜', '真人联机走 p2p 直连；账号、签到、资料走自建服务器'] };
+              ws.push(btn);
+            }
+          }
+          if (btn) { btn.label = '🐱 猫猫激战'; btn.blue = true; btn.gold = false; btn.tip = ['原版猫猫激战（自带完整版）：对枪 / 排位 / 匹配 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜', '真人联机走 p2p 直连；账号、签到、资料走自建服务器']; btn.onClick = function () { open(g); }; }
         } catch (e) {}
       };
-      patch(); setTimeout(patch, 0);
+      apply(); setTimeout(apply, 0);
       return r;
     };
   }
-  hookNativeTitle();
-  setTimeout(function () { try { if (window.game && window.game.state === 'title' && window.game.ui.screen instanceof TitleScreen) window.game.ui.screen.layout(); } catch (e) {} }, 1200);
+  patchTitle();
 })();
