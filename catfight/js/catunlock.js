@@ -153,43 +153,260 @@
   } catch (e) {}
 
 
-  /* ---------- 6. TinyMC 内置大厅自动进入指定玩法（?auto=ranked|casual|friends|extract|train|tdm|hotzone|bomb） ---------- */
+  /* ---------- 5.5 搜打撤离线开局支持：自建服务器没接搜打撤同步服务时，不让「没连上服务器」拦住单人局 ---------- */
+  function catPmOffline() {
+    try {
+      if (self.XZ && !window.__catPmPatched) {
+        window.__catPmOrigPmOn = self.XZ.pmOn;
+        self.XZ.pmOn = function () { return false; };
+        window.__catPmPatched = true;
+      }
+    } catch (e) {}
+  }
+  function catPmRestore() {
+    try {
+      if (window.__catPmPatched && self.XZ) {
+        self.XZ.pmOn = window.__catPmOrigPmOn;
+        window.__catPmPatched = false;
+      }
+    } catch (e) {}
+  }
+  try {
+    document.addEventListener('click', function (ev) {
+      try {
+        var tg = ev.target && ev.target.closest ? ev.target.closest('.xzp [data-a="start"]') : null;
+        if (!tg || window.__catPmPatched) return;
+        if (typeof self.XZ === 'undefined' || !self.XZ) return;
+        catPmOffline();
+        var iv = setInterval(function () {
+          try {
+            if (typeof game !== 'undefined' && game && game.state === 'play') {
+              clearInterval(iv);
+              setTimeout(catPmRestore, 1200);
+            } else if (!document.querySelector('.xzp') && !document.querySelector('#xze-tut')) {
+              clearInterval(iv);
+              catPmRestore();
+            }
+          } catch (e) {}
+        }, 700);
+        setTimeout(function () {
+          try {
+            clearInterval(iv);
+            if (window.__catPmPatched && !(typeof game !== 'undefined' && game && game.state === 'play')) catPmRestore();
+          } catch (e) {}
+        }, 45000);
+      } catch (e) {}
+    }, true);
+  } catch (e) {}
+
+  /* ---------- 6. TinyMC 内置大厅自动进入指定玩法并直接开局（?auto=ranked|casual|friends|extract|train|tdm|hotzone|bomb） ---------- */
   try {
     var auto = null;
     try { auto = new URLSearchParams(location.search).get('auto'); } catch (e) {}
     if (auto) {
+      /* 预写引导完成标记：TinyMC 内嵌打开时不再被首次欢迎/用户协议/设备引导挡住 */
+      try {
+        var stKey = 'potato-settings';
+        var st = {};
+        try { st = JSON.parse(localStorage.getItem(stKey) || '{}') || {}; } catch (e0) {}
+        if (!st.onboarded) st.onboarded = true;
+        st.legalV = Math.max(999, +st.legalV || 0);
+        if (!st.potBench) st.potBench = true;
+        if (!st.potDevice) st.potDevice = 'pc';
+        if (st.touch === undefined) st.touch = false;
+        localStorage.setItem(stKey, JSON.stringify(st));
+      } catch (e1) {}
+
       var map = { ranked: 'rank', casual: 'casual', friends: 'friends', squad: 'squad', extract: 'extract', train: 'train', v5: 'v5', tdm: 'v5', hotzone: 'v5', bomb: 'v5' };
       var target = map[auto] || auto;
-      var tries = 0;
-      var timer = setInterval(function () {
-        if (++tries > 160) { clearInterval(timer); return; }
-        var el = document.querySelector('#lobby [data-a="' + target + '"]');
-        if (!el || el.offsetParent === null) return;
-        clearInterval(timer);
-        try { el.click(); } catch (e) {}
-        if (auto === 'train') {
-          setTimeout(function () {
-            try {
-              var cs = [].slice.call(document.querySelectorAll('.sp-ov .sp-c'));
-              var c = cs.filter(function (x) { return /靶场训练/.test(x.innerText || ''); })[0];
-              if (c) c.click();
-            } catch (e) {}
-          }, 700);
+      var stage = 'lobby';
+      var lastAct = 0, cardAt = 0, goAt = 0, extAt = 0, playAt = 0;
+      var autoTimer = null;
+      function nowMs() { return (self.performance && performance.now) ? performance.now() : Date.now(); }
+      function isVis(el) {
+        if (!el || el.disabled) return false;
+        try {
+          var cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+          var r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        } catch (e) { return false; }
+      }
+      function findVis(sel, re) {
+        var list;
+        try { list = document.querySelectorAll(sel); } catch (e) { return null; }
+        for (var i = 0; i < list.length; i++) {
+          var el = list[i];
+          if (!isVis(el)) continue;
+          if (re && !re.test(el.innerText || el.textContent || '')) continue;
+          return el;
         }
-        if (auto === 'tdm' || auto === 'hotzone' || auto === 'bomb') {
-          setTimeout(function () {
-            try {
-              var rx = { tdm: /团竞|团队/, hotzone: /热区/, bomb: /爆破/ }[auto];
-              var cs = [].slice.call(document.querySelectorAll('.sp-ov .sp-c, .sp-ov [data-a], .sp-ov button'));
-              var c = cs.filter(function (x) { return rx.test(x.innerText || ''); })[0];
-              if (c) c.click();
-            } catch (e) {}
-          }, 700);
+        return null;
+      }
+      function fire(el) { try { el.click(); } catch (e) {} }
+      function finishAuto() {
+        if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+        try { window.__catAutoEntered = auto; } catch (e) {}
+        if (auto === 'extract') setTimeout(catPmRestore, 1500);
+      }
+      var autoStart = nowMs();
+      autoTimer = setInterval(function () {
+        if (nowMs() - autoStart > 90000) { finishAuto(); return; }
+        if (typeof game === 'undefined' || !game || !game.ui) return;
+        /* iframe 内自动开局没有可信用户手势，指针锁定可能失败；不要因此弹出暂停菜单挡住对局 */
+        try { game.noLockPause = true; } catch (eNL) {}
+        if (game.state === 'play') {
+          if (!playAt) playAt = nowMs();
+          var pzResume = findVis('#lobby.pz [data-a="resume"]');
+          if (pzResume) {
+            if (nowMs() - lastAct > 500) { lastAct = nowMs(); fire(pzResume); }
+            return;
+          }
+          if (nowMs() - playAt > 4000) finishAuto();
+          return;
         }
-      }, 500);
+        if (game.state !== 'title') return;
+        var scr = '';
+        try { scr = (game.ui.screen && game.ui.screen.constructor && game.ui.screen.constructor.name) || ''; } catch (e) {}
+        try { window.__catAutoStage = stage; window.__catAutoScr = scr; } catch (e) {}
+
+        /* 1) 跳过首次欢迎 / 用户协议 / 设备引导，直接回大厅 */
+        if (scr === 'PotatoWelcome' || findVis('.wl-go')) {
+          try {
+            if (game.settings) {
+              game.settings.legalV = (typeof LEGAL !== 'undefined' && LEGAL && LEGAL.v) ? Math.max(999, LEGAL.v) : 999;
+              game.settings.onboarded = true;
+              game.settings.potBench = true;
+              if (!game.settings.potDevice) game.settings.potDevice = 'pc';
+              game.saveSettings && game.saveSettings();
+            }
+            if (scr === 'PotatoWelcome') game.ui.close();
+          } catch (e2) {}
+          lastAct = nowMs();
+          return;
+        }
+
+        /* 2) 大厅：点 Hub 对应的玩法卡片 */
+        if (stage === 'lobby') {
+          if (findVis('.sp-ov .sp-c') || findVis('.rk-ppc') || findVis('.xzp [data-a="start"]')) return;
+          var t = nowMs();
+          if (t - lastAct < 500) return;
+          var lb = findVis('#lobby [data-a="' + target + '"]');
+          if (!lb) return;
+          lastAct = t; fire(lb);
+          if (target === 'rank' || target === 'casual') stage = 'rank-screen';
+          else if (target === 'friends' || target === 'squad') { finishAuto(); return; }
+          else if (target === 'extract') stage = 'extract-screen';
+          else if (target === 'train') stage = 'train-pick';
+          else if (target === 'v5') stage = 'v5-pick';
+          return;
+        }
+
+        /* 3) 排位 / 匹配：等模式页出现，点「开始匹配」直接进对局 */
+        if (stage === 'rank-screen') {
+          var rg = findVis('.rk-go');
+          if (rg) {
+            if (nowMs() - goAt > 1200) { goAt = nowMs(); lastAct = nowMs(); fire(rg); stage = 'starting'; }
+          } else if (scr === 'LobbyScreen' && nowMs() - lastAct > 2500) {
+            stage = 'lobby'; lastAct = 0;
+          }
+          return;
+        }
+
+        /* 4) 训练：点「靶场训练」卡片直接进靶场对局 */
+        if (stage === 'train-pick') {
+          var tc = findVis('.sp-ov .sp-c', /靶场训练/);
+          if (tc) {
+            if (nowMs() - cardAt > 1500) { cardAt = nowMs(); lastAct = nowMs(); fire(tc); stage = 'starting'; }
+          } else if (nowMs() - lastAct > 2500) {
+            var tb = findVis('#lobby [data-a="train"]');
+            if (tb && nowMs() - lastAct > 2500) { lastAct = nowMs(); fire(tb); }
+          }
+          return;
+        }
+
+        /* 5) 5V5 合集：点团队竞技 / 热区争夺 / 爆破卡片，再点弹窗里的「开始」 */
+        if (stage === 'v5-pick') {
+          var vrx = ({ tdm: /团竞|团队/, hotzone: /热区/, bomb: /爆破/ })[auto] || /团竞|团队/;
+          var vc = findVis('.sp-ov .sp-c', vrx);
+          if (findVis('.rk-ppc')) { stage = 'v5-modal'; return; }
+          if (vc) {
+            if (nowMs() - cardAt > 2000) { cardAt = nowMs(); lastAct = nowMs(); fire(vc); stage = 'v5-modal-wait'; }
+          } else if (nowMs() - lastAct > 2500) {
+            var vb = findVis('#lobby [data-a="v5"]');
+            if (vb) { lastAct = nowMs(); fire(vb); }
+          }
+          return;
+        }
+        if (stage === 'v5-modal-wait') {
+          if (findVis('.rk-ppc')) { stage = 'v5-modal'; return; }
+          if (auto === 'bomb' && (scr === 'PotatoBombLobby' || (findVis('.rk-go') && findVis('[data-vs="ai"]')))) { stage = 'bomb-lobby'; lastAct = 0; goAt = 0; return; }
+          if (nowMs() - cardAt > 2200) {
+            if (findVis('.sp-ov .sp-c')) { stage = 'v5-pick'; }
+            else { stage = 'lobby'; lastAct = 0; }
+          }
+          return;
+        }
+        if (stage === 'bomb-lobby') {
+          if (scr === 'LobbyScreen') { stage = 'lobby'; lastAct = 0; return; }
+          var aiBtn = document.querySelector('[data-vs="ai"]');
+          if (aiBtn && isVis(aiBtn) && !/(^|\s)on(\s|$)/.test(String(aiBtn.className || ''))) {
+            if (nowMs() - lastAct > 450) { lastAct = nowMs(); fire(aiBtn); }
+            return;
+          }
+          var bombGo = findVis('.rk-go');
+          if (bombGo && nowMs() - goAt > 650) { goAt = nowMs(); lastAct = nowMs(); fire(bombGo); stage = 'starting'; }
+          return;
+        }
+        if (stage === 'v5-modal') {
+          var vg = findVis('.rk-ppc [data-a="tmgo"]') || findVis('.rk-ppc button', /^开始/);
+          if (vg) {
+            if (nowMs() - goAt > 1500) { goAt = nowMs(); lastAct = nowMs(); fire(vg); stage = 'starting'; }
+          } else if (nowMs() - lastAct > 2000) { stage = 'lobby'; lastAct = 0; }
+          return;
+        }
+
+        /* 6) 搜打撤：点「开始安心摸金」；首次弹出教学弹窗则点「明白了，出发」，再点一次开始 */
+        if (stage === 'extract-screen') {
+          if (findVis('#xze-tut [data-a="ok"]')) { stage = 'extract-tut'; return; }
+          if (auto === 'extract') catPmOffline();
+          var exb = findVis('.xzp [data-a="start"]');
+          if (exb && nowMs() - extAt > 1200) {
+            extAt = nowMs(); lastAct = nowMs(); fire(exb); stage = 'extract-tut';
+          }
+          return;
+        }
+        if (stage === 'extract-tut') {
+          var exok = findVis('#xze-tut [data-a="ok"]');
+          if (exok) {
+            if (nowMs() - extAt > 450) { extAt = nowMs(); lastAct = nowMs(); fire(exok); stage = 'extract-retry'; }
+          } else if (nowMs() - extAt > 1000) { stage = 'extract-retry'; }
+          return;
+        }
+        if (stage === 'extract-retry') {
+          if (findVis('#xze-tut [data-a="ok"]')) { stage = 'extract-tut'; return; }
+          var exb2 = findVis('.xzp [data-a="start"]');
+          if (exb2 && nowMs() - extAt > 1400) {
+            extAt = nowMs(); lastAct = nowMs(); fire(exb2); stage = 'starting';
+          } else if (!exb2 && nowMs() - extAt > 3500) {
+            if (!findVis('.xzp')) { /* 已经进入加载/对局 */ } else { stage = 'extract-screen'; }
+          }
+          return;
+        }
+
+        /* 7) 已点击开始：等待进入对局；若长时间仍停在原界面则重试一次 */
+        if (stage === 'starting') {
+          if (scr === 'PotatoBombLobby' && findVis('.rk-go') && nowMs() - goAt > 3500) { stage = 'bomb-lobby'; return; }
+          if (scr === 'PotatoRanked' && findVis('.rk-go') && nowMs() - goAt > 8000) { stage = 'rank-screen'; return; }
+          if (findVis('.rk-ppc') && nowMs() - goAt > 4500) { stage = 'v5-modal'; return; }
+          if (findVis('.sp-ov .sp-c') && nowMs() - lastAct > 3500) { stage = target === 'v5' ? 'v5-pick' : 'train-pick'; return; }
+          if (findVis('#xze-tut [data-a="ok"]')) { stage = 'extract-tut'; return; }
+          if (findVis('.xzp [data-a="start"]') && nowMs() - extAt > 5000) { stage = 'extract-screen'; return; }
+          return;
+        }
+      }, 220);
     }
   } catch (e) {}
-
 
   /* ---------- 7. 与 TinyMC 跨域账号互通（postMessage：进游戏带入装扮，换装后实时回传） ---------- */
   try {
