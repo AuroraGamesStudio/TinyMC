@@ -1170,6 +1170,97 @@ function catProxyUpgrade(req, socket, head, url) {
   });
 }
 
+
+// ---- 猫猫激战：本地签到（活动 14 天，奖励为自带装饰）----
+const CAT_SIGN_REWARDS = ['hat:straw','pet:lantern','cape:frost','hat:chef','pet:snowman','cape:fireworks','hat:tophat','pet:snowfox','cape:penguin','hat:frostxmas','cape:whalesong','pet:cloudwhale','cape:smeltery','pet:chest'];
+const CAT_SIGN_START = Date.parse('2026-12-01T00:00:00+08:00');
+const CAT_SIGN_END = Date.parse('2028-01-01T00:00:00+08:00');
+function catDayKey(t) { const d = new Date(t + 8 * 3600e3); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); }
+function catSignOf(tok) {
+  COMM.catSign = COMM.catSign || {};
+  const k = String(tok || '').slice(0, 64);
+  if (!COMM.catSign[k]) COMM.catSign[k] = { days: 0, dayAt: 0 };
+  return COMM.catSign[k];
+}
+function catSignState(tok) {
+  const now = Date.now(), st = catSignOf(tok), today = st.dayAt === catDayKey(now);
+  return { ok: true, now, days: st.days, today, event: { start: CAT_SIGN_START, end: CAT_SIGN_END, title: '猫猫激战 · 每日签到', rewards: CAT_SIGN_REWARDS } };
+}
+function catCheckinApi(req, res, url, body) {
+  const tok = String((body && (body._t || body.t)) || req.headers['x-token'] || '').slice(0, 64);
+  if (url.pathname.endsWith('/claim')) {
+    const now = Date.now(), st = catSignOf(tok);
+    if (st.dayAt === catDayKey(now)) return json(res, 200, { ok: false, error: '今天已经签过了，明天 0 点再来' });
+    if (!(now >= CAT_SIGN_START && now < CAT_SIGN_END)) return json(res, 200, { ok: false, error: '现在没有签到活动' });
+    st.days = Math.min(st.days + 1, CAT_SIGN_REWARDS.length);
+    st.dayAt = catDayKey(now);
+    commSave();
+    const reward = CAT_SIGN_REWARDS[st.days - 1];
+    const ownedAll = CAT_SIGN_REWARDS.slice(0, st.days);
+    return json(res, 200, { ok: true, now, days: st.days, today: true, reward, event: { start: CAT_SIGN_START, end: CAT_SIGN_END, title: '猫猫激战 · 每日签到', rewards: CAT_SIGN_REWARDS }, account: { super: 1, bv: 1, unlocks: { follow: true, triple: true }, owned: ownedAll } });
+  }
+  return json(res, 200, catSignState(tok));
+}
+
+// ---- 猫猫激战：本地账号 / 段位 / 票券（不再依赖原站后端，客户端门槛全部放开）----
+function catAccOf(tok) {
+  COMM.catAcc = COMM.catAcc || {};
+  const k = String(tok || '').slice(0, 64) || 'anon';
+  if (!COMM.catAcc[k]) COMM.catAcc[k] = {};
+  return COMM.catAcc[k];
+}
+function catAccView(rec) {
+  const r = rec || {};
+  return Object.assign({
+    super: 1, bv: 1,
+    unlocks: { follow: true, triple: true },
+    owned: [], coins: r.coins || 0, potato: r.potato || 0, rp: r.rp || 0,
+    ticket: r.ticket || 0, level: r.level || 1, exp: r.exp || 0, days: r.days || 0
+  }, r);
+}
+function catLocalApi(req, res, url, body) {
+  const tok = String((body && (body._t || body.t || body.token)) || req.headers['x-token'] || '').slice(0, 64);
+  const rec = catAccOf(tok);
+  const p = url.pathname.replace('/catfight-api', '');
+  if (p === '/api/gate') return json(res, 200, { ok: true, follow: false, triple: false, videos: [], jump: {}, requireAccount: false });
+  if (p === '/api/account/me') return json(res, 200, { ok: true, account: catAccView(rec) });
+  if (p === '/api/account/update') {
+    const patch = Object.assign({}, body || {});
+    delete patch._t; delete patch.t; delete patch.token;
+    Object.assign(rec, patch);
+    commSave();
+    return json(res, 200, { ok: true, account: catAccView(rec) });
+  }
+  if (p === '/api/account/unlocks') return json(res, 200, { ok: true, unlocks: catAccView(rec).unlocks, super: 1 });
+  if (p === '/api/account/bv/state') return json(res, 200, { ok: true, bv: 1 });
+  if (p === '/api/ladder/me') return json(res, 200, { ok: true, me: { score: rec.rp || 0, tier: rec.tier || 0, wins: rec.wins || 0, losses: rec.losses || 0 } });
+  if (p === '/api/ladder/top') return json(res, 200, { ok: true, list: [] });
+  if (p === '/api/ladder/result') {
+    const d = Number((body && (body.delta || body.score || body.rp)) || 0);
+    rec.rp = Math.max(0, (rec.rp || 0) + (isFinite(d) ? d : 0));
+    commSave();
+    return json(res, 200, { ok: true, me: { score: rec.rp, tier: rec.tier || 0 } });
+  }
+  if (p === '/api/potato/ticket') return json(res, 200, { ok: true, in: true });
+  if (p === '/api/potato/me') return json(res, 200, { ok: true, me: { coins: rec.coins || 0, rp: rec.rp || 0, name: rec.name || '' }, coins: rec.coins || 0 });
+  return json(res, 200, { ok: true });
+}
+
+async function catReadJson(req) {
+  try {
+    const raw = await readBody(req);
+    if (!raw) return {};
+    const txt = (typeof raw === 'string') ? raw : raw.toString('utf8');
+    const o = JSON.parse(txt);
+    return (o && typeof o === 'object') ? o : {};
+  } catch (e) { return {}; }
+}
+function catIsLocalApi(pathname) {
+  if (!pathname.startsWith('/catfight-api/api/')) return false;
+  const p = pathname.slice('/catfight-api'.length);
+  return p === '/api/gate' || p.startsWith('/api/account/') || p.startsWith('/api/ladder/') ||
+    p === '/api/potato/ticket' || p === '/api/potato/me' || p === '/api/account/checkin' || p === '/api/account/checkin/claim';
+}
 const server = http.createServer(async (req, res) => {
   let url;
   try {
@@ -1181,6 +1272,14 @@ const server = http.createServer(async (req, res) => {
   }
   // 猫猫激战：静态页与后端代理
   if ((url.pathname === '/catfight' || url.pathname.startsWith('/catfight/')) && req.method === 'GET') return catStatic(req, res, url);
+  if (url.pathname === '/catfight-api/api/account/checkin' || url.pathname === '/catfight-api/api/account/checkin/claim' || url.pathname === '/catfight-api/api/event') {
+    const b = req.method === 'POST' ? await catReadJson(req) : {};
+    return catCheckinApi(req, res, url, b);
+  }
+  if (catIsLocalApi(url.pathname)) {
+    const b = req.method === 'POST' ? await catReadJson(req) : {};
+    return catLocalApi(req, res, url, b);
+  }
   if (url.pathname === '/catfight-api' || url.pathname.startsWith('/catfight-api/')) return catProxyHttp(req, res, url);
   if (req.method === 'OPTIONS') {
     cors(res);
