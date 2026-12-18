@@ -794,14 +794,13 @@ const Cosmetics = (() => {
     cat: { ch: '\uE10B' }
   };  // vanilla's potato item, copied out of the block / item texture strip once it is loaded
   let potCv = null;
+  // 猫猫前缀：纯代码画的 16×16 橘猫脸像素图（原先借用原版土豆贴图，现改为猫）
   function potato() {
     if (potCv) return potCv;
-    const r = window.game && window.game.renderer;
-    if (!r || !r.stripCanvas || typeof ITEM_KEY === 'undefined' || ITEM_KEY.potato === undefined) return null;
-    const [sx, sy] = r.tileXY(ITEMS[ITEM_KEY.potato].tex);
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = 16;
-    cv.getContext('2d').drawImage(r.stripCanvas, sx, sy, 16, 16, 0, 0, 16, 16);
+    const cv = document.createElement('canvas'); cv.width = cv.height = 16; const x = cv.getContext('2d');
+    const M = ['................','..OO........OO..','.OPPO......OPPO.','.OOOO......OOOO.','.OOOOOOOOOOOOOO.','.OOOOOOOOOOOOOO.','.OODDOOOOOODDOO.','.OOKKOOOOOOKKOO.','.OODDOOOOOODDOO.','.OOOOOOOOOOOOOO.','.OOOOWWWWWWOOOO.','.OOOOWWKKWWOOOO.','.OOOOWWPPWWOOOO.','.OODOOWWWWOODOO.','..OOOOOOOOOOOO..','...OOOOOOOOOO...'];
+    const C = { O: '#F0A143', D: '#C9752A', P: '#F4A6B8', W: '#FFF6E4', K: '#2A1A12' };
+    for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) { const ch = M[r][c]; if (C[ch]) { x.fillStyle = C[ch]; x.fillRect(c, r, 1, 1); } }
     return potCv = cv;
   }
   // 猫猫头衔：原版猫刷怪蛋的样子（橘色蛋壳 + 深色猫斑 + 猫耳猫脸），纯代码画的 16×16 像素图
