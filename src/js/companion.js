@@ -139,6 +139,37 @@ const Companion = {
     if (!this.ready || g.settings.aiQuick === false || !this.on(g)) return false;
     return text === undefined || !(g.net && g.net.room) || String(text).includes(this.name);
   },
+  // 对话：走 B站 Toy SDK 内置 AI（toy.llmChat，作者在发布后台「AI 接口」托管；B站登录授权，无 API Key 下发）
+  async chat(g, payload) {
+    let toySupported = false;
+    try { toySupported = typeof Toy !== 'undefined' && !!Toy.llmReady && typeof Toy.llmSupported === 'function' && await Toy.llmSupported(); } catch (e) { toySupported = false; }
+    if (!toySupported || typeof Toy.llmChat !== 'function') throw new ToyError('unsupported', '当前环境暂不支持 AI 对话');
+    const prep = await Account.api('/api/ai/prepare', payload || {});
+    if (prep && prep.limitReply) return { reply: prep.limitReply, left: 0, freeLeft: 0 };
+    if (!prep || !prep.ok || !Array.isArray(prep.messages)) throw new Error(prep && prep.error || '准备对话失败');
+    // Toy SDK 会审核传入的全部消息；不通过会抛 content_rejected（带 error.message，可直接展示）
+    const r = await Toy.llmChat({ messages: prep.messages, maxTokens: 260, temperature: 0.85 });
+    const reply = String(r && r.content || '').trim();
+    if (!reply) throw new Error('大肥鱼没有说话');
+    let left = Math.max(0, (prep.left | 0) - 1);
+    try {
+      const u = await Account.api('/api/ai/used', {});
+      if (u && u.left !== undefined) left = u.left;
+    } catch (e) {}
+    return { reply: reply.slice(0, 400), left, freeLeft: left };
+  },
+  llmError(e) {
+    const code = String((e && (e.llmCode || e.type)) || '');
+    if (e && e.type === 'unsupported') return e.message || '当前环境暂不支持 AI 对话';
+    // Toy SDK 文档：LlmError.message 是可直接展示给玩家的提示
+    if (e && e.message) return e.message;
+    if (code === 'not_logged_in' || code === 'not_login') return '登录后才能和我聊天';
+    if (code === 'no_credential' || code === 'no_permission') return '作者还没有开放 AI 接口';
+    if (code === 'content_rejected') return '这句话没有通过内容审核，换个说法吧';
+    if (code === 'rate_limited' || code === 'vendor_rate_limited') return '说得太快啦，稍后再试';
+    if (code === 'up_quota_exceeded' || code === 'insufficient_quota') return '今天聊得够多啦，明天再来找' + this.name + '吧';
+    return '大肥鱼暂时联系不上，等会儿再试试';
+  },
   // quiet: a reaction of its own (to a command) - a refusal (too fast, no money) isn't shown
   async say(g, text, echo = true, quiet = false) {
     if (this.busy) return;
@@ -151,7 +182,7 @@ const Companion = {
     Jing.call(1500);
     if (echo) this.show(g, '[对' + this.name + '说] ', text, '#AAAAAA');
     try {
-      const r = await Account.api('/api/ai/chat', {
+      const r = await this.chat(g, {
         said: text,
         history: this.history.slice(-10),
         ctx: this.context(g)
@@ -168,11 +199,12 @@ const Companion = {
       Jing.pulse = performance.now();
       Jing.call(Math.min(20000, Math.max(6000, 4000 + r.reply.length * 120)));
       if (r.actions && r.actions.length) this.applyActions(g, r.actions);
-      if (r.freeLeft !== undefined && this.status) this.status.freeLeft = r.freeLeft;
+      const lf = r.freeLeft !== undefined ? r.freeLeft : r.left;
+      if (lf !== undefined && this.status) this.status.freeLeft = lf;
       Telemetry.count && Telemetry.count('ai_chat');
       if (++this.sinceRemember >= 8) this.remember();
     } catch (e) {
-      if (!quiet) this.show(g, '<' + this.name + '> ', e.message, '#FF8080');
+      if (!quiet) this.show(g, '<' + this.name + '> ', this.llmError(e), '#FF8080');
     } finally {
       this.busy = false;
     }
@@ -251,7 +283,7 @@ const Companion = {
     this.events++;
     this.busy = true;
     try {
-      const r = await Account.api('/api/ai/chat', {
+      const r = await this.chat(g, {
         event: what,
         history: this.history.slice(-6),
         ctx: this.context(g)

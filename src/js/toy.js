@@ -186,7 +186,7 @@ const Toy = (() => {
             if (err.type === 'timeout') {
               // 排行榜 / 分数接口超时不能把整个 SDK 永久判死：否则第一次打开排行榜超时后，
               // 后面 submitScore 也会直接跳过 SDK，榜单永远没有新成绩，看起来就像"根本没请求"。
-              if (kind !== 'rankList' && kind !== 'myRank' && kind !== 'submitScore') sdkBroken = true;
+              if (kind !== 'rankList' && kind !== 'myRank' && kind !== 'submitScore' && kind !== 'llmChat') sdkBroken = true;
               asked[kind] = 'timeout';
             }
             throw err;
@@ -221,7 +221,9 @@ const Toy = (() => {
   function toToyError(e) {
     if (!e || e instanceof ToyError) return e;
     const type = e.type || (e.code === 307044 ? 'http_error' : e.code === -101 ? 'not_logged_in' : e.code && e.code < 0 ? 'http_error' : 'unknown');
-    return new ToyError(type, String(e.message || e).replace(/^\[ToySDK\]\s*/, ''), e.code);
+    const te = new ToyError(type, String(e.message || e).replace(/^\[ToySDK\]\s*/, ''), e.code);
+    if (e && e.llmCode) te.llmCode = e.llmCode;
+    return te;
   }
   const asked = {}; // which way each kind was answered last, for the diagnostics screen
   const sdkFailed = {}; // kinds the SDK doesn't know: its failure came first, so the host's answer is what was read
@@ -353,6 +355,9 @@ const Toy = (() => {
             text: String(p.text || ''),
             scene: /^[A-Za-z0-9_.:-]{1,64}$/.test(p.scene || '') ? p.scene : 'game'
           });
+        case 'llmChat':
+          if (typeof t.llmChat !== 'function') return undefined;
+          return t.llmChat(p.req || p);
         case 'navigate':
           return t.navigate({
             type: p.req && p.req.type,
@@ -416,7 +421,7 @@ const Toy = (() => {
       case 'toy.getAbilities':
         {
           // (the SDK has isSupport and no list: the ones the game uses, asked one by one)
-          const names = ['getUserProfile', 'getAuthorRelation', 'getVideoUserActions', 'getAuthorVideoRange', 'getAnnualReport', 'navigate', 'share', 'getQrCode', 'sharePicture', 'saveImageToAlbum', 'setContainerMode', 'getContainerState', 'onContainerChange', 'onPageClose', 'onPlayerChange', 'getPlayerState', 'setPlayerState', 'checkInputSafety', 'submitScore', 'getRankList', 'getMyRank', 'clearScore', 'getChargeUnlock', 'openChargePanel', 'onChargeUnlockChange'];
+          const names = ['getUserProfile', 'getAuthorRelation', 'getVideoUserActions', 'getAuthorVideoRange', 'getAnnualReport', 'navigate', 'share', 'getQrCode', 'sharePicture', 'saveImageToAlbum', 'setContainerMode', 'getContainerState', 'onContainerChange', 'onPageClose', 'onPlayerChange', 'getPlayerState', 'setPlayerState', 'checkInputSafety', 'llmChat', 'submitScore', 'getRankList', 'getMyRank', 'clearScore', 'getChargeUnlock', 'openChargePanel', 'onChargeUnlockChange'];
           return Promise.all(names.map(n => Promise.resolve().then(() => t.isSupport(n)).catch(() => false))).then(ok => ({
             abilities: names.filter((n, i) => ok[i])
           }));
@@ -651,6 +656,24 @@ const Toy = (() => {
     get sdkBroken() {
       return sdkBroken;
     },
+    // Toy SDK 的 llmChat 只在 B站 Toy 的 iframe 宿主里可用；独立网页（无宿主）直接走服务器兜底
+    get llmReady() {
+      try { return !!(mock || (inIframe && sdk() && typeof window.toy.llmChat === 'function')); } catch (e) { return false; }
+    },
+    // 按 Toy SDK 文档：调用前先 isSupport('llmChat')；旧环境 / 预览页返回 false，不去调用
+    async llmSupported() {
+      if (mock) return true;
+      if (!inIframe) return false;
+      const t = sdk();
+      if (!t || typeof t.llmChat !== 'function') return false;
+      if (typeof t.isSupport !== 'function') return true;
+      try {
+        return !!(await Promise.race([
+          Promise.resolve(t.isSupport('llmChat')),
+          new Promise(resolve => setTimeout(() => resolve(false), 4000))
+        ]));
+      } catch (e) { return false; }
+    },
     // 每次排行榜 / 分数请求前重新给官方 SDK 一次机会（单次超时不再永久禁用 SDK）
     resetSdk(kind) {
       sdkBroken = false;
@@ -758,6 +781,29 @@ const Toy = (() => {
           status: 'unavailable'
         };
       }
+    },
+    // ---- B站 Toy SDK 内置 AI（llmChat）：在 B站 Toy 页面里由平台提供，走 B站 登录授权，不需要单独密钥 ----
+    async llmChat(params) {
+      const src = params || {};
+      const req = { messages: Array.isArray(src.messages) ? src.messages : [] };
+      if (src.maxTokens !== undefined) req.maxTokens = Math.max(1, Math.min(2048, Math.floor(Number(src.maxTokens) || 260)));
+      if (src.temperature !== undefined) req.temperature = Math.max(0, Math.min(2, Number(src.temperature)));
+      if (!mock) {
+        if (!inIframe || !sdk()) throw new ToyError('unsupported', '当前环境暂不支持 AI 对话');
+        const t = sdk();
+        if (typeof t.isSupport === 'function') {
+          let ok = false;
+          try { ok = !!(await t.isSupport('llmChat')); } catch (e) {}
+          if (!ok) throw new ToyError('unsupported', '当前环境暂不支持 AI 对话');
+        }
+      }
+      const d = await call('llmChat', { req }, 45000);
+      last.llm = d;
+      return {
+        content: typeof d === 'string' ? d : (d && typeof d.content === 'string' ? d.content : ''),
+        finishReason: d && d.finishReason || 'stop',
+        usage: d && d.usage || {}
+      };
     },
     // ---- B站 Toy 排行榜（2026-12 SDK：submitScore / getRankList / getMyRank / clearScore） ----
     // board 1–5，score 是绝对整数（平台只保留历史最高）；period 为 all / month / week / day。
@@ -1108,6 +1154,14 @@ const Toy = (() => {
           status: /违规|测试违禁/.test(p.text) ? 'risky' : 'ok',
           passed: !/违规|测试违禁/.test(p.text)
         };
+      case 'llmChat': {
+        if (unsup) throw new ToyError('unsupported', 'mock: 外部浏览器没有 Toy AI');
+        if (!mock.login) throw new ToyError('not_logged_in', 'mock: 未登录');
+        if (mock.deny) throw new ToyError('no_permission', 'mock: 拒绝授权');
+        const ms = (p && p.req && Array.isArray(p.req.messages)) ? p.req.messages : [];
+        const lastU = [...ms].reverse().find(x => x && x.role === 'user');
+        return { content: '（Toy AI 模拟回复）我听到你说：' + String(lastU && lastU.content || '').slice(0, 80), finishReason: 'stop', usage: {} };
+      }
       case 'navigate':
         // the user goes and does it: the next check sees it
         if (p.req.type === 'video') mock.pendingTriple = true;
@@ -1189,7 +1243,7 @@ const Toy = (() => {
           }
         };
         if (p.method === 'toy.getAbilities') return {
-          abilities: unsup ? [] : ['getUserProfile', 'getAuthorRelation', 'getVideoUserActions', 'getAuthorVideoRange', 'getAnnualReport', 'setContainerMode', 'sharePicture', 'submitScore', 'getRankList', 'getMyRank', 'clearScore', 'getChargeUnlock', 'openChargePanel', 'onChargeUnlockChange', 'getPlayerState', 'setPlayerState', 'onPlayerChange', 'onPageClose']
+          abilities: unsup ? [] : ['getUserProfile', 'getAuthorRelation', 'getVideoUserActions', 'getAuthorVideoRange', 'getAnnualReport', 'setContainerMode', 'sharePicture', 'checkInputSafety', 'llmChat', 'submitScore', 'getRankList', 'getMyRank', 'clearScore', 'getChargeUnlock', 'openChargePanel', 'onChargeUnlockChange', 'getPlayerState', 'setPlayerState', 'onPlayerChange', 'onPageClose']
         };
         return null;
       case 'containerSubscribe':
