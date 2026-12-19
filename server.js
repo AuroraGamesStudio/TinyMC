@@ -196,15 +196,17 @@ function onJoin(ws, msg) {
   }
   const id = 'p' + crypto.randomBytes(6).toString('hex');
   const name = String(msg.name || 'Player').slice(0, 24);
-  room.guests.set(id, { id, ws, name });
+  const admin = isAdminToken(msg.token);
+  room.guests.set(id, { id, ws, name, admin });
   ws.role = 'guest';
   ws.room = code;
   ws.peerId = id;
   ws.name = name;
-  send(ws, { t: 'joined', host: room.host.peerName || 'Host', ice: room.ice });
-  // 告诉房主：来客人了（房主据此发起 offer）
-  send(room.host, { t: 'peer', id, name });
-  log(`房间 ${code} 来客人 ${name}（${room.guests.size}/${CONFIG.roomMax - 1}）`);
+  ws.admin = admin;
+  send(ws, { t: 'joined', host: room.host.peerName || 'Host', ice: room.ice, admin });
+  // 告诉房主：来客人了（房主据此发起 offer；admin 由服务器按 token 判定）
+  send(room.host, { t: 'peer', id, name, admin });
+  log(`房间 ${code} 来客人 ${name}${admin ? '（管理员）' : ''}（${room.guests.size}/${CONFIG.roomMax - 1}）`);
 }
 
 // 房主 -> 某个客人：{t:'signal', to:id, data}
@@ -311,6 +313,16 @@ function identityOf(token) {
     name
   };
 }
+
+// ---- 管理员白名单（只认 B站授权账号对应的 token，不认昵称，避免别人改名冒充）----
+// B站昵称：猫猫虫出动喵 → openId 别名 Bili_6CHZKBVK6NO
+const ADMIN_TOKENS = new Set(['off:Bili_6CHZKBVK6NO', 'Bili_6CHZKBVK6NO']);
+const ADMIN_WHO_IDS = new Set([...ADMIN_TOKENS].map(t => {
+  const n = String(t).replace(/^off:/i, '').toLowerCase();
+  return crypto.createHash('sha1').update('tinymc:' + n).digest('hex').slice(0, 20);
+}));
+function isAdminToken(tok) { return ADMIN_TOKENS.has(String(tok || '').trim()); }
+function isAdminWho(who) { return !!(who && ADMIN_WHO_IDS.has(who.id)); }
 
 function safeWid(w) {
   return String(w || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
@@ -881,7 +893,7 @@ function commPlayer(who) {
   let migrated = false;
   if (p.extras.includes('companion:deepseek') && !p.extras.includes('pet:deepseek')) { p.extras.push('pet:deepseek'); migrated = true; }
   if (migrated) { try { commSave(); } catch (e) {} }
-  p.name = who.name; return p;
+  p.name = who.name; p.__admin = isAdminWho(who); return p;
 }
 function evModeOfDay(day) { let h = 0; for (let i = 0; i < day.length; i++) h = (h * 31 + day.charCodeAt(i)) >>> 0; return EV_MODES[h % EV_MODES.length]; }
 function evDay(p, day) { if (!p.days[day]) p.days[day] = { sec: 0, modes: {}, signed: false, chest: false }; return p.days[day]; }
@@ -913,7 +925,7 @@ function commStatus(p, now) {
     rewards,
     totalSec: p.actSec | 0, actCap: EV_ACT_CAP, playDays: p.playDays | 0,
     miles: mile,
-    extras: p.extras || [], vouchers: p.vouchers | 0, skins: p.skins || [],
+    extras: p.extras || [], vouchers: p.__admin ? 9999 : (p.vouchers | 0), admin: !!p.__admin, vouchersInfinite: !!p.__admin, skins: p.skins || [],
     companion: (p.extras || []).includes('pet:deepseek') || (p.extras || []).includes('companion:deepseek'),
     capNote: '每天最多计入 120 分钟，活动累计最多计入 10 小时'
   };
@@ -1093,10 +1105,12 @@ async function eventApi(p, req, res, url) {
       return json(res, 200, { ok: true, voucher: m.voucher, status: commStatus(pl, now) });
     }
     if (p === '/api/event/claimskin') {
-      if (!(pl.vouchers > 0)) return json(res, 200, { ok: false, error: '没有 LittleSkin 皮肤兑换券，先完成签到 / 活动任务', status: commStatus(pl, now) });
+      const admin = isAdminWho(who);
+      if (!admin && !(pl.vouchers > 0)) return json(res, 200, { ok: false, error: '没有 LittleSkin 皮肤兑换券，先完成签到 / 活动任务', status: commStatus(pl, now) });
       const tid = Number(b.tid) | 0; if (tid <= 0) return json(res, 400, { ok: false, error: '缺少皮肤 tid' });
-      pl.vouchers = (pl.vouchers | 0) - 1;
-      pl.skins.push({ tid, name: String(b.name || ('LittleSkin #' + tid)).slice(0, 40), at: now });
+      if (!admin) pl.vouchers = (pl.vouchers | 0) - 1;
+      const sname = String(b.name || ('LittleSkin #' + tid)).slice(0, 40);
+      if (!pl.skins.some(x => x && x.tid === tid)) pl.skins.push({ tid, name: sname, at: now });
       commSave();
       return json(res, 200, { ok: true, skin: { tid, name: String(b.name || '').slice(0, 40) }, status: commStatus(pl, now) });
     }
@@ -1279,7 +1293,7 @@ function playerStateView(tok) {
       if (ch) acc.owned = owned;
     }
   } catch (e) {}
-  return { ok: true, rev: d.rev | 0, updatedAt: d.updatedAt || 0, data };
+  return { ok: true, rev: d.rev | 0, updatedAt: d.updatedAt || 0, data, admin: isAdminToken(tok) };
 }
 function playerStateApply(tok, body) {
   const d = playerDocOf(tok);
@@ -1292,13 +1306,13 @@ function playerStateApply(tok, body) {
   d.rev = (d.rev | 0) + 1;
   d.updatedAt = Date.now();
   commSave();
-  return { ok: true, rev: d.rev, updatedAt: d.updatedAt, data: d.data };
+  return { ok: true, rev: d.rev, updatedAt: d.updatedAt, data: d.data, admin: isAdminToken(tok) };
 }
 function playerStateHttp(req, res, url, body) {
   const tok = String((body && (body._t || body.t || body.token)) || url.searchParams.get('t') || url.searchParams.get('token') || req.headers['x-player-token'] || '').trim().slice(0, 128);
   if (!tok) return json(res, 200, { ok: false, error: '缺少玩家身份', data: {} });
   if (req.method === 'POST') return json(res, 200, playerStateApply(tok, body || {}) || { ok: false, error: '无法保存' });
-  return json(res, 200, playerStateView(tok) || { ok: true, rev: 0, updatedAt: 0, data: {} });
+  return json(res, 200, Object.assign(playerStateView(tok) || { ok: true, rev: 0, updatedAt: 0, data: {} }, { admin: isAdminToken(tok) }));
 }
 
 function catAccView(rec, tok) {

@@ -583,14 +583,19 @@ class WardrobeScreen extends FormScreen {
       });
       // 正版玩家皮肤：按名字查（走原来内置的房间服务），一直可用
       this.addField('mojang', x0, yy + 52, W - 54, '正版玩家的皮肤（输入玩家名）', 16, nameOnly);
+      const skinOK = typeof Account !== 'undefined' && Account.has('skin');
       this.widgets.push({
         x: x0 + W - 50,
         y: yy + 52,
         w: 50,
         h: 20,
-        label: () => this.busy ? '…' : '使用',
+        label: () => this.busy ? '…' : (skinOK ? '使用' : '未解锁'),
         enabled: !this.busy,
-        onClick: () => this.useMojang()
+        tip: skinOK ? ['读取正版玩家的皮肤'] : ['给视频三连（点赞 + 投币 + 收藏）后解锁'],
+        onClick: () => {
+          if (!skinOK) { g.ui.open(new UnlockScreen(g, this, '正版玩家皮肤需要给视频三连（点赞 + 投币 + 收藏）')); return; }
+          this.useMojang();
+        }
       });
       // （玩家名由识别码登录决定，这里不放改名输入框了）
     } else if (this.tab === 'cape') {

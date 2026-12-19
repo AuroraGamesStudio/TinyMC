@@ -852,14 +852,13 @@ async function openTutorial(g, m) {
 // on the way (unfollowed, it's asked again). A super administrator, and a page without a room service (a test page),
 // go straight in. Only past this does the 模组 screen open - and give its gift (ModsScreen.takeGift)
 async function modsGate(g, then, parent) {
-  return then(); // 离线包：不要求登录/关注/三连，任何入口直接放行
   const gate = await Account.loadGate();
   if (!gate.requireAccount && !gate.follow && !gate.triple) return then();
   if (!Account.loggedIn) {
     Telemetry.count && Telemetry.count('gate_mods_login');
     return g.ui.open(new LoginScreen(g, () => modsGate(g, then, parent), () => g.ui.open(parent || new TitleScreen(g))));
   }
-  if (Account.data && Account.data.super || Account.has('online')) {
+  if (Account.isAdmin || Account.has('online')) {
     then();
     Account.checkUnlocks(true).catch(() => {});
     return;
@@ -869,11 +868,10 @@ async function modsGate(g, then, parent) {
   } catch (e) {}
   if (Account.has('online')) return then();
   Telemetry.count && Telemetry.count('gate_mods');
-  g.ui.open(new UnlockScreen(g, parent, gate.triple && gate.videos && gate.videos.length ? '模组需要关注 UP 主并给新视频三连（老视频的三连不算）' : '模组需要关注 UP 主', () => modsGate(g, then, parent)));
+  g.ui.open(new UnlockScreen(g, parent, '模组需要关注 UP 主并给视频三连（点赞 + 投币 + 收藏）', () => modsGate(g, then, parent)));
 }
 function openModsScreen(g, parent) {
-  // 离线包：没有 B站账号服务，直接打开模组界面（不弹登录）
-  g.ui.open(new ModsScreen(g, parent));
+  return modsGate(g, () => g.ui.open(new ModsScreen(g, parent)), parent);
 }
 const modNames = ids => ids && ids.length ? ids.map(id => Mods.nameOf(id)).join('、') : '无';
 

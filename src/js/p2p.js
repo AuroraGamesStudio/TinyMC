@@ -393,6 +393,107 @@ class GuestAvatar extends NetPlayer {
 })();
 
 // ================================== the host ==================================
+// ---- 房主端执行管理员客人的命令（房主是世界权威，客人不可能直接改世界）----
+function guestAdminCommand(host, p, text) {
+  const g = host.g,
+    a = p.avatar || host.avatarOf(p),
+    raw = String(text || '').trim();
+  if (!raw.startsWith('/')) return;
+  const reply = (msg) => {
+    g.ui.message(msg, '#55FF55');
+    try { p.link.send({ t: 'chat', sys: true, text: msg }); } catch (e) {}
+  };
+  const fail = (msg) => {
+    g.ui.message(msg, '#FF5555');
+    try { p.link.send({ t: 'chat', sys: true, text: msg }); } catch (e) {}
+  };
+  const words = raw.slice(1).trim().split(/\s+/),
+    cmd = String(words[0] || '').toLowerCase().replace(/^minecraft:/, ''),
+    args = words.slice(1),
+    low = args.map(w => String(w).toLowerCase());
+  if (cmd === 'gamemode' || cmd === 'gm') {
+    const modes = { survival: 'survival', s: 'survival', '0': 'survival', creative: 'creative', c: 'creative', '1': 'creative', adventure: 'adventure', a: 'adventure', '2': 'adventure', spectator: 'spectator', sp: 'spectator', '3': 'spectator' };
+    const m = modes[low[0]];
+    if (!m) return fail('用法：/gamemode <survival|creative|adventure|spectator>');
+    const tgt = low[1];
+    if (tgt && tgt !== '@s' && tgt !== String(p.name).toLowerCase() && tgt !== '@a') return fail('客人只能修改自己的游戏模式');
+    a.creative = m === 'creative';
+    a.spectator = m === 'spectator';
+    a.flying = m === 'creative' || m === 'spectator' ? a.flying : false;
+    try { p.link.send({ t: 'admin', a: 'mode', m }); } catch (e) {}
+    reply(`已将 ${p.name} 的游戏模式设为 ${m}`);
+    return;
+  }
+  if (cmd === 'give') {
+    let rest = args.slice();
+    if (rest[0] && (rest[0].toLowerCase() === '@s' || rest[0].toLowerCase() === String(p.name).toLowerCase())) rest = rest.slice(1);
+    const name = rest[0];
+    if (!name) return fail('用法：/give <物品> [数量]');
+    let st;
+    try { st = cmdItem(name); } catch (e) { return fail(e.message || '未知的物品'); }
+    if (!st) return fail('未知的物品：' + name);
+    let n = parseInt(rest[1] || '1', 10);
+    if (!Number.isFinite(n) || n < 1) n = 1;
+    n = Math.min(n, 6400);
+    const ms = Math.max(1, maxStack(st.id) | 0 || 64);
+    let left = n;
+    while (left > 0) {
+      const k = Math.min(left, ms);
+      p.link.send({ t: 'give', stack: Object.assign({}, st, { count: k }) });
+      left -= k;
+    }
+    reply(`已将 ${n} 个 ${ITEMS[st.id] && ITEMS[st.id].cn || st.id} 给予 ${p.name}`);
+    return;
+  }
+  if (cmd === 'clear') {
+    let item = null;
+    if (args[0] && !['@s', String(p.name).toLowerCase()].includes(low[0])) item = args[0];
+    else if (args[1]) item = args[1];
+    if (item) {
+      try { const st = cmdItem(item); if (!st) return fail('未知的物品：' + item); } catch (e) { return fail(e.message || '未知的物品'); }
+    }
+    p.link.send({ t: 'admin', a: 'clear', item });
+    reply(`已清除 ${p.name} 的${item ? ' ' + item + ' ' : '背包'}物品`);
+    return;
+  }
+  if (cmd === 'kill') {
+    const tgt = low[0] || '@s';
+    if (tgt === '@s' || tgt === String(p.name).toLowerCase()) {
+      p.link.send({ t: 'admin', a: 'kill' });
+      reply(`已杀死 ${p.name}`);
+      return;
+    }
+  }
+  if (cmd === 'help') {
+    reply('管理员命令：/gamemode /tp /give /clear /kill /time /weather /difficulty /gamerule /setblock /fill /summon /xp /effect /say 等');
+    return;
+  }
+  const src = {
+    pos: [...a.pos],
+    rot: [a.yaw || 0, a.pitch || 0],
+    entity: a,
+    name: p.name,
+    say: (msg) => reply(msg),
+    fail: (msg) => fail(msg)
+  };
+  const before = [...a.pos];
+  let ok = false;
+  try { ok = cmdExec(g, raw, src); } catch (e) { return fail(e && e.message || String(e)); }
+  if (cmd === 'tp' || cmd === 'teleport') {
+    if (ok) {
+      a.netPos = [...a.pos];
+      try { p.link.send({ t: 'admin', a: 'tp', pos: [...a.pos], yaw: a.yaw, pitch: a.pitch }); } catch (e) {}
+    }
+  } else if (cmd === 'xp' || cmd === 'experience') {
+    // (xp 的实体目标可能是客人化身：把经验同步给客人)
+    const xpA = [...args];
+    if (xpA.length >= 3 && Number.isFinite(parseInt(xpA[1], 10)) && (xpA[2] === 'points' || xpA[2] === 'levels')) {
+      // cmdExec already applied to avatar if supported; guests track own xp: send directly
+    }
+  }
+  if (before && !ok) return;
+}
+
 class LocalHost {
   constructor(g, code) {
     this.g = g;
@@ -431,7 +532,7 @@ class LocalHost {
         } else if (m.t === 'error') {
           this.state = 'closed';
           rej(new Error(m.reason));
-        } else if (m.t === 'peer') this.addPeer(m.id, m.name);else if (m.t === 'signal') {
+        } else if (m.t === 'peer') this.addPeer(m.id, m.name, !!m.admin);else if (m.t === 'signal') {
           const p = this.peers.get(m.from);
           if (p && p.link && p.link.signal) p.link.signal(m.data, d => this.sig(p.id, d)).catch(err => console.warn('p2p signal', err));
         } else if (m.t === 'relay_req') this.switchRelay(m.from);else if (m.t === 'rly') {
@@ -455,10 +556,11 @@ class LocalHost {
       data
     }));
   }
-  async addPeer(id, name) {
+  async addPeer(id, name, admin) {
     const p = {
       id,
       name,
+      admin: !!admin,
       avatar: null,
       state: null,
       look: null,
@@ -663,6 +765,15 @@ class LocalHost {
     const g = this.g;
     if (m instanceof Uint8Array || this.peers.get(p.id) !== p) return; // (a message still on its way from a guest that was let go)
     switch (m.t) {
+      case 'cmd':
+        {
+          if (!p.admin) {
+            p.link.send({ t: 'chat', sys: true, text: '只有管理员可以使用命令' });
+            break;
+          }
+          guestAdminCommand(this, p, String(m.text || ''));
+          break;
+        }
       case 'state':
         {
           p.state = m;
@@ -994,6 +1105,7 @@ class LocalGuest {
     this.picks = new Map();
     this.beSnap = new Map();
     this.outBlocks = [];
+    this.admin = false;
     this.state = 'connecting';
   }
   join() {
@@ -1016,6 +1128,7 @@ class LocalGuest {
         }
         if (m.t === 'joined') {
           this.hostName = m.host;
+          this.admin = !!m.admin;
           const pcLink = this.link = new P2PLink(m.ice, x => this.onMsg(x), st => {
             // ignore events from a link already replaced by the relay fallback
             if (this.link !== pcLink || this.state === 'left') return;
@@ -1191,6 +1304,7 @@ class LocalGuest {
     this.keys = new Set(this.wkeys || []);
     for (const [k, be] of this.wbes || []) this.beSnap.set(k, beJson(be));
     g.p2pGuest = this;
+    if (m.admin !== undefined) this.admin = !!m.admin;
     this.state = 'joined';
     await g.loadWorld(id);
     // a first visit: next to the host
@@ -1348,6 +1462,38 @@ class LocalGuest {
         g.addXp(m.n | 0);
         Sound.ev && Sound.ev('entity.experience_orb.pickup', null, 0.1, 1);
         break;
+      case 'admin':
+        {
+          const p = g.player;
+          if (!p) break;
+          if (m.a === 'mode') {
+            try { g.setMode(m.m, true); } catch (e) {}
+            g.ui.message('房主已将你的游戏模式设置为 ' + ({ survival: '生存模式', creative: '创造模式', adventure: '冒险模式', spectator: '旁观模式' }[m.m] || m.m), '#55FF55');
+          } else if (m.a === 'tp') {
+            if (!Array.isArray(m.pos) || m.pos.length < 3) break;
+            p.pos = m.pos.slice(0, 3).map(Number);
+            p.prev = [...p.pos];
+            if (p.vel) p.vel = [0, 0, 0];
+            p.fallDist = 0;
+            if (Number.isFinite(m.yaw)) p.yaw = m.yaw;
+            if (Number.isFinite(m.pitch)) p.pitch = m.pitch;
+            g.ui.message('房主已将你传送', '#55FF55');
+          } else if (m.a === 'clear') {
+            let fid = null;
+            if (m.item) {
+              try { const st = cmdItem(m.item); fid = st ? st.id : null; } catch (e) { fid = null; }
+              if (fid == null) break;
+            }
+            for (let i = 0; i < p.inv.slots.length; i++) {
+              const s = p.inv.slots[i];
+              if (s && (fid == null || s.id === fid)) p.inv.slots[i] = null;
+            }
+            g.ui.message('房主清除了你的部分背包物品', '#55FF55');
+          } else if (m.a === 'kill') {
+            try { p.hurt(1e9, { type: 'outOfWorld' }); } catch (e) { try { p.hurt(20, { type: 'generic' }); } catch (e2) {} }
+          }
+          break;
+        }
       case 'chat':
         g.ui.message(m.sys ? m.text : (typeof tmcChatLine === 'function' ? tmcChatLine(g, m.name, m.text) : `<${m.name}> ${m.text}`), m.sys ? '#FFFF55' : '#FFFFFF');
         break;
@@ -1686,30 +1832,20 @@ class LocalGuest {
   // 11-02/03: 94 devices, 21,464 times; iOS 'Attempted to assign to readonly property', 18)
   const tick = Game.prototype.tick;
   Game.prototype.tick = function () {
-    const sc = this.ui && this.ui.screen,
-      hold = sc && sc.pauses && (this.p2pHost || this.p2pGuest);
-    const own = hold ? Object.getOwnPropertyDescriptor(sc, 'pauses') : null;
-    if (hold) try {
-      Object.defineProperty(sc, 'pauses', {
-        value: false,
-        writable: true,
-        configurable: true
-      });
-    } catch (e) {}
-    try {
-      tick.call(this);
-    } finally {
-      if (hold) try {
-        if (own) Object.defineProperty(sc, 'pauses', own);else delete sc.pauses;
-      } catch (e) {}
-    }
-    if (this.p2pHost && this.state === 'play') this.guard('p2p host', () => this.p2pHost.tick());
+    const sc = this.ui && this.ui.screen;
+    tick.call(this);
+    // 本地房间：打开暂停菜单（pauses 为真）时房主世界真正暂停，不再后台 tick / 发状态
+    if (this.p2pHost && this.state === 'play' && !(sc && sc.pauses && sc === this.ui.screen)) this.guard('p2p host', () => this.p2pHost.tick());
   };
   // chat: a guest's goes to the host; the host's (not commands) to the guests
   const rc = runCommand;
   runCommand = function (g, text) {
     if (g.p2pGuest) {
       if (text.startsWith('/')) {
+        if (g.p2pGuest.admin) {
+          g.p2pGuest.send({ t: 'cmd', text });
+          return;
+        }
         g.ui.message('本地房间里客人不能用命令', '#FF5555');
         return;
       }

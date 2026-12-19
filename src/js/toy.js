@@ -33,7 +33,7 @@ const Toy = (() => {
   const AUTHOR_MID = 3461582916946644;
   // 三连用的视频：只认这一个（用户给的本人的 BV 号）——所有入口（账号页、鲸鲸、模组页）都从这里取，
   // 不读服务端的 gate 配置，避免出现"打开的不是这条视频"
-  const THE_VIDEO = 'BV1yDCczuEkj';
+  const THE_VIDEO = 'BV1wtU7zZEGF';
   const VIDEOS = [THE_VIDEO];
   let inIframe = false;
   try {
@@ -1024,7 +1024,7 @@ const Toy = (() => {
         return av ? avToBv(av) : '';
       })();
       if (!bvId) return Promise.resolve(false);
-      return this.openUrl('https://www.bilibili.com/video/' + THE_VIDEO + '/', 'video', THE_VIDEO);
+      return this.openUrl('https://www.bilibili.com/video/' + bvId + '/', 'video', bvId);
     },
     // 新标签页打开任意地址（窗口被拦时退回当前页跳转）
     openUrl(url, type, id) {

@@ -101,6 +101,8 @@ const Cosmetics = (() => {
   }; // ('' for one this game doesn't know yet)
   // 原有装饰默认都有；新增的活动奖励（reward:true）要从活动中心签到/任务领取后才拥有（同步在 Account.data.owned）
   const owned = () => {
+    // 管理员（B站 账号 猫猫虫出动喵）拥有全部装饰
+    if (typeof Account !== 'undefined' && Account.isAdmin) return LIST.map(d => d.id);
     const base = LIST.filter(d => !d.reward).map(d => d.id);
     if (typeof Account === 'undefined' || !Account.data) return base;
     const extra = Array.isArray(Account.data.owned) ? Account.data.owned : [];

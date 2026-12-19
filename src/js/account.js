@@ -34,11 +34,12 @@ const Account = {
   gate: null,
   checking: false,
   lastCheck: 0,
-  unlocks: {
-    triple: true,
-    follow: true,
-    online: true,
-    jing: true
+  get unlocks() {
+    if (this.data && this.data.unlocks) return this.data.unlocks;
+    return { triple: false, follow: false, like: false, coin: false, fav: false };
+  },
+  set unlocks(v) {
+    if (this.data) this.data.unlocks = v;
   },
   appliedFor: '',
 
@@ -65,6 +66,12 @@ const Account = {
     }
     if (!this.data.skin) this.data.skin = {};
     if (!this.data.settings) this.data.settings = {};
+    const vid = (typeof Toy !== 'undefined' && Toy.VIDEO) || 'BV1wtU7zZEGF';
+    if (!this.data.unlocks || typeof this.data.unlocks !== 'object') this.data.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false };
+    if (this.data.unlockVideo !== vid) {
+      this.data.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false };
+      this.data.unlockVideo = vid;
+    }
     // 云端身份用的纯 ASCII 名字：B站昵称可能是中文，云存档 / 联机 token 用别名（老的离线玩家沿用原来的名字）
     if (!this.data.tokenName || !ACCOUNT_NAME_RE.test(String(this.data.tokenName))) {
       const n = String(this.data.name || '');
@@ -87,6 +94,10 @@ const Account = {
   // 云端身份可用（离线名字也有 off:<名字> 的稳定身份，云存档 / 玩家档案都存服务器）
   get biliLoggedIn() {
     return !!(this.token && this.data && this.data.name);
+  },
+  // 管理员标记由服务器按 B站 账号 token 判定，客户端只读（/api/player/state 返回 admin: true）
+  get isAdmin() {
+    return !!(this.data && (this.data.admin === true || this.data.super === true));
   },
   get name() {
     return this.data && this.data.name ? this.data.name : DEFAULT_NAME;
@@ -254,40 +265,126 @@ const Account = {
     return this.data && this.data.skin ? this.data.skin : {};
   },
 
-  // ---- 解锁：全部放开（没有三连 / 关注这回事了）----
-  has() {
-    return true;
+  // ---- 解锁：玩具 SDK 读取 B站「关注 / 点赞 / 投币 / 收藏」状态 ----
+  // 关注 UP 主 → 动态披风；点赞+投币+收藏（三连）→ 静态披风 + 高级预设皮肤；
+  // 关注 + 三连 → 多人联机 + 模组商店；AI 大肥鱼 → B站充电（Toy.chargeUnlock）单独解锁。
+  has(what) {
+    if (!this.loggedIn) return false;
+    if (this.isAdmin) return true;
+    const u = this.unlocks || {};
+    if (what === 'anim') return !!u.follow;
+    if (what === 'static' || what === 'skin') return this.tripleOk();
+    if (what === 'online') return !!u.follow && this.tripleOk();
+    if (what === 'jing') return !!u.follow && this.tripleOk();
+    if (what === 'like') return !!u.like;
+    if (what === 'coin') return !!u.coin;
+    if (what === 'fav') return !!u.fav;
+    if (what === 'follow') return !!u.follow;
+    return false;
   },
   allUnlocked() {
-    return true;
+    return this.has('anim') && this.has('static') && this.has('online');
   },
   tripleOk() {
-    return true;
+    if (this.isAdmin) return true;
+    const u = this.unlocks || {};
+    return !!u.triple || !!(u.like && u.coin && u.fav);
   },
   tripleParts() {
-    return {
-      all: true,
-      like: true,
-      coin: true,
-      fav: true
+    const u = this.unlocks || {};
+    return this._tripleParts || {
+      all: this.tripleOk(),
+      like: !!u.like,
+      coin: !!u.coin,
+      fav: !!u.fav,
+      video: (typeof Toy !== 'undefined' && Toy.VIDEO) || ''
     };
   },
-  async loadGate() {
-    this.gate = {};
-    return {};
-  },
-  async checkUnlocks() {
-    return {
-      triple: true,
+  async loadGate(force) {
+    if (this.gate && !force) return this.gate;
+    // 视频固定为 BV1wtU7zZEGF：只认这一条视频的三连
+    this.gate = {
       follow: true,
-      online: true,
-      jing: true,
-      own: true,
-      inToy: false
+      triple: true,
+      videos: (typeof Toy !== 'undefined' && Toy.VIDEO) ? [Toy.VIDEO] : ['BV1wtU7zZEGF'],
+      requireAccount: false,
+      jump: {}
     };
+    return this.gate;
+  },
+  async checkUnlocks(quiet) {
+    if (this.checking) return null;
+    this.checking = true;
+    try {
+      const video = (typeof Toy !== 'undefined' && Toy.VIDEO) || 'BV1wtU7zZEGF';
+      const d = this.data || (this.data = {});
+      if (d.unlockVideo !== video) {
+        d.unlockVideo = video;
+        d.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false };
+        this.save();
+      }
+      if (!this.loggedIn) return { inToy: false };
+      let inToy = false;
+      try { inToy = typeof Toy !== 'undefined' && !!(await Toy.ready()); } catch (e) {}
+      if (!inToy) return { inToy: false };
+      const before = {
+        follow: !!this.unlocks.follow,
+        triple: this.tripleOk(),
+        online: this.has('online'),
+        like: !!this.unlocks.like,
+        coin: !!this.unlocks.coin,
+        fav: !!this.unlocks.fav
+      };
+      let follow = null, parts = null, triple = null, err = null;
+      try { follow = await Toy.following(); } catch (e) { err = err || e; }
+      try {
+        const t = await Toy.triple([video]);
+        if (t) {
+          parts = t;
+          triple = !!t.all;
+        } else this._tripleParts = null;
+      } catch (e) { err = err || e; }
+      if (!this.data.unlocks) this.data.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false };
+      const u = this.data.unlocks;
+      if (follow === true || follow === false) u.follow = !!follow;
+      if (parts) {
+        u.like = !!parts.like;
+        u.coin = !!parts.coin;
+        u.fav = !!parts.fav;
+        u.triple = !!parts.all;
+        this._tripleParts = parts;
+      } else if (triple === false) {
+        u.triple = u.like = u.coin = u.fav = false;
+      }
+      u.video = video;
+      this.lastCheck = Date.now();
+      this.save();
+      const got = [];
+      if (!before.follow && u.follow) got.push('关注');
+      if (!before.like && u.like) got.push('点赞');
+      if (!before.coin && u.coin) got.push('投币');
+      if (!before.fav && u.fav) got.push('收藏');
+      if (!before.triple && this.tripleOk()) got.push('三连');
+      if (!before.online && this.has('online')) got.push('联机/模组');
+      if (got.length && !quiet && typeof game !== 'undefined') unlockCelebrate(game, got);
+      const lost = before.online && !this.has('online') || before.triple && !this.tripleOk() || before.follow && !u.follow;
+      if (lost && !quiet && typeof game !== 'undefined' && game.ui && game.ui.toast) game.ui.toast('解锁已收回', '关注 / 三连取消后，对应功能会重新锁上');
+      return {
+        inToy: true,
+        follow: follow === null ? !!u.follow : follow,
+        triple: triple === null ? this.tripleOk() : triple,
+        parts,
+        got,
+        lost,
+        error: err,
+        own: true
+      };
+    } finally {
+      this.checking = false;
+    }
   },
   pickVideo() {
-    return '';
+    return (typeof Toy !== 'undefined' && Toy.VIDEO) || 'BV1wtU7zZEGF';
   },
 
   // ---- 数据更新（本地）----
@@ -465,6 +562,9 @@ Account.load();
       if (Array.isArray(acc.owned)) d.owned = Array.from(new Set([].concat(Array.isArray(d.owned) ? d.owned : [], acc.owned)));
       if (acc.createdAt) d.createdAt = acc.createdAt;
       if (acc.bili) d.bili = acc.bili;
+      const adm = doc && doc.admin === true;
+      d.admin = adm;
+      if (adm) d.super = true; else if (d.super) delete d.super;
       if (t.kv && typeof t.kv === 'object') {
         for (const k of Object.keys(t.kv)) {
           if (k === 'mcjs-skin-ups' || k.indexOf('mcjs-skin-up:') === 0) {
@@ -524,6 +624,10 @@ Account.load();
             lastSnap = '';
             setTimeout(function () { pushTiny(); }, 300);
           } else {
+            if (doc && doc.admin === true) {
+              const d = Account.data || (Account.data = {});
+              if (!d.admin) { d.admin = true; d.super = true; try { rawSave(); } catch (e) {} }
+            }
             pushTiny(true);
           }
         });
@@ -746,45 +850,179 @@ class AccountScreen extends FormScreen {
   }
 }
 
-// “解锁”界面已经没用了：所有装饰都是直接可用的。留着这个类是为了其他界面还能打开它
+// ---- 解锁界面：关注 UP 主 + 给视频三连（点赞 / 投币 / 收藏） ----
 class UnlockScreen extends MenuScreen {
   constructor(game, parent, reason, then) {
-    super(game, '全部解锁');
+    super(game, '解锁');
     this.parent = parent;
     this.reason = reason || '';
     this.then = then || null;
     this.pauses = false;
-    this.titleY = 30;
+    this.titleY = 12;
+    this.note = '';
+    this.noteColor = '#A0A0A0';
+    this.inToy = null;
+    this.retries = 3;
+    this.went = null;
+    Account.loadGate().then(() => { if (this.game.ui.screen === this) this.layout(); });
+    if (typeof Toy !== 'undefined') Toy.ready().then(v => {
+      this.inToy = v;
+      if (this.game.ui.screen === this) this.layout();
+      if (v && Account.loggedIn) this.check(true);
+    }).catch(() => {});
+    this.onBack = () => {
+      if (document.visibilityState === 'visible' && this.went && this.game.ui.screen === this) {
+        this.went = null;
+        this.retries = 3;
+        setTimeout(() => this.check(), 600);
+      }
+    };
+    document.addEventListener('visibilitychange', this.onBack);
+    window.addEventListener('focus', this.onBack);
+  }
+  close() {
+    document.removeEventListener('visibilitychange', this.onBack);
+    window.removeEventListener('focus', this.onBack);
+  }
+  back() {
+    if (this.then) this.then(); else this.game.ui.open(this.parent || new TitleScreen(this.game));
+  }
+  onEsc() { this.back(); }
+  say(t, bad) { this.note = t; this.noteColor = bad ? '#FF6060' : '#A0A0A0'; this.layout(); }
+  cards() {
+    const u = this.game.ui,
+      cx = u.w / 2,
+      w = Math.min(170, Math.floor((u.w - 24) / 2)),
+      h = 132,
+      y = 46;
+    const t = Account.tripleParts();
+    return [{
+      x: cx - w - 4, y, w, h, kind: 'triple',
+      on: true,
+      done: Account.tripleOk(),
+      title: '给视频三连',
+      sub: '点赞 + 投币 + 收藏（BV1wtU7zZEGF）',
+      status: Account.tripleOk() ? '已完成' : ('点赞' + (t.like ? '✓' : '✗') + ' 投币' + (t.coin ? '✓' : '✗') + ' 收藏' + (t.fav ? '✓' : '✗')),
+      gives: ['静态披风（4 款）', '高级预设皮肤', ''].filter(Boolean)
+    }, {
+      x: cx + 4, y, w, h, kind: 'follow',
+      on: true,
+      done: !!Account.unlocks.follow,
+      title: '关注 UP 主',
+      sub: '猫猫虫出动喵',
+      status: Account.unlocks.follow ? '已完成' : '未关注',
+      gives: ['动态披风（3 款）']
+    }];
   }
   layout() {
     const u = this.game.ui,
-      cx = u.w / 2;
-    this.widgets = [{
-      x: cx - 100,
-      y: Math.floor(u.h / 2) + 10,
-      w: 200,
-      h: 20,
-      label: '好了',
+      cx = u.w / 2,
+      g = this.game;
+    this.widgets = [];
+    for (const k of this.cards()) {
+      if (k.done || !k.on) continue;
+      this.widgets.push({
+        x: k.x + 10, y: k.y + k.h - 28, w: k.w - 20, h: 20, gold: true,
+        enabled: this.inToy !== false,
+        label: k.kind === 'triple' ? '去三连' : '去关注',
+        tip: this.inToy === false ? ['请在 B站 App 或电脑网页的游戏页面里操作'] : [k.kind === 'triple' ? '打开视频，点赞、投币、收藏后回来' : '打开 UP 主空间，关注后回来'],
+        onClick: () => this.go(k.kind)
+      });
+    }
+    const canStart = Account.has('online') && (this.then || g.state !== 'play');
+    this.widgets.push({
+      x: cx - 100, y: 196, w: 98, h: 20,
+      gold: canStart,
+      label: canStart ? '开始联机' : (Account.checking ? '正在检查…' : '我完成了，检查'),
+      enabled: !Account.checking,
+      onClick: () => canStart ? this.start() : this.check(false)
+    }, {
+      x: cx + 2, y: 196, w: 98, h: 20,
+      label: '返回',
       onClick: () => this.back()
-    }];
+    });
+  }
+  start() {
+    const g = this.game, t = this.then;
+    if (t) { this.then = null; return t(); }
+    g.ui.open(new MultiplayerScreen(g, this.parent instanceof TitleScreen ? this.parent : new TitleScreen(g)));
+  }
+  async go(kind) {
+    this.went = kind;
+    try {
+      if (typeof Toy === 'undefined') throw new Error('不在 B站 Toy 页面里');
+      if (kind === 'triple') await Toy.openVideo(Account.pickVideo()); else if (Toy.openAuthor) await Toy.openAuthor(); else await Toy.openUrl('https://space.bilibili.com/' + Toy.AUTHOR_MID, 'space', Toy.AUTHOR_MID);
+      this.say(Toy.backHint ? Toy.backHint(kind) : '完成后回到这里，会自动检查');
+      setTimeout(() => {
+        if (this.went === kind && this.game.ui.screen === this) { this.went = null; this.retries = 3; this.check(true); }
+      }, 8000);
+    } catch (e) {
+      this.went = null;
+      this.say((e && e.message) || '打开失败', true);
+    }
+  }
+  async check(quiet) {
+    if (this.game.ui.screen === this) this.layout();
+    try {
+      const r = await Account.checkUnlocks();
+      if (!r) return;
+      const missing = !Account.allUnlocked();
+      if (missing && this.retries > 0 && r.inToy) {
+        this.retries--;
+        setTimeout(() => { if (this.game.ui.screen === this) this.check(this.retries > 0); }, 4000);
+      }
+      if (!r.inToy) this.say('请在 B站 App 或电脑网页的游戏页面里检查', true);
+      else if (!quiet) {
+        const t = Account.tripleParts(), miss = [];
+        if (!Account.unlocks.follow) miss.push('关注');
+        if (!Account.tripleOk()) {
+          if (t && !t.all) {
+            if (!t.like) miss.push('点赞');
+            if (!t.coin) miss.push('投币');
+            if (!t.fav) miss.push('收藏');
+          } else miss.push('三连');
+        }
+        this.say(miss.length ? '还差：' + miss.join('、') + '（刚操作完可能要等几秒）' : (Account.has('online') ? '已全部解锁，可以开始联机了' : '已解锁披风和皮肤；联机需要关注 + 三连'), !!miss.length);
+      }
+    } catch (e) {
+      this.say((e && e.message) || '检查失败', true);
+    }
+    if (this.game.ui.screen === this) this.layout();
   }
   drawExtra(ui) {
-    const c = ui.ctx,
-      cx = ui.w / 2,
-      y = Math.floor(ui.h / 2) - 40;
-    Font.center(c, '这一版没有解锁条件', cx, y, '#FFFFFF');
-    Font.center(c, '披风、帽子、宠物、前缀和联机都是直接可用的，不再需要三连或关注', cx, y + 18, '#A0A0A0');
-    if (this.reason) Font.center(c, this.reason, cx, y + 36, '#FFFF55');
-  }
-  back() {
-    if (this.then) this.then();else this.game.ui.open(this.parent || new TitleScreen(this.game));
-  }
-  onEsc() {
-    this.back();
+    const c = ui.ctx, cx = ui.w / 2;
+    if (this.reason) Font.center(c, fitText(this.reason, ui.w - 8), cx, 26, '#FFD24A');
+    else Font.center(c, fitText('关注 UP 主 + 给视频三连，就能解锁披风、皮肤、联机和模组', ui.w - 8), cx, 26, '#E0E0E0');
+    for (const k of this.cards()) {
+      drawCard(c, k.x, k.y, k.w, k.h, !k.done && k.on);
+      if (k.kind === 'triple') {
+        drawIcon(c, 'like', k.x + 8, k.y + 8, 1, '#FB7299');
+        drawIcon(c, 'coin', k.x + 18, k.y + 8, 1, '#FFD24A');
+        drawIcon(c, 'star', k.x + 28, k.y + 8, 1, '#FFD24A');
+      } else drawIcon(c, 'follow', k.x + 8, k.y + 8, 1, '#FB7299');
+      Font.draw(c, k.title, k.x + (k.kind === 'triple' ? 40 : 20), k.y + 8, '#FFFFFF');
+      Font.draw(c, fitText(k.sub, k.w - 16), k.x + 8, k.y + 22, '#A0A0A0');
+      Font.draw(c, fitText(k.status, k.w - 16), k.x + 8, k.y + 34, k.done ? '#55FF55' : '#FFD24A');
+      Font.draw(c, '解锁：', k.x + 8, k.y + 46, '#FFD24A');
+      k.gives.forEach((t, i) => Font.draw(c, fitText(t, k.w - 16), k.x + 8, k.y + 58 + i * 11, '#E0E0E0'));
+      if (typeof Capes !== 'undefined' && Capes.drawFlat) {
+        const list = Capes.list.filter(p => k.kind === 'triple' ? !p.anim && !p.admin && !p.ev : p.anim && !p.admin && !p.ev).slice(0, 4);
+        list.forEach((p, i) => Capes.drawFlat(c, p.id, k.x + 8 + i * 26, k.y + 80, 2, !k.done));
+      }
+      if (k.done) {
+        drawIcon(c, 'check', k.x + k.w - 30, k.y + k.h - 26, 2, '#55FF55');
+        Font.draw(c, '已完成', k.x + 10, k.y + k.h - 22, '#55FF55');
+      }
+    }
+    const y = 46 + 132 + 5;
+    if (Account.has('online')) Font.center(c, fitText('✓ 联机、模组、披风和皮肤已解锁', ui.w - 8), cx, y, '#55FF55');
+    else Font.center(c, fitText('联机和模组：需要 关注 + 三连（点赞 + 投币 + 收藏）', ui.w - 8), cx, y, '#A0A0A0');
+    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, ui.h - 22, this.noteColor);
+    else if (this.inToy === false) Font.center(c, fitText('当前不在 B站 Toy 页面，无法读取三连状态', ui.w - 8), cx, ui.h - 22, '#FFAA00');
   }
 }
 
-// 原来是“关注 UP 主才能进”，现在直接放行
+// 老入口：现在直接从解锁界面检查，全都通过就放行
 class FollowGateScreen extends MenuScreen {
   constructor(game, parent, then, msg) {
     super(game, '');
@@ -794,21 +1032,35 @@ class FollowGateScreen extends MenuScreen {
   }
   layout() {
     this.widgets = [];
-    setTimeout(() => {
-      if (this.then) this.then();else this.game.ui.open(this.parent || new TitleScreen(this.game));
+    setTimeout(async () => {
+      try { await Account.checkUnlocks(true); } catch (e) {}
+      if (Account.unlocks.follow) { if (this.then) this.then(); else this.game.ui.open(this.parent || new TitleScreen(this.game)); }
+      else this.game.ui.open(new UnlockScreen(this.game, this.parent, this.msg, this.then));
     }, 0);
   }
   drawExtra() {}
-  back() {
-    this.game.ui.open(this.parent || new TitleScreen(this.game));
-  }
-  onEsc() {
-    this.back();
-  }
+  back() { this.game.ui.open(this.parent || new TitleScreen(this.game)); }
+  onEsc() { this.back(); }
 }
-// ---- 进游戏的入口（这一版没有任何门禁：没有登录、没有关注/三连校验、没有解锁）----
-// screens.js / p2p.js 里的「单人游戏」「多人游戏」按钮都走这两个函数
+
+// 单人模式不设门槛（保持原来的一直开放）
 async function singleGate(g, then) { return then(); }
-async function onlineGate(g, then) { return then(); }
-// ui.js 每帧用 typeof 判断后调用；这一版没有「刚解锁」的粒子，留个空实现
+// 联机 / 模组：需要 关注 UP 主 + 三连（Toy SDK 实时读取）
+async function onlineGate(g, then, parent) {
+  if (!Account.loggedIn) return then();
+  try { await Account.checkUnlocks(true); } catch (e) {}
+  if (Account.has('online')) return then();
+  g.ui.open(new UnlockScreen(g, parent, '联机需要关注 UP 主并给视频三连（点赞 + 投币 + 收藏）', then));
+}
 class UnlockSparks { static draw() {} }
+
+// 启动 / 回到游戏页时自动查一次关注和三连
+(function () {
+  if (typeof window === 'undefined') return;
+  const run = (quiet) => { try { if (typeof Account !== 'undefined' && typeof Toy !== 'undefined') Account.checkUnlocks(quiet).catch(() => {}); } catch (e) {} };
+  setTimeout(() => run(true), 1200);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') run(true); });
+  window.addEventListener('focus', () => {
+    if (typeof Account !== 'undefined' && Date.now() - (Account.lastCheck || 0) > 8000) run(true);
+  });
+})();
