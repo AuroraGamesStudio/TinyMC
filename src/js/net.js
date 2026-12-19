@@ -1,4 +1,15 @@
 'use strict';
+// 全局文字宽度适配（部分界面会用到；此前漏了定义，drawExtra 里一调就报错）
+if (typeof window !== 'undefined' && typeof window.fitText !== 'function') {
+  window.fitText = function (text, maxW) {
+    var t = String(text == null ? '' : text);
+    try {
+      if (Font.width(t) <= maxW) return t;
+      while (t.length > 1 && Font.width(t + '…') > maxW) t = t.slice(0, -1);
+      return t + '…';
+    } catch (e) { return t; }
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Playing on a vanilla Java server through the proxy (multiplayer/proxy, a WebSocket <-> Java protocol bridge).
@@ -2520,188 +2531,190 @@ class FormScreen extends MenuScreen {
 const nameOnly = v => v.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
 const codeOnly = v => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 
-// 多人游戏: the public rooms (every room on the service is public: anyone may come in), joining one by its
-// invite code, making one, the rooms this browser made
-const GM_CN = {
-  survival: '生存',
-  creative: '创造',
-  adventure: '冒险',
-  spectator: '旁观'
-};
-// text cut to a width (with an ellipsis), for the lists on narrow screens
-const fitText = (t, w) => {
-  t = String(t);
-  if (Font.width(t) <= w) return t;
-  while (t.length && Font.width(t + '…') > w) t = t.slice(0, -1);
-  return t + '…';
-};
-const roomAge = t => {
-  if (!t) return '';
-  const m = Math.floor((Date.now() - t) / 60000);
-  return m < 60 ? `${m} 分钟` : `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
-};
-class MultiplayerScreen extends FormScreen {
+// 多人游戏: the server list, vanilla-like (add / select / double-click or button to join / edit / delete)
+// + local rooms (invite code, create, my room, public local rooms) stay available.
+const TMC_EXT_BUILTIN = { name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' };
+function tmcExtServersLoad(clean) {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem('tmc-ext-servers') || '[]'); } catch (e) { list = []; }
+  if (!Array.isArray(list)) list = [];
+  list = list.filter(x => x && typeof x.addr === 'string' && x.addr.trim() && !(
+    x.addr === TMC_EXT_BUILTIN.addr && (!x.name || x.name === TMC_EXT_BUILTIN.name)
+  ) && x.addr !== 'http://sh.3.frp.one:34054' && x.addr !== 'http://bj.2.frp.one:34054');
+  if (clean) { try { localStorage.setItem('tmc-ext-servers', JSON.stringify(list)); } catch (e) {} }
+  return list;
+}
+function tmcExtServersSave(list) {
+  try { localStorage.setItem('tmc-ext-servers', JSON.stringify(list)); } catch (e) {}
+}
+class PublicRoomsScreen extends MenuScreen {
   constructor(game, parent) {
-    super(game, '多人游戏', parent);
-    const s = game.settings;
-    this.name = typeof Account !== 'undefined' && Account.loggedIn && Account.name || s.netName || 'Steve' + Math.floor(Math.random() * 900 + 100);
-    this.code = RoomService.fromUrl() || '';
-    this.list = null;
-    this.page = 0;
-    this.cap = null;
-    if (!RoomService.base()) this.say(location.protocol === 'http:' ? '没有配置房间服务（js/netconfig.js）：可以用下面的“直接连接”' : '还没有配置联机服务器地址（js/netconfig.js）', true);
-    this.field = this.code ? 'name' : null;
+    super(game, '公开房间', parent);
+    this.parent = parent; this.titleY = 10; this.list = null; this.err = ''; this.page = 0; this.loading = false;
     this.load();
   }
   async load() {
-    if (!RoomService.base()) return;
-    this.loading = true;
-    try {
-      const r = await RoomService.api('/api/public');
-      this.list = (window.__tmcExtRooms ? window.__tmcExtRooms() : []).concat(r.rooms || []);
-      this.cap = r.capacity || null;
-      this.maint = r.maintenance || null;
-    } catch (e) {
-      this.list = (window.__tmcExtRooms ? window.__tmcExtRooms() : []);
-      this.say(e.message, true);
-    }
+    this.loading = true; this.err = '';
+    try { const r = await RoomService.api('/api/public'); this.list = r.rooms || []; }
+    catch (e) { this.list = this.list || []; this.err = e.message || String(e); }
     this.loading = false;
     if (this.game.ui.screen === this) this.layout();
   }
-  rows() {
-    return Math.max(2, Math.floor((this.game.ui.h - 82 - 62) / 24));
-  }
+  back() { this.game.ui.open(this.parent || new MultiplayerScreen(this.game, null)); }
+  onEsc() { this.back(); }
   layout() {
-    const u = this.game.ui,
-      cx = u.w / 2,
-      n = this.rows(),
-      list = this.list || [];
-    this.fields = {};
-    // (logged in: the account's game name, changed in 选项 → 账号)
-    if (!(typeof Account !== 'undefined' && Account.loggedIn)) this.addField('name', cx - 152, 42, 148, '你的名字（英文、数字、下划线）', 16, nameOnly);else this.name = Account.name;
-    this.addField('code', cx + 4, 42, 98, '邀请码', 8, codeOnly);
-    const pages = Math.max(1, Math.ceil(list.length / n));
-    this.page = clamp(this.page, 0, pages - 1);
-    this.widgets = [{
-      x: cx + 106,
-      y: 42,
-      w: 46,
-      h: 20,
-      label: '加入',
-      onClick: () => this.submit()
-    }, {
-      x: cx + 106,
-      y: 66,
-      w: 22,
-      h: 14,
-      label: '<',
-      enabled: this.page > 0,
-      onClick: () => {
-        this.page--;
-        this.layout();
-      }
-    }, {
-      x: cx + 130,
-      y: 66,
-      w: 22,
-      h: 14,
-      label: '>',
-      enabled: this.page < pages - 1,
-      onClick: () => {
-        this.page++;
-        this.layout();
-      }
-    }];
-    list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
-      // (a super administrator goes into a full room too - the service lets it, and the room's server keeps two places)
-      // (the owner too, into their own room - its button blue: the user, 2026-11-01)
-      const full = r.max > 0 && r.players >= r.max,
-        sup = typeof Account !== 'undefined' && !!(Account.data && Account.data.super);
-      const mine = typeof Account !== 'undefined' && !!Account.name && String(r.owner || '').toLowerCase() === Account.name.toLowerCase();
+    const u = this.game.ui, cx = u.w / 2, list = this.list || [];
+    const per = Math.max(3, Math.floor((u.h - 100) / 24));
+    const pages = Math.max(1, Math.ceil(list.length / per));
+    this.per = per; this.page = Math.max(0, Math.min(this.page, pages - 1));
+    this.x0 = Math.min(cx - 160, cx - 80); const W = Math.min(u.w - 20, 320);
+    this.W = W; this.rows = per;
+    this.widgets = [];
+    list.slice(this.page * per, this.page * per + per).forEach((r, i) => {
+      const full = r.max > 0 && r.players >= r.max;
       this.widgets.push({
-        x: cx + 106,
-        y: 84 + i * 24,
-        w: 46,
-        h: 20,
-        label: full && !sup && !mine ? '已满' : '进入',
-        enabled: !full || sup || mine,
-        gold: full && sup && !mine,
-        blue: mine,
-        tip: [r.name, `房主 ${r.owner}，${r.players}/${r.max} 人，${GM_CN[r.gamemode] || ''}`].concat(mine ? ['你的房间：满员了也能进'] : full && sup ? ['满员了，管理员可以进'] : []),
-        onClick: () => (r.ext ? this.joinExternal(r.ext) : this.join(r.code))
-      });
-      // (a super administrator: any room's 管理 - its server stopped, the room deleted, a player banned; the user 11-08)
-      if (sup) this.widgets.push({
-        x: cx + 76,
-        y: 84 + i * 24,
-        w: 28,
-        h: 20,
-        label: '管理',
-        gold: true,
-        tip: ['管理员：关闭这个房间的服务器、删除房间、封禁里面的玩家'],
+        x: cx - W / 2, y: 36 + i * 24, w: W, h: 22,
+        label: fitText(r.name || (r.owner + ' 的世界'), W - 110),
+        tip: ['房主 ' + (r.owner || '?') + ' · ' + (r.players || 1) + '/' + (r.max || 4) + ' 人', '点击进入这个本地房间'],
+        enabled: !full,
         onClick: () => {
-          this.game.ui.hideInput();
-          this.game.ui.open(new AdminRoomScreen(this.game, this, r.code));
+          if (typeof joinLocalRoom === 'function') joinLocalRoom(this.game, r.code, this);
+          else this.game.joinRoom(r.code, Account.loggedIn && Account.name || this.game.settings.netName || 'Player');
         }
       });
     });
-    this.widgets.push({
-      x: cx - 152,
-      y: u.h - 52,
-      w: 98,
-      h: 20,
-      label: '创建房间',
-      onClick: () => this.go(CreateRoomScreen)
-    }, {
-      x: cx - 50,
-      y: u.h - 52,
-      w: 98,
-      h: 20,
-      label: '我的房间',
-      onClick: () => this.go(MyRoomsScreen)
-    }, {
-      x: cx + 52,
-      y: u.h - 52,
-      w: 100,
-      h: 20,
-      label: this.loading ? '正在刷新…' : '刷新列表',
-      onClick: () => {
-        this.list = null;
-        this.layout();
-        this.load();
-      }
-    }, {
-      x: cx - 152,
-      y: u.h - 28,
-      w: 150,
-      h: 20,
-      label: '返回',
-      onClick: () => this.back()
-    });
-    if (location.protocol === 'http:') this.widgets.push({
-      x: cx + 2,
-      y: u.h - 28,
-      w: 150,
-      h: 20,
-      label: '直接连接（局域网）',
-      onClick: () => {
-        this.game.ui.hideInput();
-        this.game.ui.open(new DirectConnectScreen(this.game, this));
-      }
-    });
-    if (this.field) this.focus(this.field);
+    this.widgets.push(
+      { x: cx - 100, y: u.h - 30, w: 94, h: 18, label: this.loading ? '刷新中…' : '刷新', enabled: !this.loading, onClick: () => this.load() },
+      { x: cx + 6, y: u.h - 30, w: 94, h: 18, label: '返回', onClick: () => this.back() }
+    );
+    if (pages > 1) {
+      this.widgets.push({ x: cx - 100, y: u.h - 54, w: 94, h: 18, label: '上一页', enabled: this.page > 0, onClick: () => { this.page--; this.layout(); } },
+        { x: cx + 6, y: u.h - 54, w: 94, h: 18, label: '下一页', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } });
+    }
   }
-  okName() {
-    const n = typeof Account !== 'undefined' && Account.loggedIn && Account.name ? Account.name : nameOnly(this.name);
-    if (n.length < 1) {
-      this.say('先输入名字', true);
-      this.focus('name');
-      return null;
-    } // (one- and two-character Bilibili names too: the service takes 1-16, 2026-11-01)
-    const g = this.game;
-    g.settings.netName = n;
-    g.saveSettings();
-    return n;
+  drawExtra(ui) {
+    const c = ui.ctx, cx = ui.w / 2;
+    if (this.err) Font.center(c, fitText('读取失败：' + this.err, ui.w - 8), cx, 24, '#FF6060');
+    if (this.loading && !this.list) { Font.center(c, '正在读取公开房间…', cx, 60, '#A0A0A0'); return; }
+    if (this.list && !this.list.length) { Font.center(c, '现在还没有公开的本地房间', cx, 60, '#A0A0A0'); Font.center(c, '回多人游戏点「创建房间」开一个吧', cx, 76, '#808080'); }
+  }
+}
+class MultiplayerScreen extends FormScreen {
+  constructor(game, parent) {
+    super(game, '多人游戏', parent);
+    this.titleY = 8;
+    const s = game.settings;
+    this.name = typeof Account !== 'undefined' && Account.loggedIn && Account.name || s.netName || 'Steve' + Math.floor(Math.random() * 900 + 100);
+    this.code = '';
+    this.list = [];
+    this.sel = -1;
+    this.scroll = 0;
+    this._lastClick = 0;
+    this.delSel = -1; this.delAt = 0;
+    this.fields = {};
+    this.field = null;
+    this.note = ''; this.noteColor = '#A0A0A0';
+    this.load();
+  }
+  load() {
+    const raw = tmcExtServersLoad(true);
+    this.list = raw.map(x => ({ name: x.name || x.addr, addr: x.addr, ext: x.addr, code: x.addr }));
+    if (this.sel >= this.list.length) this.sel = this.list.length - 1;
+    if (this.sel < 0 && this.list.length) this.sel = 0;
+    this.layout();
+    return Promise.resolve();
+  }
+  rows() { return Math.max(3, this.maxRows || 10); }
+  say(t, bad) { this.note = String(t || ''); this.noteColor = bad ? '#FF6060' : '#A0A0A0'; }
+  back() { this.game.ui.hideInput(); this.game.ui.open(this.parent || new TitleScreen(this.game)); }
+  onEsc() { this.back(); }
+  submit() {
+    const code = codeOnly(this.code);
+    if (code.length < 4) { this.say('输入朋友给你的邀请码，或者从下面的公开房间选一个', true); this.focus('code'); return; }
+    this.join(code);
+  }
+  join(code) {
+    return joinLocalRoom(this.game, String(code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(), this);
+  }
+  joinSelected() {
+    const r = this.list[this.sel];
+    if (!r) { this.say('先点一下一个服务器选中它', true); return; }
+    this.joinExternal(r.addr);
+  }
+  openAdd() {
+    this.game.ui.hideInput();
+    this.game.ui.open(new ExternalServerScreen(this.game, this));
+  }
+  openEdit() {
+    const r = this.list[this.sel];
+    if (!r) { this.say('先点一下一个服务器选中它', true); return; }
+    this.game.ui.hideInput();
+    this.game.ui.open(new ExternalServerScreen(this.game, this, { name: r.name, addr: r.addr }));
+  }
+  deleteSelected() {
+    const r = this.list[this.sel];
+    if (!r) return;
+    const now = performance.now();
+    if (!(this.delSel === this.sel && now - this.delAt < 3500)) {
+      this.delSel = this.sel; this.delAt = now; this.layout(); return;
+    }
+    tmcExtServersSave(tmcExtServersLoad(true).filter(x => x.addr !== r.addr));
+    this.delSel = -1; this.sel = -1;
+    this.list = [];
+    this.load();
+    this.say('已删除服务器：' + r.name);
+  }
+  refresh() {
+    this.load();
+    this.say('已刷新服务器列表');
+    try { if (this.refreshExtLive) this.refreshExtLive(); } catch (e) {}
+  }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2;
+    const W = Math.min(Math.max(250, u.w - 24), 340);
+    this.W = W; this.x0 = Math.floor(cx - W / 2);
+    this.listY = 34; this.rowH = 24;
+    const roomY = u.h - 80;
+    this.listBottom = u.h - 136;
+    this.maxRows = Math.max(3, Math.floor((this.listBottom - this.listY) / this.rowH));
+    if (this.scroll > Math.max(0, this.list.length - this.maxRows)) this.scroll = Math.max(0, this.list.length - this.maxRows);
+    this.fields = {};
+    const fw = Math.floor(W * 0.22);
+    this.addField('code', this.x0, roomY, fw, '本地邀请码', 12, v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12));
+    const joinX = this.x0 + fw + 4, joinW = Math.floor(W * 0.13);
+    const createX = joinX + joinW + 4, createW = Math.floor(W * 0.2);
+    const myX = createX + createW + 4, myW = Math.floor(W * 0.19);
+    const pubX = myX + myW + 4, pubW = this.x0 + W - pubX;
+    const addW = Math.floor(W * 0.23), editW = Math.floor(W * 0.18), delW = Math.floor(W * 0.18);
+    const addX = this.x0, editX = addX + addW + 4, delX = editX + editW + 4, refX = delX + delW + 4, refW = this.x0 + W - refX;
+    this.widgets = [{
+      x: this.x0, y: u.h - 110, w: W, h: 20, gold: this.sel >= 0,
+      label: this.sel >= 0 ? '进入选中的服务器' : '进入选中的服务器（先选一个）',
+      enabled: this.sel >= 0,
+      onClick: () => this.joinSelected()
+    }, {
+      x: addX, y: u.h - 54, w: addW, h: 18, label: '添加服务器', onClick: () => this.openAdd()
+    }, {
+      x: editX, y: u.h - 54, w: editW, h: 18, label: '编辑', enabled: this.sel >= 0, onClick: () => this.openEdit()
+    }, {
+      x: delX, y: u.h - 54, w: delW, h: 18,
+      label: () => (this.delSel === this.sel && this.sel >= 0) ? '确认删除?' : '删除',
+      enabled: this.sel >= 0, onClick: () => this.deleteSelected()
+    }, {
+      x: refX, y: u.h - 54, w: refW, h: 18, label: '刷新', onClick: () => this.refresh()
+    }, {
+      x: joinX, y: roomY, w: joinW, h: 18, label: '加入', onClick: () => this.submit()
+    }, {
+      x: createX, y: roomY, w: createW, h: 18, label: '创建房间', onClick: () => this.go(CreateRoomScreen)
+    }, {
+      x: myX, y: roomY, w: myW, h: 18, label: '我的房间', onClick: () => this.go(MyRoomsScreen)
+    }, {
+      x: pubX, y: roomY, w: pubW, h: 18, label: '公开房间',
+      onClick: () => { this.game.ui.hideInput(); this.game.ui.open(new PublicRoomsScreen(this.game, this)); }
+    }, {
+      x: this.x0, y: u.h - 30, w: 84, h: 18, label: '返回', onClick: () => this.back()
+    }];
+    if (this.field === 'code' && this.fields.code) this.focus('code');
   }
   go(Cls) {
     const n = this.okName();
@@ -2709,51 +2722,71 @@ class MultiplayerScreen extends FormScreen {
     this.game.ui.hideInput();
     this.game.ui.open(new Cls(this.game, this, n));
   }
-  join(code) {
-    const n = this.okName();
-    if (!n || !RoomService.base()) return;
-    this.game.ui.hideInput();
-    this.game.joinRoom(code, n);
+  okName() {
+    const n = typeof Account !== 'undefined' && Account.loggedIn && Account.name ? Account.name : nameOnly(this.name);
+    if (!n || n.length < 1) { this.say('先输入名字', true); return null; }
+    this.game.settings.netName = n; this.game.saveSettings();
+    return n;
   }
-  submit() {
-    const code = codeOnly(this.code);
-    if (code.length < 4) {
-      this.say('输入朋友给你的邀请码，或者从下面的公开房间里选一个', true);
-      this.focus('code');
-      return;
+  mouseDown(ui, mx, my, b) {
+    if (mx >= this.x0 && mx < this.x0 + this.W && my >= this.listY && my < this.listBottom) {
+      const idx = Math.floor((my - this.listY) / this.rowH) + this.scroll;
+      if (idx >= 0 && idx < this.list.length) {
+        const now = performance.now();
+        if (this.sel === idx && now - this._lastClick < 420) {
+          this._lastClick = 0;
+          this.joinExternal(this.list[idx].addr);
+          return;
+        }
+        this.sel = idx; this.delSel = -1; this._lastClick = now;
+        this.layout();
+        return;
+      }
     }
-    this.join(code);
+    super.mouseDown(ui, mx, my, b);
+  }
+  wheel(ui, dy) {
+    const max = Math.max(0, this.list.length - this.maxRows);
+    if (max > 0) { this.scroll = clamp(this.scroll + Math.sign(dy), 0, max); this.layout(); }
   }
   drawExtra(ui) {
-    const c = ui.ctx,
-      cx = ui.w / 2,
-      n = this.rows(),
-      list = this.list || [];
-    const nt = this.note;
-    this.note = '';
+    const c = ui.ctx, u = ui.w, cx = u / 2, W = this.W, x0 = this.x0;
+    const nt = this.note; this.note = '';
     this.drawFields(ui);
-    this.note = nt; // (the note goes above the buttons, below)
-    if (typeof Account !== 'undefined' && Account.loggedIn) {
-      Font.draw(c, '你的名字', cx - 152, 31, '#A0A0A0');
-      Font.draw(c, fitText(Account.name, 146), cx - 150, 48, '#FFFFFF');
+    this.note = nt;
+    // server list panel
+    c.fillStyle = 'rgba(0,0,0,0.35)';
+    c.fillRect(x0, this.listY, W, this.listBottom - this.listY);
+    c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 1;
+    c.strokeRect(x0 + 0.5, this.listY + 0.5, W - 1, this.listBottom - this.listY - 1);
+    if (!this.list.length) {
+      Font.center(c, '还没有添加服务器', cx, this.listY + 42, '#A0A0A0');
+      Font.center(c, '点下方「添加服务器」添加原版或联机服务器', cx, this.listY + 58, '#808080');
     }
-    Font.draw(c, '公开房间' + (list.length ? `（${list.length}）` : ''), cx - 152, 69, '#FFFFFF');
-    if (this.maint) Font.draw(c, this.maint, cx - 80, 69, '#FF5555');
-    if (!this.list) Font.center(c, '正在读取公开房间…', cx, 100, '#A0A0A0');else if (!list.length) Font.center(c, '现在还没有公开房间，创建一个吧', cx, 100, '#A0A0A0');
-    list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
-      const y = 84 + i * 24,
-        run = r.state !== 'stopped';
-      c.fillStyle = 'rgba(0,0,0,0.35)';
-      c.fillRect(cx - 152, y, 254, 20);
-      const tw = typeof Account !== 'undefined' && Account.data && Account.data.super ? 222 : 248; // (room for 管理)
-      Font.draw(c, fitText(r.name, tw), cx - 149, y + 2, '#FFFFFF');
-      const cnt = r.max > 0 ? `${r.players}/${r.max} 人` : '人数查询中…';
-      const st = run ? `${cnt} · ${GM_CN[r.gamemode] || ''} · ${roomAge(r.started)}` : `休息中 · 最多 ${r.max} 人 · ${GM_CN[r.gamemode] || ''}`;
-      Font.draw(c, fitText(`房主 ${r.owner} · ${st}`, tw), cx - 149, y + 11, run ? '#90C890' : '#909090');
+    const slice = this.list.slice(this.scroll, this.scroll + this.maxRows);
+    slice.forEach((r, i) => {
+      const idx = i + this.scroll, y = this.listY + i * this.rowH;
+      if (idx === this.sel) {
+        c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(x0 + 1, y + 1, W - 2, this.rowH - 2);
+        c.strokeStyle = 'rgba(255,255,255,0.85)'; c.strokeRect(x0 + 1.5, y + 1.5, W - 3, this.rowH - 3);
+      } else if (i % 2) {
+        c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(x0 + 1, y + 1, W - 2, this.rowH - 2);
+      }
+      const nm = String(r.name || r.addr);
+      Font.draw(c, fitText(nm, W - 16), x0 + 7, y + 3, idx === this.sel ? '#FFFFFF' : '#E0E0E0');
+      Font.draw(c, fitText(String(r.addr || ''), W - 16), x0 + 7, y + 13, '#909090');
     });
-    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, ui.h - 62, this.noteColor);
+    if (this.list.length > this.maxRows) {
+      const barH = Math.max(12, Math.floor((this.listBottom - this.listY) * this.maxRows / this.list.length));
+      const barY = this.listY + Math.floor((this.listBottom - this.listY - barH) * this.scroll / Math.max(1, this.list.length - this.maxRows));
+      c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(x0 + W - 4, barY, 2, barH);
+    }
+    Font.draw(c, '服务器' + (this.list.length ? '（' + this.list.length + '）' : ''), x0, 22, '#FFFFFF');
+    Font.draw(c, '单击选中 · 双击进入', x0 + W - 116, 22, '#808080');
+    if (this.note) Font.center(c, fitText(this.note, u - 8), cx, ui.h - 123, this.noteColor);
   }
 }
+
 class CreateRoomScreen extends FormScreen {
   constructor(game, parent, name) {
     super(game, '创建新房间', parent);
@@ -5444,11 +5477,12 @@ Game.prototype.requestMode = function (m) {
   } catch (e) {}
 
   class ExternalServerScreen extends FormScreen {
-    constructor(game, parent) {
-      super(game, '添加服务器');
+    constructor(game, parent, edit) {
+      super(game, edit ? '编辑服务器' : '添加服务器');
       this.parent = parent; this.titleY = 20;
-      this.host = '';
-      this.sname = '';
+      this.edit = edit || null;
+      this.host = edit && edit.addr ? String(edit.addr) : '';
+      this.sname = edit && edit.name ? String(edit.name) : '';
       try { this.resPack = localStorage.getItem('tmc-ext-pack') || '询问'; } catch (e) { this.resPack = '询问'; }
       var nm = '';
       try { if (typeof Account !== 'undefined' && Account.loggedIn && Account.name) nm = String(Account.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16); } catch (e) {}
@@ -5469,14 +5503,17 @@ Game.prototype.requestMode = function (m) {
       var h = this.parseHost();
       if (!h.host) { this.say('请输入服务器地址', true); return; }
       var raw = String(this.host || '').trim(), name = String(this.sname || '').trim() || h.full;
-      var list = [];
-      try { list = JSON.parse(localStorage.getItem('tmc-ext-servers') || '[]'); } catch (e) { list = []; }
-      if (!Array.isArray(list)) list = []; else list = list.filter(function (x) { return x && x.addr && x.addr !== 'http://sh.3.frp.one:34054' && x.addr !== 'http://bj.2.frp.one:34054'; });
-      // 默认测试服始终保留在列表里，不能被新添加的服务器顶掉
-      if (!list.some(function (x) { return x && x.addr === 'https://play.catmeowgo.top'; })) list.unshift({ name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' });
-      var i = list.findIndex(function (x) { return x && x.addr === raw; });
+      var list = tmcExtServersLoad(true);
+      var oldAddr = this.edit && this.edit.addr ? this.edit.addr : null;
+      var i = list.findIndex(function (x) { return x && x.addr === (oldAddr || raw); });
+      if (oldAddr && oldAddr !== raw) {
+        var j = list.findIndex(function (x) { return x && x.addr === raw; });
+        if (j >= 0 && j !== i) list.splice(j, 1);
+        if (i > j && j >= 0) i--;
+      }
       if (i >= 0) list[i] = { name: name, addr: raw }; else list.push({ name: name, addr: raw });
-      try { localStorage.setItem('tmc-ext-servers', JSON.stringify(list)); localStorage.setItem(LS_HOST, raw); localStorage.setItem('tmc-ext-last-name', String(this.sname || '')); } catch (e) {}
+      tmcExtServersSave(list);
+      try { localStorage.setItem(LS_HOST, raw); localStorage.setItem('tmc-ext-last-name', String(this.sname || '')); } catch (e) {}
       var p = this.parent;
       try { if (p && p.load) p.load(); p = p || new MultiplayerScreen(this.game); this.game.ui.open(p); } catch (e) {}
     }
@@ -5602,7 +5639,7 @@ Game.prototype.requestMode = function (m) {
     drawExtra(ui) {
       this.drawFields(ui);
       const c = ui.ctx, x = Math.max(8, ui.w / 2 - 150), y = 186;
-      Font.draw(c, '完成后会出现在多人游戏列表，点「进入」直接连接', x, y, '#808080');
+      Font.draw(c, '完成后会出现在多人游戏列表：单击选中，双击或点「进入选中的服务器」连接', x, y, '#808080');
     }
   }
   window.ExternalServerScreen = ExternalServerScreen;
@@ -5674,28 +5711,10 @@ Game.prototype.requestMode = function (m) {
       });
     };
   } catch (e) {}
-  // 多人游戏界面左上角加一个「原版 Java 服」入口
-  try {
-    var _mpLayout = MultiplayerScreen.prototype.layout;
-    MultiplayerScreen.prototype.layout = function () {
-      var r = _mpLayout.call(this);
-      try {
-        var self = this;
-        this.widgets = (this.widgets || []).filter(function (w) { return !(w && w.label === '添加原版服务器'); });
-        this.widgets.push({ x: 4, y: 4, w: 132, h: 22, gold: true, label: '添加原版服务器', tip: ['添加原版 Minecraft Java 服务器 / TinyCat 直连（会记进上面的服务器列表）'], onClick: function () { self.game.ui.hideInput(); self.game.ui.open(new ExternalServerScreen(self.game, self)); } });
-        try { if (this.refreshExtLive) this.refreshExtLive(); } catch (e2) {}
-      } catch (e) {}
-      return r;
-    };
-  } catch (e) {}
+  // （多人游戏界面的服务器列表已改为原版样式：添加/编辑/删除在 MultiplayerScreen 里，这里不再额外注入按钮）
   window.__tmcExtRooms = function () {
-    var exts = [];
-    try { exts = JSON.parse(localStorage.getItem('tmc-ext-servers') || '[]'); } catch (e) { exts = []; }
-    if (!Array.isArray(exts)) exts = [];
-    // 旧 frp 明文地址在 https 页面会被 Mixed Content 拦截，自动升级成 https 域名
-    exts = exts.filter(function (x) { return x && x.addr && !/^http:\/\/(hn|sh\.3|bj\.2)\.frp\.one/i.test(x.addr) && x.addr !== 'http://sh.3.frp.one:34054' && x.addr !== 'http://bj.2.frp.one:34054'; });
-    if (!exts.some(function (x) { return x && x.addr === 'https://play.catmeowgo.top'; })) exts.unshift({ name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' });
-    if (!exts.length) exts = [{ name: 'TinyCat 测试服', addr: 'https://play.catmeowgo.top' }];
+    // 只显示玩家自己添加的服务器（不再内置 TinyCat 测试服）
+    var exts = typeof tmcExtServersLoad === 'function' ? tmcExtServersLoad(true) : [];
     var live = {}; try { live = JSON.parse(localStorage.getItem('tmc-ext-live') || '{}'); } catch (e) { live = {}; }
     return exts.map(function (s, i) { var l = live[s.addr] || {}; return { code: s.addr, name: s.name, owner: '原版服务器', players: l.players || 0, max: l.max || 0, gamemode: 'survival', state: 'running', ext: s.addr }; });
   };

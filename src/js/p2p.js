@@ -2195,13 +2195,7 @@ class LocalRoomStatusScreen extends MenuScreen {
   };
   const ld = MultiplayerScreen.prototype.load;
   MultiplayerScreen.prototype.load = async function () {
-    const r = await ld.call(this);
-    if (this.list && !this.list.length) {
-      this.note = '现在还没有公开房间：点下面的「创建房间」，选一个单人存档就能直接开本地房间';
-      this.noteColor = '#FFFF55';
-      if (this.game.ui.screen === this) this.layout();
-    }
-    return r;
+    return ld.call(this);
   };
 })();
 // 在多人游戏界面直接创建房间：先选一个单人存档（或新建世界），进入世界后自动弹出「开本地房间」邀请码界面

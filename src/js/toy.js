@@ -1015,16 +1015,26 @@ const Toy = (() => {
       }
       return this.navigate(type, id);
     },
-    // 打开视频页：不再经过 Toy SDK 的 navigate（它的 id 类型容易出错、也可能被容器改写），
-    // 直接开一个新标签页/新窗口跳 https://www.bilibili.com/video/<BV>/
-    openVideo(bv) {
+    // 打开视频页：优先走 Toy SDK 的 navigate({type:'video', id:'BV...'})，
+    // App 内会拉起 B站 原生视频页，网页端由 SDK 自己跳转；不在 Toy 容器里时才退回 window.open。
+    async openVideo(bv) {
       const id = String(bv || THE_VIDEO).trim();
       const bvId = /^BV[0-9A-Za-z]{10}$/.test(id) ? id : (() => {
         const av = /^\d+$/.test(id) ? Number(id) : bvToAv(id);
         return av ? avToBv(av) : '';
       })();
-      if (!bvId) return Promise.resolve(false);
-      return this.openUrl('https://www.bilibili.com/video/' + bvId + '/', 'video', bvId);
+      if (!bvId) return false;
+      const url = 'https://www.bilibili.com/video/' + bvId + '/';
+      try { localStorage.setItem('mcjs-nav', JSON.stringify({ t: Date.now(), type: 'video', id: bvId })); } catch (e) {}
+      try {
+        await this.navigate('video', bvId);
+        if (typeof Telemetry !== 'undefined' && Telemetry.event) Telemetry.event('nav_sdk', { type: 'video', id: bvId });
+        return true;
+      } catch (e) {
+        // 不在 Toy 页面 / SDK 不可用：退回原来的新窗口打开
+        if (typeof Telemetry !== 'undefined' && Telemetry.event) Telemetry.event('nav_fallback', { type: 'video', id: bvId, err: String((e && e.type) || e) });
+        return this.openUrl(url, 'video', bvId);
+      }
     },
     // 新标签页打开任意地址（窗口被拦时退回当前页跳转）
     openUrl(url, type, id) {
