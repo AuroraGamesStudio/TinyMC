@@ -690,14 +690,36 @@ const Toy = (() => {
     },
     // {nickname, avatar, toyOpenId}
     async profile() {
-      // (30 s: the first call waits on Bilibili's data-consent window)
+      const norm = d => {
+        const x = d && d.data && (d.data.uname || d.data.nickname || d.data.face || d.data.toyOpenId || d.data.toy_open_id) ? d.data : (d || {});
+        return {
+          nickname: x.uname || x.nickname || '',
+          avatar: x.face || x.avatar || '',
+          toyOpenId: x.toyOpenId || x.toy_open_id || ''
+        };
+      };
+      if (mock) {
+        const d = await call('getUserProfile', {}, 180000);
+        last.profile = d;
+        return norm(d);
+      }
+      // 官方 SDK 的 web 通道（toy-sdk.js）在父页返回 not_logged_in 等错误响应时不一定能回调到 Promise，
+      // 直接走宿主协议（toy-host.js 会弹授权框 / 返回资料 / 返回明确错误），并带超时
+      if (inIframe) {
+        if (!meta) {
+          try { window.parent.postMessage({ ns: NS, type: 'ready' }, '*'); } catch (e) {}
+          await new Promise(r => setTimeout(r, 1200));
+        }
+        if (meta) {
+          const d = await hostCall('getUserProfile', {}, 180000);
+          last.profile = d;
+          return norm(d);
+        }
+        throw new ToyError('unsupported', '没有收到 B站 Toy 宿主回应，请重开页面或在 B站 Toy 页面里授权');
+      }
       const d = await call('getUserProfile', {}, 180000);
       last.profile = d;
-      return {
-        nickname: d.uname || d.nickname || '',
-        avatar: d.face || d.avatar || '',
-        toyOpenId: d.toyOpenId || d.toy_open_id || ''
-      };
+      return norm(d);
     },
     // true / false, or null where it can't be known (an external mobile browser)
     async following() {

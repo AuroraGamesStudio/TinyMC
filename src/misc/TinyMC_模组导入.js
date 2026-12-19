@@ -1422,20 +1422,8 @@
       this.note = '';
       this.noteColor = '#A0A0A0';
       this.busy = false;
+      // 不在打开界面时自动弹 B站 授权框：由玩家点「B站 登录」后再请求授权，避免授权框超时后点「接受」无反应
       this.layout();
-      // 如果就在 B站 官方 Toy 页面里（能直接拿到授权资料）：不用跳转，自动用 B站 信息登录
-      var self = this;
-      try {
-        if (typeof Toy !== 'undefined' && window.toy && window.top !== window) {
-          var pr = Toy.profile();
-          if (pr && pr.catch) pr.catch(function () {});
-          Promise.race([pr, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, 2500); })]).then(function (p) {
-            if (p && p.nickname) {
-              try { Account.useBiliProfile(p); self.enter(); } catch (e) {}
-            }
-          }).catch(function () {});
-        }
-      } catch (e) {}
     }
     layout() {
       var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
@@ -2069,7 +2057,7 @@
   G.toyLogin = function () {
     var self = this;
     if (typeof Toy === 'undefined' || !Toy || typeof Toy.profile !== 'function') { this.say('当前不在 B站 Toy 页面里', true); return; }
-    this.say('正在等待 B站 授权（在弹出的授权框里点「接受」）…');
+    this.say('正在等待 B站 授权：请在弹出的授权框里先勾选「我已阅读并同意…」，再点「接受」');
     var pr = null;
     try { pr = Toy.profile(); } catch (e) {}
     if (!pr) { this.say('B站 登录不可用', true); return; }
@@ -2080,7 +2068,7 @@
       try { self.game.ui.hideInput(); } catch (e) {}
       self.game.ui.open(new window.CodeResultScreen(self.game));
     }, function (e) {
-      self.say('B站 登录没有完成：' + ((e && e.message) || e), true);
+      self.say('B站 登录没有完成：' + ((typeof ToyError !== 'undefined' && e instanceof ToyError) ? Toy.explain(e) : ((e && e.message) || e)), true);
       try { if (typeof game !== 'undefined' && game && game.ui.screen === self) self.layout(); } catch (x) {}
     });
   };
@@ -2101,6 +2089,13 @@
       }, {
         x: cx - 124, y: hy + 18, w: 248, h: 20, label: '离线登录（自己起个名字，无云存档）',
         onClick: function () { self.offline(); }
+      }, {
+        x: cx - 124, y: hy + 46, w: 248, h: 20, label: '用识别码登录（SDK 授权失败时备用）',
+        onClick: function () {
+          try {
+            self.game.ui.open(new LoginScreen(self.game, function () { self.enter(); }, function () { self.game.ui.open(self); }));
+          } catch (e) {}
+        }
       }];
       return;
     }
@@ -2460,7 +2455,7 @@
   G.toyLogin = function () {
     var self = this;
     if (typeof Toy === 'undefined' || !Toy || typeof Toy.profile !== 'function') { this.say('当前不在 B站 Toy 页面里', true); return; }
-    this.say('正在等待 B站 授权（在弹出的授权框里点「接受」）…');
+    this.say('正在等待 B站 授权：请在弹出的授权框里先勾选「我已阅读并同意…」，再点「接受」');
     var pr = null;
     try { pr = Toy.profile(); } catch (e) {}
     if (!pr) { this.say('B站 登录不可用', true); return; }
@@ -2471,7 +2466,7 @@
       try { self.game.ui.hideInput(); } catch (e) {}
       self.game.ui.open(new window.CodeResultScreen(self.game));
     }, function (e) {
-      self.say('B站 登录没有完成：' + ((e && e.message) || e), true);
+      self.say('B站 登录没有完成：' + ((typeof ToyError !== 'undefined' && e instanceof ToyError) ? Toy.explain(e) : ((e && e.message) || e)), true);
       try { if (typeof game !== 'undefined' && game && game.ui.screen === self) self.layout(); } catch (x) {}
     });
   };
@@ -2492,6 +2487,13 @@
       }, {
         x: cx - 124, y: hy + 18, w: 248, h: 20, label: '离线登录（自己起个名字，无云存档）',
         onClick: function () { self.offline(); }
+      }, {
+        x: cx - 124, y: hy + 46, w: 248, h: 20, label: '用识别码登录（SDK 授权失败时备用）',
+        onClick: function () {
+          try {
+            self.game.ui.open(new LoginScreen(self.game, function () { self.enter(); }, function () { self.game.ui.open(self); }));
+          } catch (e) {}
+        }
       }];
       return;
     }

@@ -18,7 +18,10 @@ const Sound = {
   },
   init() {
     if (this.ctx) {
-      if (this.idle) this.wake();else if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.idle) this.wake();
+      if (this.ctx.state !== 'running') {
+        try { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+      }
       return;
     }
     // iPhones: web audio follows the ring / silent switch unless the page says it plays media (iOS 16.4+), or plays
@@ -56,6 +59,37 @@ const Sound = {
   setVolume(v) {
     this.volume = v;
     if (this.sfx) this.sfx.gain.value = v;
+  },
+  // 在 iframe（B站 Toy 页面）里，浏览器可能把 AudioContext 挂起，直到 iframe 内出现真实用户手势。
+  // 在 window 捕获阶段监听第一次点击/触摸/按键，立刻 resume + 播放一个采样静音，避免菜单音效静音。
+  armUnlock() {
+    if (this._unlockArmed) return;
+    this._unlockArmed = true;
+    const kick = () => {
+      try {
+        if (!this.ctx) { this.init(); return; }
+        if (this.idle === 'hidden' && document.visibilityState === 'visible') this.wake();
+        if (this.unmute) {
+          try { const ap = this.unmute.play(); if (ap && ap.catch) ap.catch(() => {}); } catch (e) {}
+        }
+        if (this.ctx.state !== 'running') {
+          const p = this.ctx.resume();
+          if (p && p.catch) p.catch(() => {});
+          try {
+            const b = this.ctx.createBuffer(1, 1, 22050), src = this.ctx.createBufferSource();
+            src.buffer = b;
+            src.connect(this.ctx.destination);
+            src.start(0);
+          } catch (e) {}
+        }
+      } catch (e) {}
+    };
+    ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown'].forEach(ev => {
+      try { window.addEventListener(ev, kick, { capture: true, passive: true }); } catch (e) { try { window.addEventListener(ev, kick, true); } catch (e2) {} }
+    });
+    try {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
+    } catch (e) {}
   },
   // spatial output node
   out(pos, vol = 1) {
@@ -950,3 +984,4 @@ Object.assign(Sound, {
     if (!this.ev(open ? 'block.chest.open' : 'block.chest.close', pos, 0.5, Math.random() * 0.1 + 0.9)) this.door(pos, open);
   };
 })();
+try { Sound.armUnlock(); } catch (e) {}
