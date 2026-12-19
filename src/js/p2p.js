@@ -1831,9 +1831,12 @@ class LocalRoomStatusScreen extends MenuScreen {
       cw.tip = ['从多人游戏界面直接选一个单人存档开本地房间（P2P 直连，最多 4 人）'];
     }
     const mw = (this.widgets || []).find(w => w.label === '我的房间');
-    if (mw) mw.onClick = () => this.game.ui.open(new ConfirmScreen(this.game, '我的房间',
-      '本地房间开在你的世界里：进入世界后按 Esc →「房间…」可以看到邀请码、在场的人，也能把人请出去或关掉房间。',
-      '知道了', () => {}));
+    if (mw) mw.onClick = () => {
+      if (this.game.p2pHost) return this.game.ui.open(new LocalRoomStatusScreen(this.game, this));
+      this.game.ui.open(new ConfirmScreen(this.game, '我的房间',
+        '本地房间开在你的世界里：开好后在游戏里按 Esc →「房间…」可以看到邀请码、在场的人，也能把人请出去或关掉房间。还没开的话，点「创建房间」选一个存档就能直接开。',
+        '知道了', () => {}));
+    };
   };
   const ld = MultiplayerScreen.prototype.load;
   MultiplayerScreen.prototype.load = async function () {
@@ -1942,7 +1945,15 @@ setInterval(() => {
   try {
     const g = typeof game !== 'undefined' ? game : window.game;
     if (!g || !hostAfterLoadPending(g)) return;
-    if (g.state !== 'play' || !g.world || !g.worldMeta) return;
+    if (g.state !== 'play') {
+      // 选了缺模组的存档、或退回普通列表/模组页时清掉待办，避免之后进入其它世界误弹开房界面
+      try {
+        const sc = g.ui && g.ui.screen, cn = sc && sc.constructor && sc.constructor.name;
+        if (cn === 'ConfirmScreen' || cn === 'ModsScreen' || (cn === 'WorldListScreen' && !sc.hostMode)) clearHostAfterLoad(g);
+      } catch (e) {}
+      return;
+    }
+    if (!g.world || !g.worldMeta) return;
     clearHostAfterLoad(g);
     if (g.p2pHost || g.p2pGuest || g.net) return;
     const sc = new LocalRoomScreen(g, new PauseScreen(g));

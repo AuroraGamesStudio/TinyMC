@@ -254,6 +254,7 @@
     }
     reload() {
       try { sessionStorage.setItem('tmc-resume-mod', 'store'); } catch (e2) {}
+      try { localStorage.setItem('tmc-resume-mod-ls', JSON.stringify({ v: 'store', t: Date.now() })); } catch (e2) {}
       location.reload();
     }
     back() { this.game.ui.open(this.parent); }
@@ -348,7 +349,11 @@
       var self = this, bw = Math.min(100, Math.floor((W - 8) / 3)), x0 = Math.floor(cx - (bw * 3 + 8) / 2);
       this.widgets = [{
         x: x0, y: u.h - 30, w: bw, h: 20, label: '重新加载生效',
-        onClick: function () { try { sessionStorage.setItem('tmc-resume-mod', 'mine'); } catch (e2) {} location.reload(); }
+        onClick: function () {
+          try { sessionStorage.setItem('tmc-resume-mod', 'mine'); } catch (e2) {}
+          try { localStorage.setItem('tmc-resume-mod-ls', JSON.stringify({ v: 'mine', t: Date.now() })); } catch (e2) {}
+          location.reload();
+        }
       }, {
         x: x0 + bw + 4, y: u.h - 30, w: bw, h: 20, label: '模组商店',
         onClick: function () { self.game.ui.open(new ModStoreScreen(self.game, self)); }
@@ -1470,9 +1475,14 @@
       if (typeof game === 'undefined' || !game || !game.ui || game.state !== 'title') return;
       if (!(game.ui.screen instanceof TitleScreen)) return;
       try {
-        var res = sessionStorage.getItem('tmc-resume-mod');
+        var res = null;
+        try { res = sessionStorage.getItem('tmc-resume-mod'); sessionStorage.removeItem('tmc-resume-mod'); } catch (e) {}
+        try {
+          var lr = JSON.parse(localStorage.getItem('tmc-resume-mod-ls') || 'null');
+          localStorage.removeItem('tmc-resume-mod-ls');
+          if (!res && lr && lr.v && lr.t && Date.now() - lr.t < 90000) res = lr.v;
+        } catch (e) {}
         if (res) {
-          sessionStorage.removeItem('tmc-resume-mod');
           if (res === 'store' && window.ModStoreScreen) { game.ui.open(new window.ModStoreScreen(game, null)); return; }
           if (res === 'mine' && window.MyModsScreen) { game.ui.open(new window.MyModsScreen(game, null)); return; }
         }
@@ -3833,4 +3843,14 @@
     }
     return r;
   };
+  if (WorldListScreen.prototype.drawExtra) {
+    var wdraw = WorldListScreen.prototype.drawExtra;
+    WorldListScreen.prototype.drawExtra = function (ui) {
+      var r = wdraw.call(this, ui);
+      if (this.hostMode && this.worlds && !this.worlds.length) {
+        try { Font.center(ui.ctx, '还没有单人存档：点下面「创建新的世界」直接开一个房间', ui.w / 2, (this.listTop + this.listBottom) / 2, '#A0A0A0'); } catch (e) {}
+      }
+      return r;
+    };
+  }
 })();
