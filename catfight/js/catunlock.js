@@ -32,6 +32,7 @@
 
   /* ---------- 2. 账号门槛：身份 / 关注 / 三连 / 视频 全部放行 ---------- */
   var A = (typeof Account !== 'undefined') ? Account : null;
+  var catPreferredName = '', catPreferredId = '';
   if (A) {
     var OPEN = { follow: false, triple: false, videos: [], aiVideos: [], jump: {}, requireAccount: false };
     A.gate = OPEN;
@@ -64,6 +65,8 @@
         try { rawAcc = JSON.parse(localStorage.getItem(lastKey) || 'null'); } catch (e) {}
         var tokName = String(tm.tokenName || tm.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16) || 'Player';
         var wantTok = 'off:' + tokName;
+        catPreferredName = String(tm.name || '').slice(0, 16);
+        catPreferredId = tokName;
         if (!rawAcc || rawAcc.token !== wantTok || !rawAcc.account || rawAcc.account.name !== tm.name) {
           var prev = (rawAcc && rawAcc.account) || {};
           var sk = Object.assign({}, prev.skin || {}, tm.skin || {});
@@ -110,6 +113,23 @@
     try {
       var rawLoad = A.load && A.load.bind(A);
       if (rawLoad) { A.load = function () { var r = rawLoad(); ensureLocal(); return r; }; }
+    } catch (e) {}
+    // 上游 /api/account/me 等回包可能只带回 tokenName；TinyMC 的显示名优先
+    try {
+      var rawTook = A.took && A.took.bind(A);
+      if (rawTook) {
+        A.took = function (t) {
+          var r = rawTook(t);
+          try {
+            if (catPreferredName && A.data && A.data.name !== catPreferredName) {
+              A.data.name = catPreferredName;
+              if (catPreferredId) A.data.id = catPreferredId;
+              try { localStorage.setItem('mcjs-account', JSON.stringify({ token: A.token, account: A.data, offline: A.offline, bili: A.bili })); } catch (e) {}
+            }
+          } catch (e) {}
+          return r;
+        };
+      }
     } catch (e) {}
     // 持续补齐：Account.load 之后、以及任何一次刷新都会重新落一次
     setInterval(ensureLocal, 1000);
@@ -466,6 +486,7 @@
           A.data = A.data || {};
           A.data.name = nm; A.data.super = 1; A.data.bv = 1;
           var idn = tk.indexOf('off:') === 0 ? tk.slice(4) : (A.data.id || '');
+          catPreferredName = nm; catPreferredId = idn;
           if (idn) A.data.id = idn;
           try { delete A.data.local; } catch (e) {}
           A.data.unlocks = { follow: true, triple: true };
@@ -478,6 +499,7 @@
           try { if (window.__catUpdateNameEverywhere) window.__catUpdateNameEverywhere(nm); } catch (e) {}
           if (_rawSave) _rawSave(); else if (A.save) A.save();
           postAccount();
+          try { A.api('/api/account/update', { name: nm, id: idn, super: 1 }).catch(function () {}); } catch (e) {}
         } catch (e) {}
       } else if (d.type === 'cf-request-account') {
         postAccount();
