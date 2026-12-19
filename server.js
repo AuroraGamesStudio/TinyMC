@@ -1806,30 +1806,61 @@ const server = http.createServer(async (req, res) => {
       return json(res, 404, { error: e.message || '查不到这个正版玩家的皮肤' });
     }
   }
-  if (p === '/api/code/register' || p === '/api/code/lookup') {
+  if (p === '/api/code/register' || p === '/api/code/lookup' || p === '/api/code/ensure') {
     let raw = Buffer.alloc(0);
     try { raw = await readBody(req, 65536); } catch (e) {}
     const b = jsonBody(raw) || {};
     const cs = idcodeLoad();
     const code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (p === '/api/code/register') {
-      const name = String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
-      const token = String(b.token || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
-      if (!/^[A-Z0-9]{8}$/.test(code)) return json(res, 400, { ok: false, error: '识别码要 8 位字母数字' });
-      if (!name) return json(res, 400, { ok: false, error: '缺少 B站 名称' });
-      if (!/^[A-Za-z0-9_]{3,16}$/.test(token)) return json(res, 400, { ok: false, error: '缺少身份' });
-      const cur = cs.codes[code];
-      if (cur && cur.token !== token) {
-        // 撞码（另一个账号占了同一个码）：给这个账号换一个新码
-        let nc = '';
-        for (let i = 0; i < 30; i++) { nc = idcodeGen(); if (!cs.codes[nc]) break; }
-        cs.codes[nc] = { name, token, at: Date.now() };
-        idcodeSave();
-        return json(res, 200, { ok: true, code: nc, name, replaced: true });
+    const cleanName = String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
+    const cleanToken = String(b.token || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
+    // 找到这个账号已有的 8 位码（同一账号固定同一个码，换设备/换入口不变）
+    const codeOfToken = (tok) => {
+      for (const k of Object.keys(cs.codes || {})) {
+        const v = cs.codes[k];
+        if (v && v.token === tok) return k;
       }
-      cs.codes[code] = { name, token, at: Date.now() };
+      return '';
+    };
+    const allocCode = () => {
+      for (let i = 0; i < 80; i++) { const nc = idcodeGen(); if (!cs.codes[nc]) return nc; }
+      return '';
+    };
+    if (p === '/api/code/ensure') {
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(cleanToken)) return json(res, 400, { ok: false, error: '缺少身份' });
+      const have = codeOfToken(cleanToken);
+      if (have) {
+        if (cleanName && cs.codes[have].name !== cleanName) { cs.codes[have].name = cleanName; idcodeSave(); }
+        return json(res, 200, { ok: true, code: have, name: cs.codes[have].name, existing: true });
+      }
+      const nc = allocCode();
+      if (!nc) return json(res, 500, { ok: false, error: '识别码已满，稍后再试' });
+      cs.codes[nc] = { name: cleanName || cleanToken, token: cleanToken, at: Date.now() };
       idcodeSave();
-      return json(res, 200, { ok: true, code, name });
+      return json(res, 200, { ok: true, code: nc, name: cs.codes[nc].name });
+    }
+    if (p === '/api/code/register') {
+      if (!/^[A-Z0-9]{8}$/.test(code)) return json(res, 400, { ok: false, error: '识别码要 8 位字母数字' });
+      if (!cleanName) return json(res, 400, { ok: false, error: '缺少 B站 名称' });
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(cleanToken)) return json(res, 400, { ok: false, error: '缺少身份' });
+      // 同一账号已经有码：直接沿用旧码（避免 SDK 授权登录后换设备出现第二个识别码）
+      const have = codeOfToken(cleanToken);
+      if (have && have !== code) {
+        if (cs.codes[have].name !== cleanName) { cs.codes[have].name = cleanName; idcodeSave(); }
+        return json(res, 200, { ok: true, code: have, name: cleanName, existing: true });
+      }
+      const cur = cs.codes[code];
+      if (cur && cur.token !== cleanToken) {
+        // 撞码（另一个账号占了同一个码）：给这个账号换一个新码
+        const nc = allocCode();
+        if (!nc) return json(res, 500, { ok: false, error: '识别码已满，稍后再试' });
+        cs.codes[nc] = { name: cleanName, token: cleanToken, at: Date.now() };
+        idcodeSave();
+        return json(res, 200, { ok: true, code: nc, name: cleanName, replaced: true });
+      }
+      cs.codes[code] = { name: cleanName, token: cleanToken, at: Date.now() };
+      idcodeSave();
+      return json(res, 200, { ok: true, code, name: cleanName });
     }
     const ent = /^[A-Z0-9]{8,12}$/.test(code) ? cs.codes[code] : null;
     if (!ent) return json(res, 404, { ok: false, error: '没有这个识别码（先在「TinyMC 识别码」Toy 里获取，生成 5 秒后才生效）' });

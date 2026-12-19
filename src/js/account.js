@@ -132,13 +132,41 @@ const Account = {
         game.net.sendLook();
       } catch (e) {}
     }
+    // B站 授权登录后自动向服务器登记/取回该账号的 8 位识别码（不再展示旧的 TM1 长码）
+    if (!this.data.bili.code) { try { this.ensureCode().catch(() => {}); } catch (e) {} }
     return this.data;
   },
-  // 识别码登录：12 位字母数字短识别码（存在服务器里：识别码 Toy 授权后 5 秒登记 code → {B站昵称, 云身份}）
+  // 取这个账号的 8 位短识别码：服务器按 token 查已有码，没有就生成一个并保存（同一账号固定不变）
+  ensureCode() {
+    try {
+      const b = this.data && this.data.bili;
+      if (!b) return Promise.reject(new Error('还没有登录'));
+      if (b.code && /^[A-Z0-9]{8}$/.test(String(b.code))) return Promise.resolve(String(b.code));
+      if (this._codeAsk) return this._codeAsk;
+      const token = String(this.data.tokenName || '');
+      const name = String(b.nickname || this.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(token)) return Promise.reject(new Error('账号身份不对，不能生成识别码'));
+      const base = (typeof CloudService !== 'undefined' && CloudService.base()) || '';
+      if (!base) return Promise.reject(new Error('没有配置服务器'));
+      this._codeAsk = fetch(base + '/api/code/ensure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, name })
+      }).then(r => r.json()).then(j => {
+        const c = String(j && j.code || '').toUpperCase();
+        if (!j || !j.ok || !/^[A-Z0-9]{8}$/.test(c)) throw new Error((j && j.error) || '服务器没有返回 8 位识别码');
+        this.data.bili.code = c;
+        this.save();
+        return c;
+      }).finally(() => { this._codeAsk = null; });
+      return this._codeAsk;
+    } catch (e) { return Promise.reject(e); }
+  },
+  // 识别码登录：8 位字母数字短识别码（存在服务器里：识别码 Toy / 授权登录登记 code → {B站昵称, 云身份}）
   // 也兼容老格式长识别码：TM1.<base64url(B站昵称)>.<云身份>
   async useBiliCode(raw) {
     const code = String(raw || '').trim().replace(/\s+/g, '').toUpperCase();
-    if (/^[A-Z0-9]{8,12}$/.test(code)) {
+    if (/^[A-Z0-9]{8}$/.test(code)) {
       let r;
       try {
         const base = (typeof CloudService !== 'undefined' && CloudService.base()) || '';
@@ -165,7 +193,7 @@ const Account = {
     if (!nick) throw new Error('识别码里没有读出昵称，请重新复制完整的识别码');
     return this.useBiliProfile({ nickname: nick, toyOpenId: m[2], avatar: '', tokenName: m[2] });
   },
-  // 网页里直接输入 B站 用户名登录：按名字算出 12 位识别码 → 登记到服务器（撞码会换发新码）→ 用这个码登录
+  // 网页里直接输入 B站 用户名登录：按名字算出 8 位识别码 → 登记到服务器（撞码会换发新码）→ 用这个码登录
   async nameCodeLogin(nameRaw) {
     const nick = String(nameRaw || '').trim().replace(/\s+/g, ' ').slice(0, 16);
     if (!nick) throw new Error('先输入你的 B站 用户名');
@@ -194,18 +222,13 @@ const Account = {
     } catch (e) {}
     return this.useBiliProfile({ nickname: nick, toyOpenId: '', tokenName: token, avatar: '', code });
   },
-  // 当前账号的识别码：短码优先（12 位字母数字）；没有短码时退回老格式长码
+  // 当前账号的识别码：只展示服务器登记的 8 位短码（没有时由 ensureCode() 自动生成；不再拼 TM1 长码）
   biliCode() {
     try {
       const b = this.data && this.data.bili;
       if (!b) return '';
-      if (b.code && /^[A-Z0-9]{8,12}$/.test(b.code)) return b.code;
-      const tn = this.data.tokenName || '';
-      if (!b.nickname || !ACCOUNT_NAME_RE.test(tn)) return '';
-      const bytes = new TextEncoder().encode(String(b.nickname).slice(0, 24));
-      let bin = '';
-      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      return 'TM1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.' + tn;
+      const c = String(b.code || '').toUpperCase();
+      return /^[A-Z0-9]{8}$/.test(c) ? c : '';
     } catch (e) { return ''; }
   },
   // 改名已经删掉：玩家名只能用 B站 授权登录后的昵称

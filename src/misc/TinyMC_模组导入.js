@@ -1774,6 +1774,17 @@
       this.note = '';
       this.code = (typeof Account !== 'undefined' && Account.biliCode && Account.biliCode()) || '';
       this.layout();
+      var self = this;
+      if (!this.code && typeof Account !== 'undefined' && Account.data && Account.data.bili && Account.ensureCode) {
+        this.note = '正在生成 8 位识别码…';
+        Account.ensureCode().then(function (c) {
+          if (c) { self.code = c; self.note = ''; }
+          if (self.game.ui.screen === self) self.layout();
+        }, function (e) {
+          self.note = '生成 8 位识别码失败：' + ((e && e.message) || e);
+          if (self.game.ui.screen === self) self.layout();
+        });
+      }
     }
     layout() {
       var u = this.game.ui, cx = u.w / 2, self = this;
@@ -1813,10 +1824,10 @@
       Font.center(c, '已登录：' + (b && b.nickname ? b.nickname : (Account.name || '')), cx, 40, '#FB7299');
       drawCard(c, cx - 150, 58, 300, 66, true);
       Font.center(c, '你的识别码：', cx, 62, '#FFD24A');
-      var code = this.code || '（还没有登录）';
+      var code = this.code || ((b && b.nickname) ? '正在生成 8 位识别码…' : '（还没有登录）');
       var lines = [];
       for (var i = 0; i < code.length; i += 32) lines.push(code.slice(i, i + 32));
-      if (/^[A-Z0-9]{8,12}$/.test(code)) Font.center(c, code, cx, 78, '#9BE89B', 2, 1, true);
+      if (/^[A-Z0-9]{8}$/.test(code)) Font.center(c, code, cx, 78, '#9BE89B', 2, 1, true);
       else for (var k = 0; k < Math.min(lines.length, 4); k++) Font.center(c, lines[k], cx, 76 + k * 11, '#9BE89B');
       Font.center(c, '记下或点「复制识别码」保存：换设备/别的入口粘贴它就能登录', cx, 132, '#A0A0A0');
       Font.center(c, '同一个 B站 账号的识别码不变，里面没有密码', cx, 146, '#808080');
@@ -1988,8 +1999,7 @@
           this.widgets.push({
             x: 6, y: u.h - 30, w: 110, h: 18, label: '我的识别码…',
             onClick: function () {
-              var code = Account.biliCode && Account.biliCode();
-              if (!code) { self.msg = '还没有登录：先用 B站 一键登录或识别码登录一次'; self.layout(); return; }
+              if (!Account.data || !Account.data.bili) { self.msg = '还没有登录：先用 B站 登录或识别码登录一次'; self.layout(); return; }
               self.game.ui.open(new CodeResultScreen(self.game));
             }
           });
@@ -2065,8 +2075,11 @@
     pr.then(function (p) {
       if (!p || !p.nickname) throw new Error('没有拿到 B站 昵称');
       Account.useBiliProfile(p);
-      try { self.game.ui.hideInput(); } catch (e) {}
-      self.game.ui.open(new window.CodeResultScreen(self.game));
+      var ask = (Account.ensureCode ? Account.ensureCode().catch(function () {}) : Promise.resolve());
+      return ask.then(function () {
+        try { self.game.ui.hideInput(); } catch (e) {}
+        self.game.ui.open(new window.CodeResultScreen(self.game));
+      });
     }, function (e) {
       self.say('B站 登录没有完成：' + ((typeof ToyError !== 'undefined' && e instanceof ToyError) ? Toy.explain(e) : ((e && e.message) || e)), true);
       try { if (typeof game !== 'undefined' && game && game.ui.screen === self) self.layout(); } catch (x) {}
@@ -2172,6 +2185,17 @@
       this.note = '';
       this.code = (typeof Account !== 'undefined' && Account.biliCode && Account.biliCode()) || '';
       this.layout();
+      var self = this;
+      if (!this.code && typeof Account !== 'undefined' && Account.data && Account.data.bili && Account.ensureCode) {
+        this.note = '正在生成 8 位识别码…';
+        Account.ensureCode().then(function (c) {
+          if (c) { self.code = c; self.note = ''; }
+          if (self.game.ui.screen === self) self.layout();
+        }, function (e) {
+          self.note = '生成 8 位识别码失败：' + ((e && e.message) || e);
+          if (self.game.ui.screen === self) self.layout();
+        });
+      }
     }
     layout() {
       var u = this.game.ui, cx = u.w / 2, self = this;
@@ -2211,10 +2235,10 @@
       Font.center(c, '已登录：' + (b && b.nickname ? b.nickname : (Account.name || '')), cx, 40, '#FB7299');
       drawCard(c, cx - 150, 58, 300, 66, true);
       Font.center(c, '你的识别码：', cx, 62, '#FFD24A');
-      var code = this.code || '（还没有登录）';
+      var code = this.code || ((b && b.nickname) ? '正在生成 8 位识别码…' : '（还没有登录）');
       var lines = [];
       for (var i = 0; i < code.length; i += 32) lines.push(code.slice(i, i + 32));
-      if (/^[A-Z0-9]{8,12}$/.test(code)) Font.center(c, code, cx, 78, '#9BE89B', 2, 1, true);
+      if (/^[A-Z0-9]{8}$/.test(code)) Font.center(c, code, cx, 78, '#9BE89B', 2, 1, true);
       else for (var k = 0; k < Math.min(lines.length, 4); k++) Font.center(c, lines[k], cx, 76 + k * 11, '#9BE89B');
       Font.center(c, '记下或点「复制识别码」保存：换设备/别的入口粘贴它就能登录', cx, 132, '#A0A0A0');
       Font.center(c, '同一个 B站 账号的识别码不变，里面没有密码', cx, 146, '#808080');
@@ -2386,8 +2410,7 @@
           this.widgets.push({
             x: 6, y: u.h - 30, w: 110, h: 18, label: '我的识别码…',
             onClick: function () {
-              var code = Account.biliCode && Account.biliCode();
-              if (!code) { self.msg = '还没有登录：先用 B站 一键登录或识别码登录一次'; self.layout(); return; }
+              if (!Account.data || !Account.data.bili) { self.msg = '还没有登录：先用 B站 登录或识别码登录一次'; self.layout(); return; }
               self.game.ui.open(new CodeResultScreen(self.game));
             }
           });
@@ -2463,8 +2486,11 @@
     pr.then(function (p) {
       if (!p || !p.nickname) throw new Error('没有拿到 B站 昵称');
       Account.useBiliProfile(p);
-      try { self.game.ui.hideInput(); } catch (e) {}
-      self.game.ui.open(new window.CodeResultScreen(self.game));
+      var ask = (Account.ensureCode ? Account.ensureCode().catch(function () {}) : Promise.resolve());
+      return ask.then(function () {
+        try { self.game.ui.hideInput(); } catch (e) {}
+        self.game.ui.open(new window.CodeResultScreen(self.game));
+      });
     }, function (e) {
       self.say('B站 登录没有完成：' + ((typeof ToyError !== 'undefined' && e instanceof ToyError) ? Toy.explain(e) : ((e && e.message) || e)), true);
       try { if (typeof game !== 'undefined' && game && game.ui.screen === self) self.layout(); } catch (x) {}
