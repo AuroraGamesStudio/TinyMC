@@ -55,9 +55,7 @@
       alert('保存失败：模组太大（贴图超过约 4MB）。减少贴图后再试。');
       return;
     }
-    alert('已导入「' + mod.name + '」。页面会重新加载，加载完成后模组生效。');
-    try { sessionStorage.setItem('tmc-resume-mod', 'mine'); } catch (e) {}
-    location.reload();
+    alert('已导入「' + mod.name + '」。已加入「我的模组」，点「重新加载生效」后启用（可一次导入多个再重载）。');
   }
 
   window.__TinyMC_IMPORT = function () {
@@ -239,7 +237,7 @@
       this.textW = W - 45 - 62;
       this.rows = (this.list || []).map(function (m) { return { m: m, h: 44 }; });
       this.place();
-      var self = this, bw = Math.min(100, Math.floor((W - 8) / 3)), x0 = Math.floor(cx - (bw * 3 + 8) / 2);
+      var self = this, bw = Math.min(96, Math.floor((W - 12) / 4)), x0 = Math.floor(cx - (bw * 4 + 12) / 2);
       this.widgets = [{
         x: x0, y: u.h - 30, w: bw, h: 20, label: '上传模组…',
         onClick: function () { self.game.ui.open(new ModUploadScreen(self.game, self)); }
@@ -247,9 +245,16 @@
         x: x0 + bw + 4, y: u.h - 30, w: bw, h: 20, label: '我的模组',
         onClick: function () { self.game.ui.open(new MyModsScreen(self.game, self)); }
       }, {
-        x: x0 + 2 * bw + 8, y: u.h - 30, w: bw, h: 20, label: '返回',
+        x: x0 + 2 * (bw + 4), y: u.h - 30, w: bw, h: 20, label: '重新加载生效', gold: true,
+        onClick: function () { self.reload(); }
+      }, {
+        x: x0 + 3 * (bw + 4), y: u.h - 30, w: bw, h: 20, label: '返回',
         onClick: function () { self.back(); }
       }];
+    }
+    reload() {
+      try { sessionStorage.setItem('tmc-resume-mod', 'store'); } catch (e2) {}
+      location.reload();
     }
     back() { this.game.ui.open(this.parent); }
     onEsc() { this.back(); }
@@ -265,8 +270,8 @@
     uninstall(m) {
       writeList(readList().filter(function (x) { return x && x.id !== m.id; }));
       writeOff(readOff().filter(function (id) { return id !== m.id; }));
-      this.note = '已卸载「' + (m.name || m.id) + '」，重新加载页面后生效';
-      this.noteColor = '#A0A0A0';
+      this.note = '已卸载「' + (m.name || m.id) + '」——点「重新加载生效」后生效';
+      this.noteColor = '#FFD24A';
       this.layout();
     }
     install(m) {
@@ -284,11 +289,9 @@
         if (!writeList(list)) throw new Error('本地存储空间不足');
         writeOff(readOff().filter(function (id) { return id !== mod.id; }));
         self.busy = null;
-        self.note = '已安装「' + (mod.name || mod.id) + '」，即将重新加载页面…';
+        self.note = '已安装「' + (mod.name || mod.id) + '」——点底部「重新加载生效」后启用（可继续安装其它模组）';
         self.noteColor = '#80FF80';
         self.layout();
-        try { sessionStorage.setItem('tmc-resume-mod', 'store'); } catch (e2) {}
-        setTimeout(function () { location.reload(); }, 1200);
       }).catch(function (e) {
         self.busy = null;
         self.note = '安装失败：' + (e && e.message || e);
@@ -319,7 +322,7 @@
     }
     drawExtra(ui) {
       var c = ui.ctx, cx = ui.w / 2;
-      Font.center(c, fitText('模组商店 · 玩家们上传的模组（安装 / 卸载后重新加载页面生效）', ui.w - 16), cx, 22, '#A0A0A0');
+      Font.center(c, fitText('模组商店 · 安装 / 卸载后点「重新加载生效」启用（模组在游戏启动时加载）', ui.w - 16), cx, 22, '#A0A0A0');
       this.drawList(ui);
       if (this.list && !this.list.length && !this.note) Font.center(c, '商店里还没有模组，点「上传模组…」来发第一个吧', cx, this.area.y + 20, '#A0A0A0');
       if (this.note) Font.center(c, fitText(this.note, ui.w - 16), cx, ui.h - 42, this.noteColor);
@@ -3043,8 +3046,9 @@
       '#cf-hub .cf-equip:hover{background:#FF5A1F;color:#fff}',
       '#cf-hub .cf-eq{font-size:12px;font-weight:900;color:#E4561C}',
       '#cf-hub .cf-panel{background:#F7F4EC;border:2px solid #141414;padding:14px 16px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));box-shadow:4px 4px 0 #141414}',
-      '#cf-hub .cf-pv-row{display:grid;grid-template-columns:minmax(250px,320px) minmax(280px,1fr);gap:14px;margin-bottom:14px}',
+      '#cf-hub .cf-pv-row{display:grid;grid-template-columns:minmax(250px,320px) minmax(280px,652px);gap:14px;margin-bottom:14px}',
       '#cf-hub .cf-pv-card{background:#F7F4EC;border:2px solid #141414;padding:12px 14px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));box-shadow:5px 5px 0 #141414;display:flex;flex-direction:column;gap:8px;min-width:0}',
+      '#cf-hub .cf-gun-pvcard{width:100%;max-width:652px}',
       '#cf-hub .cf-pv-card>small{font:800 10px/1.2 Consolas,monospace;letter-spacing:1.6px;color:#E4561C}',
       '#cf-hub .cf-pv-card h4{margin:0;font-size:15px;font-weight:900}',
       '#cf-hub .cf-pv-char{display:flex;gap:12px;align-items:center;min-width:0}',
@@ -3053,7 +3057,7 @@
       '#cf-hub #cf-char-pv{pointer-events:auto!important;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}',
       '#cf-hub .cf-pv-info{min-width:0;display:flex;flex-direction:column;gap:5px;font-size:12px;color:#4E4A42;line-height:1.45}',
       '#cf-hub .cf-pv-info b{font-size:14px;color:#141414}',
-      '#cf-hub .cf-pv-gun{display:block;width:100%;height:auto;max-height:240px;border:2px solid #141414;background:radial-gradient(circle at 50% 45%,#FBF8F0 0%,#E7DFD0 100%)}',
+      '#cf-hub .cf-pv-gun{display:block;width:100%;max-width:620px;height:auto;aspect-ratio:620/270;border:2px solid #141414;background:radial-gradient(circle at 50% 45%,#FBF8F0 0%,#E7DFD0 100%)}',
       '#cf-hub .cf-pv-cap{font-size:12px;color:#5A554B}',
       '#cf-hub .cf-pv-cap b{color:#141414}',
       '#cf-hub .cf-sk[data-pvskin]{cursor:pointer}',
@@ -3259,7 +3263,7 @@
       '<div class="cf-pv-row">' +
         '<div class="cf-pv-card"><small>CHARACTER PREVIEW · 角色预览</small><div class="cf-pv-char"><canvas id="cf-char-pv" width="300" height="380"></canvas>' +
           '<div class="cf-pv-info"><b id="cf-char-name">' + esc((typeof Account !== 'undefined' && Account.name) || 'Steve') + '</b><span id="cf-char-look">' + esc(lookStr) + '</span><span>3D 角色预览 · 按住左右拖动可以旋转；会跟随 TinyMC 衣柜同步皮肤、披风、帽子、宠物、前缀。</span><button class="cf-ghost" data-act="open-wardrobe" style="padding:6px 10px;font-size:12px;align-self:flex-start">换个装扮 →</button></div></div></div>' +
-        '<div class="cf-pv-card"><small>WEAPON PREVIEW · 枪械预览</small><canvas id="cf-gun-pv" class="cf-pv-gun" width="620" height="270"></canvas><div class="cf-pv-cap" id="cf-gun-cap">' + esc(gunStr) + '</div></div>' +
+        '<div class="cf-pv-card cf-gun-pvcard"><small>WEAPON PREVIEW · 枪械预览</small><canvas id="cf-gun-pv" class="cf-pv-gun" width="620" height="270"></canvas><div class="cf-pv-cap" id="cf-gun-cap">' + esc(gunStr) + '</div></div>' +
       '</div>' +
       '<div class="cf-sec-title"><span>玩法模式</span><em>MODES · ' + MODES.length + '</em></div>' +
       '<div class="cf-modes">' + cards + '</div>';
@@ -3317,7 +3321,7 @@
     return '<div class="cf-skin-top"><div><div class="cf-eyebrow">GUN SKINS</div><h2>枪皮管理</h2>' +
       '<p>与猫猫激战游戏里的衣柜实时同步（写入 potato_skins_sup，原版超级账号模式全枪皮可用）。点卡片先预览枪，点「装备」进游戏立刻生效。</p></div>' +
       '<div class="cf-eqbox"><small>' + GUN_CN[gun] + ' · 当前装备</small>' + esc(curLabel) + '</div></div>' +
-      '<div class="cf-pv-card" style="margin-bottom:12px"><small>WEAPON PREVIEW · 枪械预览（' + GUN_CN[gun] + '）</small><canvas id="cf-gun-pv" class="cf-pv-gun" width="620" height="270"></canvas><div class="cf-pv-cap">预览：<b>' + esc(pvLabel) + '</b>' + (pvSkinNow !== (eq[gun] || null) ? ' · 还没装备，点卡片下方「装备」生效' : ' · 已装备') + '</div></div>' +
+      '<div class="cf-pv-card cf-gun-pvcard" style="margin-bottom:12px"><small>WEAPON PREVIEW · 枪械预览（' + GUN_CN[gun] + '）</small><canvas id="cf-gun-pv" class="cf-pv-gun" width="620" height="270"></canvas><div class="cf-pv-cap">预览：<b>' + esc(pvLabel) + '</b>' + (pvSkinNow !== (eq[gun] || null) ? ' · 还没装备，点卡片下方「装备」生效' : ' · 已装备') + '</div></div>' +
       '<div class="cf-guns">' + gunBtns + '</div>' +
       '<div class="cf-filters">' + filters + '</div>' +
       '<div class="cf-skins">' + cards + '</div>';
@@ -3806,4 +3810,27 @@
     };
   }
   patchTitle();
+})();
+
+// 创建房间的存档选择界面：只保留「用这个存档开房间 / 创建新的世界 / 取消」，避免其它扩展按钮盖住取消
+(function () {
+  if (window.__tmcHostPickerClean || typeof WorldListScreen === 'undefined' || !WorldListScreen.prototype) return;
+  window.__tmcHostPickerClean = true;
+  var wl = WorldListScreen.prototype.layout;
+  WorldListScreen.prototype.layout = function () {
+    var r = wl.call(this);
+    if (this.hostMode) {
+      try {
+        var keep = [];
+        for (var i = 0; i < (this.widgets || []).length; i++) {
+          var w = this.widgets[i];
+          if (!w) continue;
+          var l = typeof w.label === 'function' ? w.label() : w.label;
+          if (l === '用这个存档开房间' || l === '创建新的世界' || l === '取消') keep.push(w);
+        }
+        this.widgets = keep;
+      } catch (e) {}
+    }
+    return r;
+  };
 })();

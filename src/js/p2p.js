@@ -1824,11 +1824,12 @@ class LocalRoomStatusScreen extends MenuScreen {
     lay2.call(this);
     if (this.fields.code) this.fields.code.max = 12;
     if (this.fields.code) this.fields.code.filter = v => v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
-    // 「创建房间」「我的房间」两个按钮：这一版是本地房间，改成说明
+    // 「创建房间」直接在多人游戏界面选存档开本地房间；「我的房间」还是看说明（在游戏内能看到完整状态）
     const cw = (this.widgets || []).find(w => w.label === '创建房间');
-    if (cw) cw.onClick = () => this.game.ui.open(new ConfirmScreen(this.game, '怎么开房间',
-      '这一版联机走自己的服务器（本地房间）：先进「单人游戏」打开一个世界，按 Esc → 点「开房间」，设一个邀请码。开好的房间会出现在这个列表里，朋友点「进入」或输入邀请码就能加入（最多 4 人）。',
-      '去单人游戏', () => this.game.ui.open(new WorldListScreen(this.game))));
+    if (cw) {
+      cw.onClick = () => openHostPicker(this.game, this);
+      cw.tip = ['从多人游戏界面直接选一个单人存档开本地房间（P2P 直连，最多 4 人）'];
+    }
     const mw = (this.widgets || []).find(w => w.label === '我的房间');
     if (mw) mw.onClick = () => this.game.ui.open(new ConfirmScreen(this.game, '我的房间',
       '本地房间开在你的世界里：进入世界后按 Esc →「房间…」可以看到邀请码、在场的人，也能把人请出去或关掉房间。',
@@ -1838,13 +1839,102 @@ class LocalRoomStatusScreen extends MenuScreen {
   MultiplayerScreen.prototype.load = async function () {
     const r = await ld.call(this);
     if (this.list && !this.list.length) {
-      this.note = '现在还没有公开房间：进「单人游戏」打开世界后按 Esc →「开房间」，开好的房间会出现在这个列表里';
+      this.note = '现在还没有公开房间：点下面的「创建房间」，选一个单人存档就能直接开本地房间';
       this.noteColor = '#FFFF55';
       if (this.game.ui.screen === this) this.layout();
     }
     return r;
   };
 })();
+// 在多人游戏界面直接创建房间：先选一个单人存档（或新建世界），进入世界后自动弹出「开本地房间」邀请码界面
+function randomHostCode() {
+  const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let s = '';
+  for (let i = 0; i < 8; i++) s += A[Math.random() * A.length | 0];
+  return s;
+}
+function openHostPicker(g, parent) {
+  g.__tmcHostAfterLoad = null;
+  const ws = new WorldListScreen(g);
+  ws.hostMode = true;
+  ws.hostParent = parent || null;
+  ws.title = '创建房间 · 选存档';
+  g.ui.hideInput();
+  g.ui.open(ws);
+  return ws;
+}
+if (typeof WorldListScreen !== 'undefined' && WorldListScreen.prototype) {
+  const wlLayout = WorldListScreen.prototype.layout;
+  WorldListScreen.prototype.layout = function () {
+    const r = wlLayout.call(this);
+    if (!this.hostMode) return r;
+    try {
+      const g = this.game, u = g.ui, cx = u.w / 2;
+      this.widgets = (this.widgets || []).filter(w => !w || !['导入原版存档（文件夹）', '导入原版存档（.zip）', '编辑', '删除', '重建'].includes(w.label));
+      for (const w of this.widgets) {
+        if (w.label === '进入选中的世界') {
+          w.label = '用这个存档开房间';
+          w.tip = ['用这个单人存档开本地房间（P2P 直连，最多 4 人）', '进入世界后会弹出邀请码界面'];
+        }
+        if (w.label === '创建新的世界') {
+          w.onClick = () => {
+            const hostParent = this.hostParent || null;
+            const cs = new CreateWorldScreen(g, this);
+            const oc = cs.create;
+            cs.create = function () {
+              g.__tmcHostAfterLoad = { parent: hostParent };
+              return oc.apply(this, arguments);
+            };
+            const ob = cs.back;
+            cs.back = function () {
+              if (g.__tmcHostAfterLoad && g.__tmcHostAfterLoad.parent === hostParent) g.__tmcHostAfterLoad = null;
+              return ob.apply(this, arguments);
+            };
+            cs.onEsc = function () { this.back(); };
+            g.ui.hideInput();
+            g.ui.open(cs);
+          };
+        }
+        if (w.label === '取消') {
+          w.x = cx - 75; w.y = u.h - 28; w.w = 150; w.h = 20;
+        }
+      }
+    } catch (e) {}
+    return r;
+  };
+  const wlPlay = WorldListScreen.prototype.play;
+  WorldListScreen.prototype.play = function () {
+    if (!this.hostMode) return wlPlay.apply(this, arguments);
+    const w = this.shown()[this.sel];
+    if (!w) return;
+    const g = this.game;
+    g.ui.hideInput();
+    g.__tmcHostAfterLoad = { parent: this.hostParent || null };
+    g.loadWorld(w.id);
+  };
+  const wlEsc = WorldListScreen.prototype.onEsc;
+  WorldListScreen.prototype.onEsc = function () {
+    if (!this.hostMode) return wlEsc.apply(this, arguments);
+    this.game.__tmcHostAfterLoad = null;
+    this.game.ui.hideInput();
+    this.game.ui.open(this.hostParent || new MultiplayerScreen(this.game, null));
+  };
+}
+// 世界加载完成后：自动打开「开本地房间」，邀请码已随机填好（可改），点一下「我知道了，开房间」即可
+setInterval(() => {
+  try {
+    const g = typeof game !== 'undefined' ? game : window.game;
+    if (!g || !g.__tmcHostAfterLoad) return;
+    if (g.state !== 'play' || !g.world || !g.worldMeta) return;
+    const p = g.__tmcHostAfterLoad;
+    g.__tmcHostAfterLoad = null;
+    if (g.p2pHost || g.p2pGuest || g.net) return;
+    const sc = new LocalRoomScreen(g, new PauseScreen(g));
+    if (!sc.code) sc.code = randomHostCode();
+    g.ui.open(sc);
+  } catch (e) {}
+}, 200);
+
 async function joinLocalRoom(g, code, parent) {
   const name = Account.loggedIn && Account.name || nameOnly(g.settings.netName || '') || 'Steve' + Math.floor(Math.random() * 900 + 100);
   g.ui.hideInput();
