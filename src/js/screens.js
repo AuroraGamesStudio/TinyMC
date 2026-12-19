@@ -1258,19 +1258,19 @@ class PauseScreen extends MenuScreen {
     this.widgets = [{
       x: cx - 102,
       y,
-      w: Companion.shown ? 150 : 204,
+      w: 150,
       h: 20,
       label: '回到游戏',
       onClick: () => g.ui.close()
     },
-    // (the AI companion, companion.js - only where the service has it on)
-    !Companion.shown ? null : {
+    // (AI 伙伴：未解锁时也能进入面板充电领取大肥鱼)
+    typeof Companion === 'undefined' ? null : {
       x: cx + 52,
       y,
       w: 50,
       h: 20,
-      label: () => fitText(Companion.name, 44),
-      tip: ['AI 伙伴的设置（和它聊天按 V）'],
+      label: () => fitText(Companion.name || '大肥鱼', 44),
+      tip: ['AI 大肥鱼：充电领取宠物并解锁对话', '解锁后按 V 和它聊天'],
       onClick: () => g.ui.open(new CompanionScreen(g, this))
     }, {
       x: cx - 102,

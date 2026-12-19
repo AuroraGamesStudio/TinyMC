@@ -804,11 +804,20 @@ class AccountScreen extends FormScreen {
       y: 136,
       w: 200,
       h: 20,
+      gold: true,
+      label: 'AI 大肥鱼（AI 伙伴 / 充电领取）',
+      tip: ['B站 Toy 充电领取大肥鱼宠物，自动解锁 AI 对话', '拥有后按 V 和它聊天'],
+      onClick: () => g.ui.open(new CompanionScreen(g, this))
+    }, {
+      x: cx - 100,
+      y: 162,
+      w: 200,
+      h: 20,
       label: '云端存档…',
       onClick: () => g.ui.open(new CloudScreen(g, this))
     }, {
       x: cx - 100,
-      y: 162,
+      y: 188,
       w: 200,
       h: 20,
       label: this.confirm === 'del' ? '真的要清空？点一下确定' : '清空本机的账户数据',

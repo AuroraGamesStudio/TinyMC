@@ -68,6 +68,11 @@ function keyLabel(code) {
 }
 const keyOf = (g, name) => {
   const k = g.settings.keys && g.settings.keys[name];
+  // 同源猫猫激战的另一套键位（chat=Enter / inventory=KeyI / ...）可能污染本作设置，命中就回退默认（T 打开聊天）
+  if (k === 'Enter' && name === 'chat') return KEY_DEFAULT[name];
+  if (k === 'KeyI' && name === 'inventory') return KEY_DEFAULT[name];
+  if (k === 'KeyG' && name === 'swapOffhand') return KEY_DEFAULT[name];
+  if (k === 'KeyJ' && name === 'companion') return KEY_DEFAULT[name];
   return k !== undefined ? k : KEY_DEFAULT[name];
 };
 const bindingsFor = (g, code) => code ? Object.keys(KEY_DEFAULT).filter(n => keyOf(g, n) === code) : [];
@@ -112,7 +117,7 @@ function pressAction(g, act, e) {
       ui.open(new AdvancementsScreen(g, null));
       return true;
     case 'companion':
-      if (!Companion.shown) return false;
+      // 未解锁时也打开 AI 伙伴界面（里面有充电领取大肥鱼宠物的入口）
       if (Companion.ready) ui.open(new CompanionChatScreen(g));else ui.open(new CompanionScreen(g, null));
       return true;
     case 'toggleGui':

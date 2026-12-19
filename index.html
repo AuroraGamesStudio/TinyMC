@@ -260,7 +260,7 @@
     }
     try {
       setPhase('正在下载资源');
-      var res = await fetch('payload.bin?v=20261219t', { cache: 'default' });
+      var res = await fetch('payload.bin?v=20261219u', { cache: 'default' });
       if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
       var total = Number(res.headers.get('Content-Length')) || 0;
       var parts = [], got = 0;

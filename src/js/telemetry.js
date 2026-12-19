@@ -924,7 +924,8 @@ async function postFeedback(g, kind, text, shot) {
         kind,
         text,
         shot,
-        ctx
+        ctx,
+        owner: typeof Account !== 'undefined' ? Account.token || '' : ''
       })
     });
     const r = await res.json().catch(() => ({
@@ -938,6 +939,8 @@ async function postFeedback(g, kind, text, shot) {
 class FeedbackScreen extends FormScreen {
   constructor(game, parent, shot) {
     super(game, '反馈问题', parent);
+    // 管理员：直接进入玩家反馈列表，可查看并用 Markdown 回复
+    if (typeof Account !== 'undefined' && Account.isAdmin) return new FeedbackAdminScreen(game, parent);
     // the world stands still while the report is written, in single player (players' feedback 2026-10-31)
     this.pauses = game.state === 'play' && !game.net;
     this.kind = 0;
@@ -946,6 +949,16 @@ class FeedbackScreen extends FormScreen {
     this.shot = shot || null;
     this.sending = false;
     this.done = false;
+    this.mine = [];
+    this.loadMine();
+  }
+  async loadMine() {
+    try {
+      if (typeof Account === 'undefined' || !Account.token) return;
+      const r = await Account.api('/api/feedback/mine', { install: typeof Telemetry !== 'undefined' && Telemetry.install ? Telemetry.install() : '' });
+      this.mine = (r && r.list) || [];
+      if (this.game.ui.screen === this) this.layout();
+    } catch (e) {}
   }
   layout() {
     const u = this.game.ui,
@@ -1000,7 +1013,18 @@ class FeedbackScreen extends FormScreen {
       label: '取消',
       onClick: () => this.back()
     }];
-    if (!this.done) this.focus('text');
+    if (!this.done) {
+      const replied = (this.mine || []).filter(x => x.reply).length;
+      if (replied) this.widgets.push({
+        x: cx - 150,
+        y: y + 152,
+        w: 300,
+        h: 18,
+        label: '查看我的反馈回复（' + replied + '）',
+        onClick: () => this.game.ui.open(new FeedbackMineScreen(this.game, this, this.mine))
+      });
+      this.focus('text');
+    }
   }
   drawExtra(ui) {
     if (this.done) return;
@@ -1043,6 +1067,240 @@ class FeedbackScreen extends FormScreen {
   }
 }
 // the game's picture right now, made smaller (a JPEG of at most 960 pixels across), for a feedback
+// ---- 管理员：查看玩家反馈 + Markdown 回复 ----
+function fbRunLines(text, w, maxLines) {
+  let lines = [];
+  try { lines = typeof NewsBoard !== 'undefined' && NewsBoard.parseBody ? NewsBoard.parseBody(text, w) : String(text || '').split('\n').map(t => ({ runs: [{ t, style: 'plain' }], kind: null, indent: 0 })); } catch (e) { lines = String(text || '').split('\n').map(t => ({ runs: [{ t, style: 'plain' }], kind: null, indent: 0 })); }
+  if (maxLines && lines.length > maxLines) lines = lines.slice(0, maxLines);
+  return lines;
+}
+function fbDrawLines(c, lines, x, y, maxLines) {
+  const n = maxLines || lines.length;
+  for (let i = 0; i < Math.min(n, lines.length); i++) {
+    const l = lines[i];
+    if (!l) { y += 5; continue; }
+    let lx = x + (l.indent || 0);
+    for (const run of l.runs) {
+      const col = typeof NewsBoard !== 'undefined' && NewsBoard.runColor ? NewsBoard.runColor(run, l.kind) : '#E0E0E0';
+      if (run.style === 'bold') Font.draw(c, run.t, lx + 0.5, y, col);
+      lx = Font.draw(c, run.t, lx, y, col);
+    }
+    y += 10;
+  }
+  return y;
+}
+class FeedbackAdminScreen extends MenuScreen {
+  constructor(game, parent) {
+    super(game, '反馈问题 · 管理员', parent);
+    this.parent = parent;
+    this.pauses = false;
+    this.titleY = 6;
+    this.list = [];
+    this.loading = true;
+    this.err = '';
+    this.note = '';
+    this.page = 0;
+    this.per = 3;
+    this.load();
+  }
+  async load() {
+    this.loading = true; this.err = '';
+    try {
+      const r = await Account.api('/api/account/feedback/list', {});
+      this.list = (r && r.list) || [];
+    } catch (e) { this.err = e.message || String(e); }
+    this.loading = false;
+    if (this.game.ui.screen === this) this.layout();
+  }
+  back() { this.game.ui.open(this.parent || new TitleScreen(this.game)); }
+  onEsc() { this.back(); }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2;
+    this.per = Math.max(2, Math.min(4, Math.floor((u.h - 92) / 122)));
+    const pages = Math.max(1, Math.ceil(this.list.length / this.per));
+    this.page = Math.max(0, Math.min(this.page, pages - 1));
+    this.widgets = [];
+    const start = 30, ch = 116, gap = 6, W = u.w - 16;
+    this.list.slice(this.page * this.per, this.page * this.per + this.per).forEach((it, i) => {
+      const y = start + i * (ch + gap);
+      this.widgets.push({
+        x: W - 68, y: y + ch - 24, w: 62, h: 18, gold: !it.reply,
+        label: it.reply ? '改回复' : '回复(MD)',
+        onClick: () => this.game.ui.open(new FeedbackReplyScreen(this.game, this, it))
+      });
+    });
+    this.widgets.push({
+      x: cx - 150, y: u.h - 26, w: 68, h: 18,
+      label: () => this.loading ? '刷新中…' : '刷新', enabled: !this.loading,
+      onClick: () => this.load()
+    }, {
+      x: cx - 76, y: u.h - 26, w: 68, h: 18,
+      label: '上一页', enabled: this.page > 0,
+      onClick: () => { this.page--; this.layout(); }
+    }, {
+      x: cx - 2, y: u.h - 26, w: 68, h: 18,
+      label: '下一页', enabled: this.page < pages - 1,
+      onClick: () => { this.page++; this.layout(); }
+    }, {
+      x: cx + 72, y: u.h - 26, w: 68, h: 18,
+      label: '返回', onClick: () => this.back()
+    });
+  }
+  drawExtra(ui) {
+    const c = ui.ctx, u = ui.w, start = 30, ch = 116, gap = 6, W = u - 16;
+    if (this.loading && !this.list.length) { Font.center(c, '正在读取玩家反馈…', u / 2, 60, '#A0A0A0'); return; }
+    if (this.err) { Font.center(c, fitText('读取失败：' + this.err, u - 8), u / 2, 48, '#FF6060'); }
+    if (!this.list.length && !this.loading) Font.center(c, '还没有玩家反馈', u / 2, 60, '#A0A0A0');
+    const items = this.list.slice(this.page * this.per, this.page * this.per + this.per);
+    const kindCn = k => ({ bug: '错误(bug)', lag: '卡顿/性能', idea: '建议', other: '其他' }[k] || k || '其他');
+    items.forEach((it, i) => {
+      const y = start + i * (ch + gap), innerW = W - 12;
+      drawCard(c, 8, y, W, ch, !it.reply);
+      const dt = NewsBoard && NewsBoard.date ? NewsBoard.date(it.at) : new Date(it.at || 0).toLocaleString();
+      Font.draw(c, fitText('#' + (this.page * this.per + i + 1) + ' · ' + kindCn(it.kind) + ' · ' + dt + (it.hasShot ? ' · 有截图' : '') + (it.reply ? ' · 已回复' : ' · 未回复'), innerW), 14, y + 5, it.reply ? '#55FF55' : '#FFD24A');
+      let ly = y + 18;
+      const textLines = fbRunLines(it.text || '', innerW);
+      ly = fbDrawLines(c, textLines, 14, ly, 3) + 2;
+      const cx = it.ctx || {};
+      const ctxLine = [cx.mode === 'single' ? '单人' : cx.mode === 'room' ? '房间' : (cx.mode || ''), cx.dim || '', cx.build ? ('版本 ' + String(cx.build).slice(0, 14)) : '', cx.dev || ''].filter(Boolean).join(' · ');
+      if (ctxLine) Font.draw(c, fitText(ctxLine, innerW), 14, ly, '#808080');
+      ly += 11;
+      Font.draw(c, '回复（Markdown）：', 14, ly, '#7FE3FF');
+      if (it.reply) {
+        const rl = fbRunLines(it.reply, innerW);
+        fbDrawLines(c, rl, 14, ly + 11, 3);
+      } else Font.draw(c, '（还没有回复）', 14, ly + 11, '#808080');
+    });
+    Font.center(c, '第 ' + (this.page + 1) + '/' + Math.max(1, Math.ceil(this.list.length / this.per)) + ' 页 · 共 ' + this.list.length + ' 条反馈', u / 2, 20, '#A0A0A0');
+  }
+}
+class FeedbackReplyScreen extends FormScreen {
+  constructor(game, parent, item) {
+    super(game, '回复反馈 · Markdown', parent);
+    this.parent = parent;
+    this.item = item;
+    this.text = item.reply || '';
+    this.busy = false;
+    this.note = '';
+    this.noteColor = '#A0A0A0';
+    this.ta = null;
+    this.first = true;
+  }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2;
+    this.fields = {};
+    this.box = { x: 10, y: 34, w: u.w - 20, h: Math.max(80, u.h - 94) };
+    this.widgets = [{
+      x: cx - 104, y: u.h - 30, w: 100, h: 20, gold: true,
+      label: () => this.busy ? '保存中…' : '保存 Markdown 回复', enabled: !this.busy,
+      onClick: () => this.save()
+    }, {
+      x: cx + 4, y: u.h - 30, w: 100, h: 20,
+      label: '取消', onClick: () => this.back()
+    }];
+    this.place();
+    if (this.first) { this.first = false; if (this.ta) this.ta.focus(); }
+  }
+  place() {
+    const u = this.game.ui, b = this.box, s = u.scale / u.dpr;
+    let ta = this.ta;
+    if (!ta) {
+      const touch = navigator.maxTouchPoints > 0;
+      ta = this.ta = document.createElement('textarea');
+      ta.maxLength = 4000;
+      ta.value = this.text;
+      ta.placeholder = '用 Markdown 写回复：# 标题、**加粗**、*斜体*、- 列表、`代码`…';
+      ta.spellcheck = false; ta.setAttribute('autocomplete', 'off');
+      Object.assign(ta.style, {
+        position: 'absolute', zIndex: '6', boxSizing: 'border-box', margin: '0', padding: '6px 8px', resize: 'none',
+        background: 'rgba(0,0,0,0.85)', color: '#F0F0F0', border: '2px solid #A0A0A0', borderRadius: '0', outline: 'none',
+        font: (touch ? 16 : 14) + 'px/1.45 "Microsoft YaHei", "PingFang SC", sans-serif', userSelect: 'text',
+        webkitUserSelect: 'text', touchAction: 'auto', overflowY: 'auto', whiteSpace: 'pre-wrap', webkitTouchCallout: 'default'
+      });
+      ta.className = 'news-ta';
+      const stop = e => e.stopPropagation();
+      for (const ev of ['mousedown','mouseup','touchstart','touchmove','touchend','touchcancel','wheel','keyup']) ta.addEventListener(ev, stop, { passive: true });
+      ta.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); ta.blur(); } });
+      ta.addEventListener('input', () => { this.text = ta.value; });
+      ta.addEventListener('focus', () => { ta.style.borderColor = '#FFFFFF'; const gu = this.game.ui; if (gu.inputBox) { gu.hideInput(); } });
+      ta.addEventListener('blur', () => { ta.style.borderColor = '#A0A0A0'; });
+      document.body.appendChild(ta);
+    }
+    Object.assign(ta.style, { left: b.x * s + 'px', top: b.y * s + 'px', width: b.w * s + 'px', height: b.h * s + 'px' });
+  }
+  close() { if (this.ta) { this.ta.remove(); this.ta = null; } }
+  submit() { if (this.ta) this.ta.focus(); }
+  back() { this.close(); this.game.ui.open(this.parent || new FeedbackAdminScreen(this.game, null)); }
+  onEsc() { this.back(); }
+  async save() {
+    if (this.busy) return;
+    const text = this.ta ? this.ta.value : this.text;
+    if (!text.trim()) { this.note = '回复内容不能为空'; this.noteColor = '#FF6060'; return; }
+    this.busy = true; this.note = '';
+    try {
+      const r = await Account.api('/api/account/feedback/reply', { id: this.item.id, reply: text });
+      if (r && r.item) Object.assign(this.item, r.item);
+      this.busy = false;
+      const p = this.parent;
+      this.close();
+      if (p) { if (p.load) p.load(); this.game.ui.open(p); } else this.game.ui.open(new FeedbackAdminScreen(this.game, null));
+    } catch (e) {
+      this.note = e.message || String(e); this.noteColor = '#FF6060'; this.busy = false;
+    }
+  }
+  drawExtra(ui) {
+    const c = ui.ctx, b = this.box;
+    Font.center(c, '用 Markdown 写回复：标题 / **加粗** / *斜体* / - 列表 / `代码` / [链接](url)', ui.w / 2, 22, '#A0A0A0');
+    c.fillStyle = '#000'; c.fillRect(b.x, b.y, b.w, b.h);
+    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), ui.w / 2, ui.h - 42, this.noteColor);
+  }
+}
+// ---- 玩家查看自己收到的反馈回复（Markdown 渲染）----
+class FeedbackMineScreen extends MenuScreen {
+  constructor(game, parent, list) {
+    super(game, '我的反馈与回复', parent);
+    this.parent = parent;
+    this.list = list || [];
+    this.pauses = false;
+    this.titleY = 6;
+    this.page = 0;
+    this.per = 3;
+  }
+  back() { this.game.ui.open(this.parent || new FeedbackScreen(this.game, null, null)); }
+  onEsc() { this.back(); }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2;
+    this.per = Math.max(2, Math.min(4, Math.floor((u.h - 90) / 122)));
+    const pages = Math.max(1, Math.ceil(this.list.length / this.per));
+    this.page = Math.max(0, Math.min(this.page, pages - 1));
+    this.widgets = [{
+      x: cx - 100, y: u.h - 26, w: 68, h: 18, label: '上一页', enabled: this.page > 0,
+      onClick: () => { this.page--; this.layout(); }
+    }, {
+      x: cx - 28, y: u.h - 26, w: 68, h: 18, label: '下一页', enabled: this.page < pages - 1,
+      onClick: () => { this.page++; this.layout(); }
+    }, {
+      x: cx + 44, y: u.h - 26, w: 68, h: 18, label: '返回', onClick: () => this.back()
+    }];
+  }
+  drawExtra(ui) {
+    const c = ui.ctx, W = ui.w - 16, start = 28, ch = 116, gap = 6;
+    const items = this.list.slice(this.page * this.per, this.page * this.per + this.per);
+    Font.center(c, '第 ' + (this.page + 1) + '/' + Math.max(1, Math.ceil(this.list.length / this.per)) + ' 页', ui.w / 2, 18, '#A0A0A0');
+    items.forEach((it, i) => {
+      const y = start + i * (ch + gap), innerW = W - 12;
+      drawCard(c, 8, y, W, ch, !it.reply);
+      const dt = NewsBoard && NewsBoard.date ? NewsBoard.date(it.at) : new Date(it.at || 0).toLocaleString();
+      Font.draw(c, fitText((it.kind || '反馈') + ' · ' + dt + (it.reply ? ' · 已回复' : ' · 等待回复'), innerW), 14, y + 5, '#FFD24A');
+      let ly = y + 18;
+      ly = fbDrawLines(c, fbRunLines(it.text || '', innerW), 14, ly, 3) + 2;
+      Font.draw(c, '管理员回复（Markdown）：', 14, ly, '#7FE3FF');
+      if (it.reply) fbDrawLines(c, fbRunLines(it.reply, innerW), 14, ly + 11, 3);
+      else Font.draw(c, '（还没有回复）', 14, ly + 11, '#808080');
+    });
+  }
+}
+
 function feedbackShot(g) {
   try {
     // (drawn again now without the menu over it: the canvas keeps no picture between frames)

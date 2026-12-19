@@ -1685,7 +1685,61 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { same: true, v: 1, values: {} });
   }
   if (p === '/api/news') {
-    return json(res, 200, { list: newsList() });
+    return json(res, 200, { list: newsList().filter(x => !x.draft) });
+  }
+  // ---- 公告管理（超级管理员：猫猫虫出动喵）----
+  if (p === '/api/account/news/list' || p === '/api/account/news/save' || p === '/api/account/news/delete') {
+    let rawN = '';
+    if (req.method !== 'GET') { try { rawN = await readBody(req, 512 * 1024); } catch (e) {} }
+    const bN = rawN.length ? (jsonBody(rawN) || {}) : {};
+    const tokN = String(bN._t || bN.t || bN.token || url.searchParams.get('t') || req.headers['x-token'] || '').trim();
+    if (!isAdminToken(tokN)) return json(res, 403, { ok: false, error: '没有管理员权限（需要猫猫虫出动喵的 B站授权账号）' });
+    const newsDir = path.join(CONFIG.cloudDir, 'news');
+    try { fs.mkdirSync(newsDir, { recursive: true }); } catch (e) {}
+    const cleanId = id => {
+      const x = String(id || '').trim();
+      return /^[A-Za-z0-9_-]{1,64}$/.test(x) ? x : '';
+    };
+    const fm = v => String(v === undefined || v === null ? '' : v).replace(/[\r\n]+/g, ' ').slice(0, 500);
+    if (p === '/api/account/news/list') {
+      return json(res, 200, { ok: true, list: newsList() });
+    }
+    if (p === '/api/account/news/delete') {
+      const id = cleanId(bN.id);
+      if (!id) return json(res, 400, { ok: false, error: '缺少公告 id' });
+      try { fs.rmSync(path.join(newsDir, id + '.md'), { force: true }); } catch (e) {}
+      return json(res, 200, { ok: true, list: newsList() });
+    }
+    const title = String(bN.title || '').trim().slice(0, 80);
+    const body = String(bN.body || '').replace(/\r\n/g, '\n');
+    if (!title) return json(res, 400, { ok: false, error: '标题是空的' });
+    if (!body.trim()) return json(res, 400, { ok: false, error: '正文是空的' });
+    let id = cleanId(bN.id) || ('n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+    const file = path.join(newsDir, id + '.md');
+    let old = null;
+    try { if (fs.existsSync(file)) old = parseNewsMd(fs.readFileSync(file, 'utf8'), id); } catch (e) {}
+    const now = Date.now();
+    let draft;
+    if (bN.publish === true || bN.publish === 1 || bN.publish === '1') draft = false;
+    else if (bN.draft !== undefined) draft = !!bN.draft;
+    else draft = old ? !!old.draft : true;
+    let at = old && old.at ? old.at : now;
+    if (!draft && old && old.draft) at = now;
+    const gift = bN.gift !== undefined ? fm(bN.gift) : (old && old.gift || '');
+    const meta = [
+      '---',
+      'id: ' + id,
+      'title: ' + fm(title),
+      'at: ' + at,
+      'pin: ' + (bN.pin ? '1' : '0'),
+      'imp: ' + (bN.imp ? '1' : '0'),
+      'draft: ' + (draft ? '1' : '0'),
+      'gift: ' + gift,
+      '---',
+      ''
+    ].join('\n');
+    try { fs.writeFileSync(file, meta + body, 'utf8'); } catch (e) { return json(res, 500, { ok: false, error: '公告保存失败：' + (e.message || e) }); }
+    return json(res, 200, { ok: true, id, list: newsList() });
   }
   if (p === '/api/announce') {
     return json(res, 200, { list: [], live: 1 });
@@ -1826,6 +1880,7 @@ const server = http.createServer(async (req, res) => {
         at: Date.now(),
         kind: body.kind,
         text: String(body.text || '').slice(0, 2000),
+        owner: String(body.owner || '').slice(0, 128),
         ip: req.headers['cf-connecting-ip'] || '',
         ctx: body.ctx || null,
         shot: body.shot ? String(body.shot).slice(0, 11 * 1024 * 1024) : null
@@ -1834,6 +1889,71 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       return json(res, 200, { error: '反馈内容太大或格式不对' });
     }
+  }
+  // 玩家看自己反馈的回复（按 owner token 或设备 install id 匹配）
+  if (p === '/api/feedback/mine') {
+    try {
+      const raw = await readBody(req, 65536);
+      const body = raw.length ? (jsonBody(raw) || {}) : {};
+      const tokM = String(body._t || body.t || body.token || '').trim();
+      const instM = String(body.install || '').trim();
+      const dirM = path.join(CONFIG.cloudDir, 'feedback');
+      const outM = [];
+      try {
+        if (fs.existsSync(dirM)) for (const fn of fs.readdirSync(dirM)) {
+          if (!/\.json$/i.test(fn)) continue;
+          try {
+            const it = readJson(path.join(dirM, fn), null);
+            if (!it) continue;
+            const own = tokM && it.owner === tokM;
+            const dev = instM && it.ctx && String(it.ctx.id || '') === instM;
+            if (!own && !dev) continue;
+            outM.push({ id: fn.replace(/\.json$/i, ''), at: it.at || 0, kind: it.kind || 'other', text: it.text || '', reply: it.reply || '', replyAt: it.replyAt || 0 });
+          } catch (e) {}
+        }
+      } catch (e) {}
+      outM.sort((a, b) => b.at - a.at);
+      return json(res, 200, { ok: true, list: outM.slice(0, 50) });
+    } catch (e) { return json(res, 200, { ok: false, error: '读取反馈失败' }); }
+  }
+  // ---- 反馈管理（超级管理员：在反馈问题界面查看玩家反馈 + Markdown 回复）----
+  if (p === '/api/account/feedback/list' || p === '/api/account/feedback/reply') {
+    let rawF = '';
+    if (req.method !== 'GET') { try { rawF = await readBody(req, 256 * 1024); } catch (e) {} }
+    const bF = rawF.length ? (jsonBody(rawF) || {}) : {};
+    const tokF = String(bF._t || bF.t || bF.token || url.searchParams.get('t') || req.headers['x-token'] || '').trim();
+    if (!isAdminToken(tokF)) return json(res, 403, { ok: false, error: '没有管理员权限（需要猫猫虫出动喵的 B站授权账号）' });
+    const dirF = path.join(CONFIG.cloudDir, 'feedback');
+    const fbMeta = (id, it) => ({
+      id, at: it.at || 0, kind: it.kind || 'other', text: it.text || '',
+      hasShot: !!it.shot, reply: it.reply || '', replyAt: it.replyAt || 0,
+      ctx: it.ctx ? {
+        build: it.ctx.build || '', dev: it.ctx.dev || '', mode: it.ctx.mode || '',
+        room: it.ctx.room || null, dim: it.ctx.dim || '', settings: it.ctx.settings || null,
+        errors: Array.isArray(it.ctx.errors) ? it.ctx.errors.length : 0
+      } : null
+    });
+    if (p === '/api/account/feedback/list') {
+      const listF = [];
+      try {
+        if (fs.existsSync(dirF)) for (const fn of fs.readdirSync(dirF)) {
+          if (!/\.json$/i.test(fn)) continue;
+          try { const it = readJson(path.join(dirF, fn), null); if (it) listF.push(fbMeta(fn.replace(/\.json$/i, ''), it)); } catch (e) {}
+        }
+      } catch (e) {}
+      listF.sort((a, b) => b.at - a.at);
+      return json(res, 200, { ok: true, list: listF.slice(0, 200) });
+    }
+    const idF = String(bF.id || '').trim();
+    if (!/^[A-Za-z0-9_.-]{1,80}$/.test(idF)) return json(res, 400, { ok: false, error: '反馈 id 不对' });
+    const fileF = path.join(dirF, idF + '.json');
+    if (!fs.existsSync(fileF)) return json(res, 404, { ok: false, error: '找不到这条反馈' });
+    const itF = readJson(fileF, null);
+    if (!itF) return json(res, 404, { ok: false, error: '找不到这条反馈' });
+    itF.reply = String(bF.reply === undefined ? bF.text || '' : bF.reply).slice(0, 4000);
+    itF.replyAt = Date.now();
+    writeJson(fileF, itF);
+    return json(res, 200, { ok: true, item: fbMeta(idF, itF) });
   }
   if (p === '/api/skin') {
     try {
