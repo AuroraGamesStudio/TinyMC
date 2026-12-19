@@ -140,7 +140,26 @@
       if (rawApi) {
         A.api = function (path, body) {
           var preTok = A.token, preData = A.data, preBili = A.bili, preOff = A.offline;
-          return rawApi(path, body).catch(function (e) {
+          return rawApi(path, body).then(function (res) {
+            try {
+              var ps = String(path || '');
+              if (res && res.view && (ps === '/api/potato/me' || ps === '/api/potato/ev')) {
+                var loc = null;
+                try { loc = JSON.parse(localStorage.getItem('potato_skins_v1') || 'null'); } catch (e) {}
+                if (loc && typeof loc === 'object') {
+                  ['own', 'kown'].forEach(function (k) {
+                    if (Array.isArray(loc[k]) && loc[k].length) res.view[k] = Array.from(new Set([].concat(res.view[k] || [], loc[k])));
+                  });
+                  ['kp', 'lv', 'eq'].forEach(function (k) {
+                    if (!loc[k] || typeof loc[k] !== 'object') return;
+                    res.view[k] = res.view[k] && typeof res.view[k] === 'object' ? res.view[k] : {};
+                    for (var q in loc[k]) if (!Object.prototype.hasOwnProperty.call(res.view[k], q)) res.view[k][q] = loc[k][q];
+                  });
+                }
+              }
+            } catch (e) {}
+            return res;
+          }).catch(function (e) {
             try {
               if (preTok && !A.token) {
                 A.token = preTok; A.data = preData; A.bili = preBili; A.offline = preOff;
@@ -678,6 +697,29 @@
         }
       } catch (e) {}
     });
+  } catch (e) {}
+
+  /* ---------- 9. ?winter=1：直接打开原版「霜华圣诞签到」界面 ---------- */
+  try {
+    if (/[?&]winter=1(?:&|$)/.test(location.search)) {
+      var winterTries = 0;
+      var winterTimer = setInterval(function () {
+        try {
+          winterTries++;
+          if (typeof game !== 'undefined' && game && game.state === 'title' && typeof PotatoFrostSign !== 'undefined' && typeof LobbyScreen !== 'undefined' && self.XZ && XZ.skins) {
+            clearInterval(winterTimer);
+            try { if (XZ.skins && XZ.skins.load) XZ.skins.load(); } catch (e) {}
+            setTimeout(function () {
+              try {
+                if (game.ui && game.ui.screen instanceof PotatoFrostSign) return;
+                game.ui.open(new PotatoFrostSign(game, new LobbyScreen(game)));
+              } catch (e) {}
+            }, 800);
+          }
+          if (winterTries > 150) clearInterval(winterTimer);
+        } catch (e) {}
+      }, 400);
+    }
   } catch (e) {}
 
   window.__catUnlockReady = true;

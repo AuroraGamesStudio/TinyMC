@@ -1298,6 +1298,128 @@ function catAccView(rec, tok) {
   }
   return v;
 }
+// ---- 霜华冬季签到（原版 PotatoFrostSign 界面）与枪皮状态 ----
+const CAT_FS_START = Date.parse('2026-12-18T00:00:00+08:00');
+const CAT_FS_END = Date.parse('2026-12-26T00:00:00+08:00');
+const CAT_FS_DAYS = [
+  { ids: ['cape:frost'], cn: '霜华 · 冰晶披风' },
+  { ids: ['hat:frostxmas'], cn: '圣诞帽' },
+  { ids: ['frost:smg'], cn: '霜华 · 冲锋枪' },
+  { ids: ['frost:pistol'], cn: '霜华 · 手枪' },
+  { ids: ['frost:sniper'], cn: '霜华 · 狙击枪' },
+  { ids: ['pet:snowfox'], cn: '霜华 · 雪狐' },
+  { ids: ['frost:ak'], cn: '霜华 · K 式步枪' },
+  { ids: ['frost:ar'], cn: '霜华 · 突击步枪' }
+];
+function catSkinsOf(rec, tok) {
+  if (!rec || typeof rec !== 'object') return {};
+  let st = rec.skins;
+  if (!st || typeof st !== 'object' || Array.isArray(st)) {
+    st = null;
+    try {
+      const d = tok ? playerDocOf(tok) : null;
+      const raw = d && d.data && d.data.cat && d.data.cat.kv && d.data.cat.kv['potato_skins_v1'];
+      if (raw) st = JSON.parse(raw);
+    } catch (e) {}
+    if (!st || typeof st !== 'object' || Array.isArray(st)) st = {};
+    rec.skins = st;
+  }
+  if (!Array.isArray(st.own)) st.own = [];
+  if (!Array.isArray(st.kown)) st.kown = [];
+  if (!st.kp || typeof st.kp !== 'object') st.kp = {};
+  if (!st.kn || typeof st.kn !== 'object') st.kn = null;
+  if (!st.lv || typeof st.lv !== 'object') st.lv = {};
+  if (!st.eq || typeof st.eq !== 'object') st.eq = {};
+  if (!st.ev || typeof st.ev !== 'object') st.ev = {};
+  if (!st.cs || typeof st.cs !== 'object') st.cs = { last: '', streak: 0, total: 0 };
+  return st;
+}
+function catExtrasOf(tok) {
+  try {
+    const who = identityOf(tok);
+    if (!who) return [];
+    const p = commPlayer(who);
+    return Array.isArray(p.extras) ? p.extras : [];
+  } catch (e) { return []; }
+}
+function catFsView(st, cosSet, now) {
+  const allSet = new Set([...(cosSet || []), ...(Array.isArray(st.own) ? st.own : []), ...(Array.isArray(st.kown) ? st.kown : [])]);
+  const on = true;
+  const open = on && now >= CAT_FS_START && now < CAT_FS_END;
+  let unlocked = 0;
+  if (on && now >= CAT_FS_START) unlocked = Math.min(CAT_FS_DAYS.length, 1 + Math.floor((now - CAT_FS_START) / 86400000));
+  const days = CAT_FS_DAYS.map((d, i) => {
+    const gotIds = d.ids.map(id => allSet.has(id));
+    const got = gotIds.every(Boolean);
+    return { cn: d.cn, ids: d.ids.slice(), got, part: gotIds.some(Boolean) && !got, open: i < unlocked, at: CAT_FS_START + i * 86400000 };
+  });
+  const can = open ? days.filter(d => d.open && !d.got).length : 0;
+  return { on, open, start: CAT_FS_START, end: CAT_FS_END, unlocked, days, can, done: days.every(d => d.got), next: open && unlocked < days.length ? CAT_FS_START + unlocked * 86400000 : null };
+}
+function catSkinsView(rec, tok, now) {
+  const st = catSkinsOf(rec, tok);
+  const extras = catExtrasOf(tok);
+  const cosSet = new Set(extras.filter(x => typeof x === 'string' && /^(cape|hat|pet):/.test(x)).concat((st.own || []).filter(x => typeof x === 'string' && /^(cape|hat|pet):/.test(x)), Array.isArray(st.cos) ? st.cos : []));
+  const view = Object.assign({}, st, {
+    own: (st.own || []).slice(),
+    kown: (st.kown || []).slice(),
+    kp: Object.assign({}, st.kp || {}),
+    lv: Object.assign({}, st.lv || {}),
+    eq: Object.assign({}, st.eq || {}),
+    ev: Object.assign({}, st.ev || {}),
+    fs: catFsView(st, cosSet, now || Date.now()),
+    now: now || Date.now(),
+    coins: rec.coins || st.coins || 0
+  });
+  return { st, extras, cosSet, view };
+}
+function catFsClaim(rec, tok, body, now) {
+  now = now || Date.now();
+  const st = catSkinsOf(rec, tok);
+  const extras = catExtrasOf(tok);
+  const open = now >= CAT_FS_START && now < CAT_FS_END;
+  if (!open) return { ok: false, error: now < CAT_FS_START ? '霜华签到还没开始' : '霜华签到已经结束，已领取的奖励永久保留' };
+  const unlocked = Math.min(CAT_FS_DAYS.length, 1 + Math.floor((now - CAT_FS_START) / 86400000));
+  const rawDay = body && body.day;
+  let dayNum = 0;
+  if (String(rawDay) !== 'all') {
+    dayNum = Number(rawDay);
+    if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > CAT_FS_DAYS.length) return { ok: false, error: '请选择要领取的那一天' };
+    if (dayNum > unlocked) return { ok: false, error: '这一天的奖励还没开放' };
+  }
+  const ids = String(rawDay) === 'all'
+    ? CAT_FS_DAYS.slice(0, unlocked).flatMap(d => d.ids)
+    : CAT_FS_DAYS[dayNum - 1].ids;
+  const who = identityOf(tok);
+  const p = who ? commPlayer(who) : null;
+  if (p && !Array.isArray(p.extras)) p.extras = [];
+  const added = [];
+  for (const id of [...new Set(ids)]) {
+    if (typeof id !== 'string') continue;
+    if (/^(cape|hat|pet):/.test(id)) {
+      if (p && !p.extras.includes(id)) { p.extras.push(id); added.push(id); }
+    } else if (/^knife_/.test(id)) {
+      if (!Array.isArray(st.kown)) st.kown = [];
+      if (!st.kown.includes(id)) { st.kown.push(id); added.push(id); }
+    } else {
+      if (!Array.isArray(st.own)) st.own = [];
+      if (!st.own.includes(id)) { st.own.push(id); added.push(id); }
+    }
+  }
+  try {
+    const d = playerDocOf(tok);
+    if (d) {
+      d.data.cat = d.data.cat || {};
+      d.data.cat.skins = JSON.parse(JSON.stringify(st));
+      d.rev = (d.rev | 0) + 1;
+      d.updatedAt = Date.now();
+    }
+  } catch (e) {}
+  try { if (rec) rec.skins = st; } catch (e) {}
+  commSave();
+  const sv = catSkinsView(rec, tok, now);
+  return { ok: true, add: added, view: sv.view, account: catAccView(rec, tok), now };
+}
 function catLocalApi(req, res, url, body) {
   let tok = String((body && (body._t || body.t || body.token)) || url.searchParams.get('t') || url.searchParams.get('token') || req.headers['x-token'] || '').slice(0, 64);
   if (tok === 'off') tok = '';
@@ -1326,7 +1448,16 @@ function catLocalApi(req, res, url, body) {
   }
   if (p === '/api/potato/ticket') return json(res, 200, { ok: true, in: true });
   if (p === '/api/potato/thanks') return json(res, 200, { ok: true, state: { claimed: true, can: false } });
-  if (p === '/api/potato/me') return json(res, 200, { ok: true, me: { coins: rec.coins || 0, rp: rec.rp || 0, name: rec.name || '' }, coins: rec.coins || 0 });
+  if (p === '/api/potato/ev') {
+    const b = body || {};
+    if (String(b.set || '') === 'frostsign' && (b.do === 'claim' || b.do === 'all')) return json(res, 200, catFsClaim(rec, tok, b, Date.now()));
+    const sv = catSkinsView(rec, tok, Date.now());
+    return json(res, 200, { ok: true, view: sv.view });
+  }
+  if (p === '/api/potato/me') {
+    const sv = catSkinsView(rec, tok, Date.now());
+    return json(res, 200, { ok: true, view: sv.view, me: { coins: rec.coins || 0, rp: rec.rp || 0, name: rec.name || '' }, coins: rec.coins || sv.view.coins || 0 });
+  }
   return json(res, 200, { ok: true });
 }
 
@@ -1343,7 +1474,7 @@ function catIsLocalApi(pathname) {
   if (!pathname.startsWith('/catfight-api/api/')) return false;
   const p = pathname.slice('/catfight-api'.length);
   return p === '/api/gate' || p.startsWith('/api/account/') || p.startsWith('/api/ladder/') ||
-    p === '/api/potato/ticket' || p === '/api/potato/me' || p === '/api/potato/thanks' || p === '/api/account/checkin' || p === '/api/account/checkin/claim' ||
+    p === '/api/potato/ticket' || p === '/api/potato/me' || p === '/api/potato/thanks' || p === '/api/potato/ev' || p === '/api/account/checkin' || p === '/api/account/checkin/claim' ||
     p === '/api/player/state';
 }
 const server = http.createServer(async (req, res) => {

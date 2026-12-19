@@ -2600,7 +2600,7 @@
       const s = this.status;
       const bottomY = u.h - 28;
       if (this.tab === 'sign') {
-        this.widgets.push({ x: cx - 100, y: bottomY, w: 98, h: 20, gold: true, label: () => this.busy ? '处理中…' : (s && s.signedToday ? '今日已签到' : '立即签到'), enabled: !this.busy && !!(s && s.canSign && !s.signedToday), tip: s ? (s.signedToday ? ['明天继续来累计连续签到'] : ['点击立即签到，活动从现在开始', '连续签到 14 天领猫猫头衔（猫刷怪蛋）']) : ['加载中'], onClick: () => this.sign() }, { x: cx + 2, y: bottomY, w: 98, h: 20, label: '返回', onClick: () => this.back() });
+        this.widgets.push({ x: cx - 150, y: bottomY, w: 96, h: 20, gold: true, label: () => this.busy ? '处理中…' : (s && s.signedToday ? '今日已签到' : '立即签到'), enabled: !this.busy && !!(s && s.canSign && !s.signedToday), tip: s ? (s.signedToday ? ['明天继续来累计连续签到'] : ['点击立即签到，活动从现在开始', '连续签到 14 天领猫猫头衔（猫刷怪蛋）']) : ['加载中'], onClick: () => this.sign() }, { x: cx - 50, y: bottomY, w: 100, h: 20, label: '🎄 原版冬季签到', tip: ['打开猫猫激战原版「霜华圣诞签到」界面', '第一天领霜华冰晶披风，第二天领圣诞帽，还有霜华枪皮和雪狐'], onClick: () => { try { if (window.__tmcOpenWinterSign) window.__tmcOpenWinterSign(this.game); } catch (e) {} } }, { x: cx + 54, y: bottomY, w: 96, h: 20, label: '返回', onClick: () => this.back() });
       } else if (this.tab === 'tasks') {
         this.widgets.push({ x: cx - 100, y: bottomY, w: 98, h: 20, label: '刷新', onClick: () => this.reload() }, { x: cx + 2, y: bottomY, w: 98, h: 20, label: '返回', onClick: () => this.back() });
         if (s) s.miles.forEach(function (m, i) {
@@ -3172,7 +3172,7 @@
     return '<div class="cf-hero"><div class="cf-hero-l">' +
       '<div class="cf-eyebrow">QUICK START</div><h2>原版猫猫激战 · 内置完整版</h2>' +
       '<p>猫猫激战的完整玩法已内置到 TinyMC：对枪、排位、匹配、组队 2V2、团竞、热区、爆破、搜打撤、训练靶场都在这里。点任意模式会直接在 TinyMC 内打开猫猫激战并跳到对应入口；真人联机走 p2p 直连，资料走你的自建服务器。披风、帽子、宠物、前缀与 TinyMC 衣柜共用一套账号。</p>' +
-      '<div class="cf-hero-btns"><button class="cf-big" data-mode="lobby">▶ 进入猫猫激战完整大厅</button><button class="cf-ghost" data-act="open-skins">枪皮管理（' + equippedCount + '/12 已配）→</button></div></div>' +
+      '<div class="cf-hero-btns"><button class="cf-big" data-mode="lobby">▶ 进入猫猫激战完整大厅</button><button class="cf-ghost" data-mode="winter">🎄 原版冬季签到（霜华）→</button><button class="cf-ghost" data-act="open-skins">枪皮管理（' + equippedCount + '/12 已配）→</button></div></div>' +
       '<div class="cf-hero-r"><div class="cf-mini"><small>TINYMC LOOK · 同步装扮</small><b title="' + esc(lookStr) + '">' + esc(lookStr) + '</b></div>' +
       '<div class="cf-mini"><small>PRIMARY SKIN · 主武器枪皮</small><b>' + esc(gunStr) + '</b></div></div></div>' +
       '<div class="cf-sec-title"><span>玩法模式</span><em>MODES · ' + MODES.length + '</em></div>' +
@@ -3314,7 +3314,7 @@
   function runMode(mode) {
     ensureDom();
     var m = MODES.filter(function (x) { return x.k === mode; })[0];
-    var label = mode === 'lobby' ? '完整大厅' : (m ? m.title : mode);
+    var label = mode === 'lobby' ? '完整大厅' : (mode === 'winter' ? '原版冬季签到（霜华）' : (m ? m.title : mode));
     S.gameMode = label;
     S.gameOpen = true;
     root.style.display = 'block';
@@ -3337,7 +3337,8 @@
     };
     var go = function () {
       var qs = [];
-      if (mode && mode !== 'lobby') qs.push('auto=' + encodeURIComponent(mode));
+      if (mode && mode !== 'lobby' && mode !== 'winter') qs.push('auto=' + encodeURIComponent(mode));
+      if (mode === 'winter') qs.push('winter=1');
       try {
         var rb = (typeof RoomService !== 'undefined' && RoomService.base) ? RoomService.base() : '';
         if (rb) qs.push('rooms=' + encodeURIComponent((rb || '').replace(/\/+$/, '') + '/catfight-api'));
@@ -3355,6 +3356,7 @@
 
   window.__catFightOpen = openHub;
   window.__catFightHubOpen = openHub;
+  window.__tmcOpenWinterSign = function (g) { openHub(g || window.game); runMode('winter'); };
   window.__tmcOpenCatFightHub = openHub;
   window.__tmcOpenPotatoNative = openHub;
   window.__tmcOpenPotato = function () { openHub(window.game); };
