@@ -1853,8 +1853,25 @@ function randomHostCode() {
   for (let i = 0; i < 8; i++) s += A[Math.random() * A.length | 0];
   return s;
 }
+// 开房间的待办：进入世界后要弹出「开本地房间」。也存 localStorage，世界带模组触发整页重载时不会丢
+const HOST_PENDING_KEY = 'tmc-host-after-load';
+function markHostAfterLoad(g, parent) {
+  try { g.__tmcHostAfterLoad = { parent: parent || null, t: Date.now() }; } catch (e) {}
+  try { localStorage.setItem(HOST_PENDING_KEY, JSON.stringify({ t: Date.now() })); } catch (e) {}
+}
+function clearHostAfterLoad(g) {
+  try { if (g) g.__tmcHostAfterLoad = null; } catch (e) {}
+  try { localStorage.removeItem(HOST_PENDING_KEY); } catch (e) {}
+}
+function hostAfterLoadPending(g) {
+  try { if (g && g.__tmcHostAfterLoad) return true; } catch (e) {}
+  try {
+    const v = JSON.parse(localStorage.getItem(HOST_PENDING_KEY) || 'null');
+    return !!(v && v.t && Date.now() - v.t < 180000);
+  } catch (e) { return false; }
+}
 function openHostPicker(g, parent) {
-  g.__tmcHostAfterLoad = null;
+  clearHostAfterLoad(g);
   const ws = new WorldListScreen(g);
   ws.hostMode = true;
   ws.hostParent = parent || null;
@@ -1882,12 +1899,12 @@ if (typeof WorldListScreen !== 'undefined' && WorldListScreen.prototype) {
             const cs = new CreateWorldScreen(g, this);
             const oc = cs.create;
             cs.create = function () {
-              g.__tmcHostAfterLoad = { parent: hostParent };
+              markHostAfterLoad(g, hostParent);
               return oc.apply(this, arguments);
             };
             const ob = cs.back;
             cs.back = function () {
-              if (g.__tmcHostAfterLoad && g.__tmcHostAfterLoad.parent === hostParent) g.__tmcHostAfterLoad = null;
+              clearHostAfterLoad(g);
               return ob.apply(this, arguments);
             };
             cs.onEsc = function () { this.back(); };
@@ -1909,13 +1926,13 @@ if (typeof WorldListScreen !== 'undefined' && WorldListScreen.prototype) {
     if (!w) return;
     const g = this.game;
     g.ui.hideInput();
-    g.__tmcHostAfterLoad = { parent: this.hostParent || null };
+    markHostAfterLoad(g, this.hostParent || null);
     g.loadWorld(w.id);
   };
   const wlEsc = WorldListScreen.prototype.onEsc;
   WorldListScreen.prototype.onEsc = function () {
     if (!this.hostMode) return wlEsc.apply(this, arguments);
-    this.game.__tmcHostAfterLoad = null;
+    clearHostAfterLoad(this.game);
     this.game.ui.hideInput();
     this.game.ui.open(this.hostParent || new MultiplayerScreen(this.game, null));
   };
@@ -1924,10 +1941,9 @@ if (typeof WorldListScreen !== 'undefined' && WorldListScreen.prototype) {
 setInterval(() => {
   try {
     const g = typeof game !== 'undefined' ? game : window.game;
-    if (!g || !g.__tmcHostAfterLoad) return;
+    if (!g || !hostAfterLoadPending(g)) return;
     if (g.state !== 'play' || !g.world || !g.worldMeta) return;
-    const p = g.__tmcHostAfterLoad;
-    g.__tmcHostAfterLoad = null;
+    clearHostAfterLoad(g);
     if (g.p2pHost || g.p2pGuest || g.net) return;
     const sc = new LocalRoomScreen(g, new PauseScreen(g));
     if (!sc.code) sc.code = randomHostCode();
