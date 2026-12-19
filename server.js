@@ -1284,7 +1284,9 @@ function catAccView(rec, tok) {
     owned: [], coins: r.coins || 0, potato: r.potato || 0, rp: r.rp || 0,
     ticket: r.ticket || 0, level: r.level || 1, exp: r.exp || 0, days: r.days || 0
   }, docAcc || {}, r);
-  if (docAcc && docAcc.skin && typeof docAcc.skin === 'object') v.skin = Object.assign({}, docAcc.skin, v.skin || {});
+  if (docAcc && docAcc.name) v.name = docAcc.name;
+  if (docAcc && docAcc.id) v.id = docAcc.id;
+  if (docAcc && docAcc.skin && typeof docAcc.skin === 'object') v.skin = Object.assign({}, v.skin || {}, docAcc.skin);
   if (docAcc && Array.isArray(docAcc.owned)) v.owned = [...new Set([...(Array.isArray(v.owned) ? v.owned : []), ...docAcc.owned])];
   // 与 TinyMC 账号同步：名字与活动奖励装饰（宠物、头衔等）共用同一份社区存档
   const who = identityOf(tok);
@@ -1323,6 +1325,7 @@ function catLocalApi(req, res, url, body) {
     return json(res, 200, { ok: true, me: { score: rec.rp, tier: rec.tier || 0 } });
   }
   if (p === '/api/potato/ticket') return json(res, 200, { ok: true, in: true });
+  if (p === '/api/potato/thanks') return json(res, 200, { ok: true, state: { claimed: true, can: false } });
   if (p === '/api/potato/me') return json(res, 200, { ok: true, me: { coins: rec.coins || 0, rp: rec.rp || 0, name: rec.name || '' }, coins: rec.coins || 0 });
   return json(res, 200, { ok: true });
 }
@@ -1340,7 +1343,7 @@ function catIsLocalApi(pathname) {
   if (!pathname.startsWith('/catfight-api/api/')) return false;
   const p = pathname.slice('/catfight-api'.length);
   return p === '/api/gate' || p.startsWith('/api/account/') || p.startsWith('/api/ladder/') ||
-    p === '/api/potato/ticket' || p === '/api/potato/me' || p === '/api/account/checkin' || p === '/api/account/checkin/claim' ||
+    p === '/api/potato/ticket' || p === '/api/potato/me' || p === '/api/potato/thanks' || p === '/api/account/checkin' || p === '/api/account/checkin/claim' ||
     p === '/api/player/state';
 }
 const server = http.createServer(async (req, res) => {

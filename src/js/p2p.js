@@ -630,7 +630,7 @@ class LocalHost {
         {
           const t = String(m.text || '').slice(0, 256);
           if (!t) break;
-          g.ui.message(`<${p.name}> ${t}`);
+          g.ui.message(typeof tmcChatLine === 'function' ? tmcChatLine(g, p.name, t) : `<${p.name}> ${t}`);
           this.toAll({
             t: 'chat',
             name: p.name,
@@ -1133,7 +1133,7 @@ class LocalGuest {
         Sound.ev && Sound.ev('entity.experience_orb.pickup', null, 0.1, 1);
         break;
       case 'chat':
-        g.ui.message(m.sys ? m.text : `<${m.name}> ${m.text}`, m.sys ? '#FFFF55' : '#FFFFFF');
+        g.ui.message(m.sys ? m.text : (typeof tmcChatLine === 'function' ? tmcChatLine(g, m.name, m.text) : `<${m.name}> ${m.text}`), m.sys ? '#FFFF55' : '#FFFFFF');
         break;
       case 'mark':
         Marks.add(String(m.name).slice(0, 16), (m.pos || []).map(v => v | 0));
@@ -1494,7 +1494,7 @@ class LocalGuest {
         g.ui.message('本地房间里客人不能用命令', '#FF5555');
         return;
       }
-      g.ui.message(`<${g.p2pGuest.name}> ${text}`);
+      g.ui.message(typeof tmcChatLine === 'function' ? tmcChatLine(g, g.p2pGuest.name, text) : `<${g.p2pGuest.name}> ${text}`);
       g.p2pGuest.send({
         t: 'chat',
         text
@@ -1503,7 +1503,7 @@ class LocalGuest {
     }
     if (g.p2pHost && !text.startsWith('/')) {
       const n = Account.loggedIn && Account.name || '房主';
-      g.ui.message(`<${n}> ${text}`);
+      g.ui.message(typeof tmcChatLine === 'function' ? tmcChatLine(g, n, text) : `<${n}> ${text}`);
       g.p2pHost.toAll({
         t: 'chat',
         name: n,

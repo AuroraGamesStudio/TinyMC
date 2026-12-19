@@ -1737,6 +1737,24 @@ function cmdTidy(text) {
   }
   return out.trim();
 }
+function tmcPlayerName(g) {
+  try {
+    if (g && g.net && g.net.name) return String(g.net.name).slice(0, 24);
+    if (typeof Account !== 'undefined' && Account.loggedIn && Account.name) return String(Account.name).slice(0, 24);
+    if (g && g.settings && g.settings.netName) return String(g.settings.netName).slice(0, 24);
+  } catch (e) {}
+  return '玩家';
+}
+function tmcChatPrefix(g, nm) {
+  try {
+    if (typeof Cosmetics !== 'undefined' && Cosmetics.preName) return Cosmetics.preName(g, nm);
+  } catch (e) {}
+  return nm;
+}
+function tmcChatLine(g, nm, text) {
+  nm = nm || tmcPlayerName(g);
+  return '<' + tmcChatPrefix(g, nm) + '> ' + text;
+}
 function runCommand(g, text) {
   text = cmdTidy(text);
   if (g.net) {
@@ -1745,8 +1763,9 @@ function runCommand(g, text) {
   } // on a server: chat and commands are the server's
   const p = g.player,
     ui = g.ui;
+  try { if (g && (!g.playerName || g.playerName === '玩家')) g.playerName = tmcPlayerName(g); } catch (e) {}
   if (!text.startsWith('/')) {
-    ui.message('<玩家> ' + text);
+    ui.message(tmcChatLine(g, null, text));
     return;
   }
   // (vanilla's syntax and most commands: cmdrun.js; /locate and /tpdim still here)

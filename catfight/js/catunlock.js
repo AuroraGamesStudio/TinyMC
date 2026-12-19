@@ -114,13 +114,22 @@
     // 持续补齐：Account.load 之后、以及任何一次刷新都会重新落一次
     setInterval(ensureLocal, 1000);
 
-    // 服务器没答上来时不要弹“登录失效”，安静失败即可
+    // 服务器没答上来时不要弹“登录失效”，安静失败即可；上游接口 401 也不能把 TinyMC 带来的账号清掉
     try {
       var rawApi = A.api && A.api.bind(A);
       if (rawApi) {
         A.api = function (path, body) {
+          var preTok = A.token, preData = A.data, preBili = A.bili, preOff = A.offline;
           return rawApi(path, body).catch(function (e) {
-            if (String(path).indexOf('/api/account') === 0 || path === '/api/gate') return {};
+            try {
+              if (preTok && !A.token) {
+                A.token = preTok; A.data = preData; A.bili = preBili; A.offline = preOff;
+                try { localStorage.setItem('mcjs-account', JSON.stringify({ token: A.token, account: A.data, offline: A.offline, bili: A.bili })); } catch (_) {}
+                try { if (A.save) A.save(); } catch (_) {}
+              }
+            } catch (_) {}
+            var ps = String(path || '');
+            if (ps.indexOf('/api/account') === 0 || ps === '/api/gate' || ps.indexOf('/api/potato/') === 0) return {};
             throw e;
           });
         };
@@ -424,6 +433,24 @@
       } catch (e) {}
     };
     var _rawSave = A && A.save && A.save.bind(A);
+    window.__catUpdateNameEverywhere = function (nm) {
+      nm = String(nm || '').slice(0, 16);
+      if (!nm) return;
+      try {
+        var g = (typeof game !== 'undefined') ? game : null;
+        if (g) {
+          g.playerName = nm;
+          if (g.player) { try { g.player.name = nm; } catch (e) {} }
+          if (g.settings) { try { g.settings.netName = nm; } catch (e) {} }
+          if (g.ui && g.ui.screen && typeof g.ui.screen.refresh === 'function') { try { g.ui.screen.refresh(); } catch (e) {} }
+        }
+      } catch (e) {}
+      try {
+        var els = document.querySelectorAll('#lobby .lb-name, .lb-name');
+        for (var i = 0; i < els.length; i++) if (els[i].textContent !== nm) els[i].textContent = nm;
+      } catch (e) {}
+      try { window.dispatchEvent(new CustomEvent('cat-account-name', { detail: { name: nm } })); } catch (e) {}
+    };
     if (A && _rawSave) {
       A.save = function () { var r = _rawSave(); try { postAccount(); } catch (e) {} return r; };
     }
@@ -438,10 +465,17 @@
           A.token = tk; A.offline = false;
           A.data = A.data || {};
           A.data.name = nm; A.data.super = 1; A.data.bv = 1;
+          var idn = tk.indexOf('off:') === 0 ? tk.slice(4) : (A.data.id || '');
+          if (idn) A.data.id = idn;
+          try { delete A.data.local; } catch (e) {}
           A.data.unlocks = { follow: true, triple: true };
           if (acc.skin && typeof acc.skin === 'object') A.data.skin = Object.assign({}, A.data.skin || {}, acc.skin);
           if (Array.isArray(acc.owned)) A.data.owned = acc.owned.slice();
           try { localStorage.setItem('mcjs-account', JSON.stringify({ token: A.token, offline: false, account: A.data })); } catch (e) {}
+          A.appliedFor = '';
+          try { if (A.applySettings) A.applySettings(); } catch (e) {}
+          try { if (self.XZE && self.XZE.Profile) self.XZE.Profile.v = null; } catch (e) {}
+          try { if (window.__catUpdateNameEverywhere) window.__catUpdateNameEverywhere(nm); } catch (e) {}
           if (_rawSave) _rawSave(); else if (A.save) A.save();
           postAccount();
         } catch (e) {}
@@ -538,6 +572,7 @@
           A.appliedFor = '';
           try { if (A.applySettings) A.applySettings(); } catch (e) {}
           try { if (typeof game !== 'undefined' && game && game.player) game.player.name = A.data.name || game.player.name; } catch (e) {}
+          try { if (window.__catUpdateNameEverywhere) window.__catUpdateNameEverywhere(A.data.name); } catch (e) {}
         }
         try { if (self.XZE && self.XZE.Profile) self.XZE.Profile.v = null; } catch (e) {}
         try {

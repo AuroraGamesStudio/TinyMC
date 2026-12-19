@@ -126,7 +126,7 @@ const Account = {
     this.syncToken();
     this.save();
     this.appliedFor = '';
-    if (typeof game !== 'undefined' && game && game.player) game.player.name = name;
+    if (typeof game !== 'undefined' && game) { game.playerName = name; if (game.player) game.player.name = name; }
     if (typeof game !== 'undefined' && game && game.net && game.net.sendLook) {
       try {
         game.net.sendLook();
@@ -222,7 +222,7 @@ const Account = {
     this.syncToken();
     this.save();
     this.appliedFor = '';
-    if (typeof game !== 'undefined' && game && game.player) game.player.name = n;
+    if (typeof game !== 'undefined' && game) { game.playerName = n; if (game.player) game.player.name = n; }
     return n;
   },
 
@@ -435,7 +435,8 @@ Account.load();
     applying = true;
     try {
       const d = Account.data || (Account.data = {});
-      if (acc.name && ACCOUNT_NAME_RE.test(acc.name)) d.name = acc.name;
+      if (acc.name) d.name = String(acc.name).slice(0, 16);
+      if (acc.tokenName && ACCOUNT_NAME_RE.test(String(acc.tokenName))) d.tokenName = String(acc.tokenName);
       if (acc.skin && typeof acc.skin === 'object') d.skin = Object.assign({}, d.skin || {}, acc.skin);
       if (acc.settings && typeof acc.settings === 'object') d.settings = Object.assign({}, d.settings || {}, acc.settings);
       if (Array.isArray(acc.owned)) d.owned = Array.from(new Set([].concat(Array.isArray(d.owned) ? d.owned : [], acc.owned)));
@@ -452,7 +453,7 @@ Account.load();
       try { localStorage.setItem('mcjs-offline-account', JSON.stringify(Account.data)); } catch (e) {}
       Account.appliedFor = '';
       try { Account.applySettings(); } catch (e) {}
-      try { if (typeof game !== 'undefined' && game && game.player) game.player.name = Account.name; } catch (e) {}
+      try { if (typeof game !== 'undefined' && game) { game.playerName = Account.name; if (game.player) game.player.name = Account.name; } } catch (e) {}
       try { window.dispatchEvent(new CustomEvent('tmc-account-synced', { detail: { name: Account.name } })); } catch (e) {}
     } finally { applying = false; }
     return true;

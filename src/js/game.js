@@ -380,6 +380,7 @@ class Game {
     this.setupWorld(S ? parseSeed(S.seed) : P ? P.seed : parseSeed(''), true);
     const epoch = this.genEpoch;
     this.player = new Player(this, 0.5, 200, 0.5);
+    this.playerName = (typeof Account !== 'undefined' && Account.loggedIn && Account.name) || (this.settings && this.settings.netName) || '玩家';
     this.titleCam = [0.5, 200, 0.5];
     this.panoAlpha = P ? 1 : 0;
     this.panoT = 0;
@@ -538,6 +539,7 @@ class Game {
       } else sp = this.findSpawn();
     }
     const p = this.player = new Player(this, sp[0] + 0.5, sp[1], sp[2] + 0.5);
+    this.playerName = (typeof Account !== 'undefined' && Account.loggedIn && Account.name) || (this.settings && this.settings.netName) || '玩家';
     p.spawn = sp;
     if (meta.player) {
       var _d$enchSeed;

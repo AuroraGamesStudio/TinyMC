@@ -2546,7 +2546,9 @@
     window.__tmcEventStatus = s;
     try {
       if (typeof Account !== 'undefined' && Account.data) {
-        Account.data.owned = Array.isArray(s.extras) ? s.extras.slice() : [];
+        var curOwn = Array.isArray(Account.data.owned) ? Account.data.owned : [];
+        var srvOwn = Array.isArray(s.extras) ? s.extras : [];
+        Account.data.owned = Array.from(new Set([].concat(curOwn, srvOwn)));
         Account.save();
       }
     } catch (e) {}
@@ -2818,7 +2820,8 @@
     return { od: od, skin: (od && od.skin) || {} };
   }
   function syncToCat(g) {
-    var od = readOffline() || (typeof Account !== 'undefined' && Account.data) || {};
+    var ad = (typeof Account !== 'undefined' && Account.loggedIn && Account.data) || null;
+    var od = ad || readOffline() || {};
     var name = String(od.name || (typeof Account !== 'undefined' && Account.name) || 'Steve').slice(0, 16);
     var tokenName = String(od.tokenName || name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16) || 'Player';
     var token = 'off:' + tokenName;
@@ -3323,8 +3326,9 @@
     var pushAccount = function () {
       try {
         if (!frameEl || !frameEl.contentWindow) return;
-        var od = readOffline() || (typeof Account !== 'undefined' && Account.data) || {};
-        var name = String(od.name || 'Steve').slice(0, 16);
+        var ad = (typeof Account !== 'undefined' && Account.loggedIn && Account.data) || null;
+        var od = ad || readOffline() || {};
+        var name = String(od.name || (typeof Account !== 'undefined' && Account.name) || 'Steve').slice(0, 16);
         var tokenName = String(od.tokenName || name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16) || 'Player';
         var owned = [];
         try { owned = (typeof Cosmetics !== 'undefined' && Cosmetics.owned) ? Cosmetics.owned() : (od.owned || []); } catch (e) { owned = od.owned || []; }

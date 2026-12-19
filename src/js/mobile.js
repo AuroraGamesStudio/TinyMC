@@ -951,7 +951,7 @@ class QuickChatScreen extends MenuScreen {
   }
   send(t) {
     const g = this.game;
-    if (g.net) g.net.chat(t);else g.ui.message('<' + (typeof Account !== 'undefined' && Account.name || g.settings.netName || '我') + '> ' + t);
+    if (g.net) g.net.chat(t);else g.ui.message(typeof tmcChatLine === 'function' ? tmcChatLine(g, null, t) : '<' + (typeof Account !== 'undefined' && Account.name || g.settings.netName || '我') + '> ' + t);
     g.ui.close();
   }
   onEsc() {

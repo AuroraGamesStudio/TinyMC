@@ -237,6 +237,7 @@ class NetClient {
     this.g = game;
     this.url = url;
     this.name = name;
+    try { game.playerName = String(name || game.playerName || '玩家').slice(0, 24); } catch (e) {}
     this.opts = opts;
     this.room = null;
     this.stateMap = null;
