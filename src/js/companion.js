@@ -31,9 +31,9 @@ const Companion = {
   get ready() {
     return !COMPANION_OFF && !!(this.status && this.status.on && this.unlocked && (this.status.key || this.status.shared));
   },
-  // the service's unlock (following) and the 三连 the game asks for too (Account.has('jing'))
+  // 大肥鱼 AI 解锁：服务器检查玩家是否拥有「大肥鱼（DeepSeek）」宠物（B站 Toy 充电获取）
   get unlocked() {
-    return !!(this.status && this.status.unlocked) && Account.has('jing');
+    return !!(this.status && this.status.unlocked);
   },
   // (whether it shows at all: the service says - not released to everyone yet)
   get shown() {
@@ -438,8 +438,24 @@ class CompanionChatScreen extends MenuScreen {
 class CompanionScreen extends FormScreen {
   constructor(game, parent) {
     super(game, 'AI 伙伴', parent);
+    this.note = '';
+    this.noteColor = '#FFD24A';
+    this.charging = false;
+    this.checking = false;
+    this.waiting = false;
+    this.leftAt = 0;
+    this._pollT = null;
+    this._fishApplying = false;
+    this._fishEvent = () => { this.afterBigFish(); };
+    try { window.addEventListener('tmc-bigfish-unlocked', this._fishEvent); } catch (e) {}
     Promise.all([Companion.load(), Account.loadGate()]).then(() => {
       if (this.game.ui.screen === this) this.layout();
+      // 之前已经充过电但还没领宠物（或旧版第 13 天伙伴账号）：自动查一次并领取
+      if (!Companion.unlocked && typeof Cosmetics !== 'undefined' && Cosmetics.syncBigFish) {
+        Cosmetics.syncBigFish().then(r => {
+          if (r && r.owned && this.game.ui.screen === this && !Companion.unlocked) this.checkCharge(true);
+        }).catch(() => {});
+      }
     });
   }
   layout() {
@@ -474,37 +490,25 @@ class CompanionScreen extends FormScreen {
       return;
     }
     if (!Companion.unlocked) {
-      // (both asked for: following the UP and 三连 on the game's video; each opens the app's own page)
-      const f = !!Account.unlocks.follow,
-        t = Account.tripleOk();
+      // 大肥鱼宠物通过 B站 Toy SDK 包月充电（12 元档）获取；拥有宠物后自动解锁 AI 大肥鱼
       this.widgets.push({
-        x: cx - 100,
-        y: 76,
-        w: 98,
-        h: 22,
-        gold: !f,
-        label: f ? '✓ 已关注' : '去关注',
-        enabled: !f,
-        tip: ['打开 UP 主的空间，关注后回来'],
-        onClick: () => this.unlock('follow')
-      }, {
-        x: cx + 2,
-        y: 76,
-        w: 98,
-        h: 22,
-        gold: !t,
-        label: t ? '✓ 已三连' : '去三连',
-        enabled: !t,
-        tip: ['打开新视频，点赞、投币、收藏后回来'],
-        onClick: () => this.unlock('triple')
+        x: cx - 110,
+        y: 82,
+        w: 220,
+        h: 24,
+        gold: true,
+        label: () => this.charging ? '正在打开充电面板…' : 'B站充电领取大肥鱼宠物',
+        tip: ['通过 B站 Toy SDK 包月充电（12 元档）领取大肥鱼宠物', '获得大肥鱼宠物后自动解锁 AI 大肥鱼对话'],
+        onClick: () => this.charge()
       }, {
         x: cx - 100,
-        y: 102,
+        y: 112,
         w: 200,
         h: 20,
-        label: () => Account.checking ? '正在检查…' : '我完成了，检查',
-        enabled: !Account.checking,
-        onClick: () => this.recheck()
+        label: () => this.checking ? '正在检查…' : '我已完成充电，检查领取',
+        enabled: !this.checking,
+        tip: ['已经充过电？点一下同步大肥鱼宠物并解锁 AI'],
+        onClick: () => this.checkCharge()
       }, back);
       return;
     }
@@ -589,6 +593,82 @@ class CompanionScreen extends FormScreen {
       onClick: () => this.back()
     });
   }
+  // B站 Toy SDK 充电：必须在点击的同一任务里调用 openChargePanel（SDK 要求 user activation）
+  charge() {
+    if (this.charging) return;
+    if (typeof Cosmetics === 'undefined' || !Cosmetics.openBigFishCharge) {
+      this.say('当前版本不支持 B站充电，请刷新到最新版', true);
+      return;
+    }
+    let p;
+    try { p = Cosmetics.openBigFishCharge(); } catch (e) { p = Promise.resolve({ ok: false, error: e && e.message || '打开 B站充电面板失败' }); }
+    this.charging = true;
+    this.note = '正在打开 B站充电面板…';
+    this.noteColor = '#FFD24A';
+    this.layout();
+    Promise.resolve(p).then(r => {
+      this.charging = false;
+      if (r && r.owned) { this.afterBigFish(); return; }
+      if (r && r.error) { this.note = r.error; this.noteColor = '#FF8080'; }
+      else if (r && r.opened) {
+        this.note = '充电完成后回到这里，会自动领取大肥鱼宠物并解锁 AI';
+        this.noteColor = '#FFD24A';
+      } else { this.note = '打开 B站充电面板失败，请稍后再试'; this.noteColor = '#FF8080'; }
+      if (this.game.ui.screen === this) this.layout();
+    });
+  }
+  startChargePoll() {
+    if (this._pollT) clearInterval(this._pollT);
+    let tries = 0;
+    this._pollT = setInterval(() => {
+      if (this.game.ui.screen !== this || Companion.unlocked || ++tries > 15) {
+        clearInterval(this._pollT); this._pollT = null; return;
+      }
+      if (!this.checking) this.checkCharge(true);
+    }, 4000);
+  }
+  checkCharge(silent) {
+    if (this.checking) return Promise.resolve();
+    if (typeof Cosmetics === 'undefined' || !Cosmetics.syncBigFish) {
+      if (!silent) this.say('当前版本不支持 B站充电，请刷新到最新版', true);
+      return Promise.resolve();
+    }
+    this.checking = true;
+    if (!silent) {
+      this.note = '正在检查 B站充电状态…'; this.noteColor = '#FFD24A';
+      if (this.game.ui.screen === this) this.layout();
+    }
+    return Cosmetics.syncBigFish().then(async r => {
+      this.checking = false;
+      if (r && r.owned) {
+        await Companion.load();
+        if (Companion.unlocked) { this.afterBigFish(); return; }
+        if (!silent) { this.note = '大肥鱼宠物已在本机，但服务器还没同步，请检查网络后再试'; this.noteColor = '#FF8080'; }
+      } else if (r && r.error) {
+        if (!silent) { this.note = r.error; this.noteColor = '#FF8080'; }
+      } else if (!silent) {
+        this.note = '还没有查到 B站充电记录（12 元档）；完成充电后回到这里再检查';
+        this.noteColor = '#FFD24A';
+      }
+      if (this.game.ui.screen === this) this.layout();
+    }).catch(e => {
+      this.checking = false;
+      if (!silent) { this.note = e && e.message || '检查失败'; this.noteColor = '#FF8080'; if (this.game.ui.screen === this) this.layout(); }
+    });
+  }
+  async afterBigFish() {
+    if (this._fishApplying) return;
+    this._fishApplying = true;
+    try { await Companion.load(); } catch (e) {}
+    this._fishApplying = false;
+    this.charging = false;
+    this.checking = false;
+    if (this._pollT) { clearInterval(this._pollT); this._pollT = null; }
+    if (this.game.ui.screen === this) {
+      if (Companion.unlocked) { this.note = '已领取大肥鱼宠物，AI 大肥鱼自动解锁！'; this.noteColor = '#55FF55'; }
+      this.layout();
+    }
+  }
   async unlock(kind) {
     try {
       if (!(await Toy.ready())) {
@@ -668,9 +748,10 @@ class CompanionScreen extends FormScreen {
       return;
     }
     if (!Companion.unlocked) {
-      Font.center(c, fitText(`关注 UP 主 + 给新视频三连，就能解锁${Companion.name}`, ui.w - 8), cx, 46, '#FFD24A');
-      Font.center(c, fitText('三连 = 点赞 + 投币 + 收藏；之前给老视频三连过的也要再三连', ui.w - 8), cx, 60, '#A0A0A0');
-      if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, 130, this.noteColor);
+      Font.center(c, fitText('大肥鱼（DeepSeek）是 B站 Toy 充电宠物', ui.w - 8), cx, 40, '#FFD24A');
+      Font.center(c, fitText('在 B站 Toy 页面完成 12 元档充电即可领取大肥鱼宠物', ui.w - 8), cx, 54, '#A0A0A0');
+      Font.center(c, fitText('获得大肥鱼宠物后，自动解锁 AI 大肥鱼聊天', ui.w - 8), cx, 68, '#7FE3FF');
+      if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, 140, this.noteColor);
       return;
     }
     Font.center(c, fitText(`${Companion.name}：会聊天、懂你在游戏里做什么的 AI 小伙伴`, ui.w - 8), cx, 34, '#7FE3FF');

@@ -2681,7 +2681,7 @@
           Font.draw(c, txt, x, y, r.claimed ? '#55FF55' : '#FFFFFF');
           if (r.claimed) Font.draw(c, '✓', x + 140, y, '#55FF55');
         });
-        Font.center(c, fitText('连续签到第 13 天：伙伴 大肥鱼（DeepSeek） · 第 14 天：猫猫头衔（猫刷怪蛋）', u.w - 8), cx, 188, '#AAAAAA');
+        Font.center(c, fitText('连续签到第 13 天：LittleSkin 皮肤兑换券 ×2 · 第 14 天：猫猫头衔（猫刷怪蛋）', u.w - 8), cx, 188, '#AAAAAA');
       } else if (this.tab === 'tasks') {
         const t = s.todayTask;
         Font.draw(c, fitText('今日签到：' + (s.signNeedSec > 0 ? '今日游玩 ' + fmtMin(s.secToday) + ' / ' + Math.round(s.signNeedSec / 6) / 10 + ' 分钟' : '活动进行中，随时可签到') + (s.signedToday ? ' ✓' : ''), u.w - 12), 8, 50, s.signedToday ? '#55FF55' : '#FFFFFF');
@@ -2708,7 +2708,7 @@
     TitleScreen.prototype.layout = function () {
       const r = old.apply(this, arguments), self = this, g = this.game;
       try {
-        this.widgets.push({ x: 4, y: 68, w: 96, h: 18, gold: true, label: '活动中心 · 签到', tip: ['14 天连续签到：猫猫虫/新宠物/大肥鱼伙伴/猫猫头衔', '每日玩法任务、累计奖励、LittleSkin 皮肤兑换券'], onClick: function () { g.ui.hideInput(); g.ui.open(new ActivityScreen(g, self)); } });
+        this.widgets.push({ x: 4, y: 68, w: 96, h: 18, gold: true, label: '活动中心 · 签到', tip: ['14 天连续签到：猫猫虫/新宠物/LittleSkin 券/猫猫头衔', '每日玩法任务、累计奖励、LittleSkin 皮肤兑换券'], onClick: function () { g.ui.hideInput(); g.ui.open(new ActivityScreen(g, self)); } });
         this.widgets.push({ x: 4, y: 90, w: 96, h: 18, blue: true, label: '🐱 猫猫激战', tip: ['原版猫猫激战（自带完整版）：对枪 / 排位 / 匹配 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜'], onClick: function () { window.__catFightOpen ? window.__catFightOpen(g) : openPotato(g); } });
       } catch (e) {}
       return r;

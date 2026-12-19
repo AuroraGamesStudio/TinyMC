@@ -428,6 +428,14 @@ class WardrobeScreen extends FormScreen {
     this.yaw = 0.5;
     this.drag = null;
     this.busy = false;
+    this._fishSynced = false;
+    try {
+      window.addEventListener('tmc-bigfish-unlocked', () => {
+        if (this.game.ui.screen !== this) return;
+        this.say('已领取大肥鱼宠物，AI 大肥鱼也自动解锁啦！');
+        this.layout();
+      });
+    } catch (e) {}
     Skins.presets().then(l => {
       this.list = l;
       for (const p of l) Skins.load('p:' + p.id).catch(() => {});
@@ -448,6 +456,18 @@ class WardrobeScreen extends FormScreen {
     const inf = typeof Cosmetics !== 'undefined' && Cosmetics.info(id);
     if (inf && inf.go === 'mods' && typeof openModsScreen === 'function') {
       openModsScreen(this.game, this);
+      return;
+    }
+    if (inf && inf.go === 'charge' && typeof Cosmetics !== 'undefined' && Cosmetics.openBigFishCharge) {
+      this.say('正在打开 B站充电面板…');
+      // 直接同步调用：Toy SDK 的 openChargePanel 需要用户点击的 user activation
+      Promise.resolve(Cosmetics.openBigFishCharge()).then(r => {
+        if (r && r.owned) this.say('已领取大肥鱼宠物，AI 大肥鱼也自动解锁啦！');
+        else if (r && r.error) this.say(r.error, true);
+        else if (r && r.opened) this.say('在 B站充电面板完成 12 元档充电后回到这里，会自动领取大肥鱼宠物');
+        else this.say('打开 B站充电面板失败，请稍后再试', true);
+        if (this.game.ui.screen === this) this.layout();
+      });
       return;
     }
     if (inf && inf.how) {
@@ -604,8 +624,14 @@ class WardrobeScreen extends FormScreen {
       });
     } else {
       // hats, pets, name prefixes (cosmetics.js): 'none' first, then each with its icon; all sign-in rewards for now
-      const k = this.tab,
-        C = typeof Cosmetics !== 'undefined' ? Cosmetics : null;
+      const k = this.tab;
+      if (k === 'pet' && !this._fishSynced && typeof Cosmetics !== 'undefined' && Cosmetics.syncBigFish) {
+        this._fishSynced = true;
+        Cosmetics.syncBigFish().then(r => {
+          if (r && r.owned && this.game.ui.screen === this) this.layout();
+        }).catch(() => {});
+      }
+      const C = typeof Cosmetics !== 'undefined' ? Cosmetics : null;
       const items = [{
         id: null,
         name: {

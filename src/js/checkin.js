@@ -89,6 +89,7 @@ const Checkin = (() => {
       return !!this.st && t >= this.st.event.start && t < this.st.event.end;
     },
     name(id) {
+      if (id === 'skin:littleskin2') return 'LittleSkin 皮肤兑换券 ×2';
       if (typeof Cosmetics !== 'undefined' && Cosmetics.name) {
         try {
           const n = Cosmetics.name(id);
@@ -292,7 +293,7 @@ const Checkin = (() => {
     // a decoration's icon (cosmetics.js); without it: the cape's outside, the potato item, or a question mark
     drawReward(ui, id, x, y, size, locked) {
       const c = ui.ctx;
-      if (typeof Cosmetics !== 'undefined' && Cosmetics.drawIcon) {
+      if (this.kind(id) !== 'skin' && typeof Cosmetics !== 'undefined' && Cosmetics.drawIcon) {
         try {
           Cosmetics.drawIcon(c, id, x, y, size, locked);
           return;

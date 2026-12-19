@@ -826,7 +826,7 @@ const EV_REWARDS = [
   { day: 10, kind: 'skin', id: 'skin:littleskin', name: 'LittleSkin 皮肤兑换券 ×1' },
   { day: 11, kind: 'pet', id: 'pet:jellyfish', name: '小水母' },
   { day: 12, kind: 'pet', id: 'pet:star', name: '星星精灵' },
-  { day: 13, kind: 'companion', id: 'companion:deepseek', name: '伙伴 大肥鱼（DeepSeek）' },
+  { day: 13, kind: 'skin', id: 'skin:littleskin2', name: 'LittleSkin 皮肤兑换券 ×2', count: 2 },
   { day: 14, kind: 'pre', id: 'pre:cat', name: '猫猫头衔（猫刷怪蛋）' }
 ];
 const EV_MODES = [
@@ -856,13 +856,17 @@ function commPlayer(who) {
   let p = COMM.players[who.id];
   if (!p) { p = { name: who.name, createdAt: Date.now(), days: {}, totalSec: 0, actSec: 0, playDays: 0, streak: 0, bestStreak: 0, lastSign: '', extras: [], vouchers: 0, skins: [], mile: {}, signLog: [], aiCalls: {}, memory: '' }; COMM.players[who.id] = p; }
   if (!p.days) p.days = {}; if (!p.extras) p.extras = []; if (!p.skins) p.skins = []; if (!p.mile) p.mile = {}; if (!p.signLog) p.signLog = []; if (!p.aiCalls) p.aiCalls = {};
+  // 旧版第 13 天签到领取过「伙伴 大肥鱼」的账号：自动补发同款宠物（大肥鱼宠物 = AI 解锁凭证）
+  let migrated = false;
+  if (p.extras.includes('companion:deepseek') && !p.extras.includes('pet:deepseek')) { p.extras.push('pet:deepseek'); migrated = true; }
+  if (migrated) { try { commSave(); } catch (e) {} }
   p.name = who.name; return p;
 }
 function evModeOfDay(day) { let h = 0; for (let i = 0; i < day.length; i++) h = (h * 31 + day.charCodeAt(i)) >>> 0; return EV_MODES[h % EV_MODES.length]; }
 function evDay(p, day) { if (!p.days[day]) p.days[day] = { sec: 0, modes: {}, signed: false, chest: false }; return p.days[day]; }
 function evGrant(p, r, where) {
   if (r.kind === 'pet' || r.kind === 'pre') { if (!p.extras.includes(r.id)) p.extras.push(r.id); }
-  else if (r.kind === 'skin') { p.vouchers = (p.vouchers | 0) + 1; }
+  else if (r.kind === 'skin') { p.vouchers = (p.vouchers | 0) + Math.max(1, Number(r.count) | 0); }
   else if (r.kind === 'companion') { if (!p.extras.includes('companion:deepseek')) p.extras.push('companion:deepseek'); }
   p.signLog.push({ at: Date.now(), day: where || '', reward: r.day, id: r.id, name: r.name });
   if (p.signLog.length > 200) p.signLog = p.signLog.slice(-200);
@@ -889,7 +893,7 @@ function commStatus(p, now) {
     totalSec: p.actSec | 0, actCap: EV_ACT_CAP, playDays: p.playDays | 0,
     miles: mile,
     extras: p.extras || [], vouchers: p.vouchers | 0, skins: p.skins || [],
-    companion: (p.extras || []).includes('companion:deepseek'),
+    companion: (p.extras || []).includes('pet:deepseek') || (p.extras || []).includes('companion:deepseek'),
     capNote: '每天最多计入 120 分钟，活动累计最多计入 10 小时'
   };
 }
@@ -1236,7 +1240,25 @@ function mirrorCatAccount(tok, acc) {
 function playerStateView(tok) {
   const d = playerDocOf(tok);
   if (!d) return null;
-  return { ok: true, rev: d.rev | 0, updatedAt: d.updatedAt || 0, data: d.data || {} };
+  const data = d.data || {};
+  // 活动中心 / 充电获取的宠物、装扮存在 COMM.players[].extras（服务器真相源）：
+  // 返回 TinyMC 云端档案时合并进 tiny.account.owned，换设备也能直接看到衣柜已拥有
+  try {
+    const who = identityOf(tok);
+    const p = who && COMM.players && COMM.players[who.id];
+    if (p && data.tiny && data.tiny.account) {
+      const acc = data.tiny.account;
+      const owned = Array.isArray(acc.owned) ? acc.owned.slice() : [];
+      let ch = false;
+      for (const x of (Array.isArray(p.extras) ? p.extras : [])) {
+        if (typeof x !== 'string' || x.startsWith('companion:')) continue;
+        if (!owned.includes(x)) { owned.push(x); ch = true; }
+      }
+      if ((p.extras || []).includes('pet:deepseek') && !owned.includes('pet:deepseek')) { owned.push('pet:deepseek'); ch = true; }
+      if (ch) acc.owned = owned;
+    }
+  } catch (e) {}
+  return { ok: true, rev: d.rev | 0, updatedAt: d.updatedAt || 0, data };
 }
 function playerStateApply(tok, body) {
   const d = playerDocOf(tok);
@@ -1679,6 +1701,35 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 200, { ok: true, now: nowCk, event: ckEvent, days: cycleCk, today: signedCk, account: ckAccount() });
   }
+  // B站 Toy SDK 包月充电解锁大肥鱼宠物：客户端通过 Toy.getChargeUnlock 确认已充电后调用，
+  // 宠物写入服务器 extras（真相源）；拥有 pet:deepseek 后 /api/ai/* 自动解锁 AI 大肥鱼
+  if (p === '/api/charge/pet') {
+    try {
+      let rawCh = Buffer.alloc(0);
+      if (req.method !== 'GET') { try { rawCh = await readBody(req, 65536); } catch (e) {} }
+      const bCh = rawCh.length ? (jsonBody(rawCh) || {}) : {};
+      const tokCh = String(bCh._t || bCh.t || bCh.token || url.searchParams.get('t') || '').trim();
+      const whoCh = identityOf(tokCh);
+      if (!whoCh) return json(res, 401, { ok: false, error: '请先登录账号再领取大肥鱼宠物' });
+      if (bCh.unlocked !== true) return json(res, 400, { ok: false, error: '还没有确认 B站充电解锁，请先在 B站 Toy 页面完成 12 元档充电' });
+      const pCh = commPlayer(whoCh);
+      if (!Array.isArray(pCh.extras)) pCh.extras = [];
+      if (!pCh.extras.includes('pet:deepseek')) pCh.extras.push('pet:deepseek');
+      // 同时写入玩家云端 tiny 账号的 owned，TinyMC 衣柜 / 猫猫激战共用
+      const dCh = playerDocOf(tokCh);
+      if (dCh) {
+        dCh.data.tiny = dCh.data.tiny || {};
+        dCh.data.tiny.account = dCh.data.tiny.account || {};
+        const ownedCh = Array.isArray(dCh.data.tiny.account.owned) ? dCh.data.tiny.account.owned : [];
+        if (!ownedCh.includes('pet:deepseek')) ownedCh.push('pet:deepseek');
+        dCh.data.tiny.account.owned = ownedCh;
+        dCh.rev = (dCh.rev | 0) + 1;
+        dCh.updatedAt = Date.now();
+      }
+      commSave();
+      return json(res, 200, { ok: true, pet: 'pet:deepseek', owned: pCh.extras.slice(), account: { owned: pCh.extras.slice() }, status: commStatus(pCh) });
+    } catch (e) { return json(res, 500, { ok: false, error: e && e.message || '领取大肥鱼宠物失败' }); }
+  }
   if (p === '/api/ai/status' || p === '/api/ai/chat' || p === '/api/ai/prepare' || p === '/api/ai/used' || p === '/api/ai/remember' || p === '/api/ai/forget') {
     try {
       let rawAi = Buffer.alloc(0);
@@ -1687,12 +1738,12 @@ const server = http.createServer(async (req, res) => {
       const whoAi = identityOf(bAi._t) || identityOf(url.searchParams.get('t'));
       if (!whoAi) return json(res, 401, { ok: false, error: '没有身份' });
       const pAi = commPlayer(whoAi), nowAi = Date.now(), dayAi = bjDayKey(nowAi);
-      const unlockedAi = (pAi.extras || []).includes('companion:deepseek');
+      const unlockedAi = (pAi.extras || []).includes('pet:deepseek') || (pAi.extras || []).includes('companion:deepseek');
       const usedAi = pAi.aiCalls[dayAi] | 0;
       const limAi = 80;
       const stAi = () => ({ on: unlockedAi, name: '大肥鱼', shared: unlockedAi, key: '', unlocked: unlockedAi, freeLeft: Math.max(0, limAi - usedAi), perDay: limAi, memory: pAi.memory || '', model: 'DeepSeek', admin: {} });
       if (p === '/api/ai/status') return json(res, 200, stAi());
-      if (!unlockedAi) return json(res, 403, { ok: false, error: '大肥鱼要在活动中心连续签到第 13 天才能领取' });
+      if (!unlockedAi) return json(res, 403, { ok: false, error: '大肥鱼要在 B站 Toy 充电领取大肥鱼宠物后，自动解锁 AI 对话' });
       if (p === '/api/ai/remember') { pAi.memory = String(bAi.note || (Array.isArray(bAi.history) ? bAi.history.map(h => (h.r === 'a' ? '大肥鱼：' : '玩家：') + String(h.t || '').slice(0, 120)).join('；').slice(-500) : pAi.memory || '')).slice(0, 500); commSave(); return json(res, 200, stAi()); }
       if (p === '/api/ai/forget') { pAi.memory = ''; commSave(); return json(res, 200, stAi()); }
       const aiMessages = () => {

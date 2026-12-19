@@ -75,6 +75,8 @@ const Cosmetics = (() => {
   { id: 'pet:jelly', kind: 'pet', name: '果冻史莱姆', reward: true, how: ['活动中心连续签到第 9 天领取'] },
   { id: 'pet:jellyfish', kind: 'pet', name: '小水母', reward: true, how: ['活动中心连续签到第 11 天领取'] },
   { id: 'pet:star', kind: 'pet', name: '星星精灵', reward: true, how: ['活动中心连续签到第 12 天领取'] },
+  // ---- B站 Toy 充电解锁宠物：大肥鱼（DeepSeek），拥有后自动解锁 AI 大肥鱼 ----
+  { id: 'pet:deepseek', kind: 'pet', name: '大肥鱼（DeepSeek）', reward: true, go: 'charge', how: ['B站 Toy 充电解锁（12 元档）', '获得大肥鱼宠物后自动解锁 AI 大肥鱼', '点一下打开充电面板'] },
   // ---- 与《猫猫激战》同步的装饰（原版自带，双方通用）----
   { id: 'cape:fireworks', kind: 'cape', name: '烟花夜空披风', how: ['《猫猫激战》同步装饰'] },
   { id: 'cape:whalesong', kind: 'cape', name: '星海鲸歌披风', how: ['《猫猫激战》同步装饰'] },
@@ -769,12 +771,45 @@ const Cosmetics = (() => {
     name: 'larm', parent: 'body', pivot: [-6, 5, 0],
     boxes: [[-2, -1, -1, 2, 2, 2, 0, () => '#FFE45A']]
   }];
+  // 11) 大肥鱼（DeepSeek）：圆滚滚的蓝色鲸鱼，白肚皮、大眼睛、腮红、背鳍、侧鳍和尾鳍
+  const bfBody = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if ((i === 1 || i === 2 || i === 9 || i === 10) && (j === 1 || j === 2)) {
+        if ((i === 1 || i === 9) && j === 1) return '#FFFFFF';
+        return '#15243E';
+      }
+      if (j === 3 && (i === 1 || i === 10)) return '#FF9FC2';
+      if (j === 4 && (i === 5 || i === 6)) return '#1E4B8F';
+      if (j >= 4 && i >= 2 && i <= 9) return '#D6F3FF';
+      if (j === 0) return '#2E72C8';
+      return (i + j) % 5 === 0 ? '#63B8FF' : '#4798EE';
+    }
+    if (f === 'top') return (i + j) % 4 === 0 ? '#7CC6FF' : '#5AAEF7';
+    if (f === 'bottom') return '#2C6BBE';
+    if (f === 'back') return i % 3 === 0 ? '#3A84D8' : '#4798EE';
+    return j === fh - 1 ? '#2E72C8' : (hash(i, j, 31) > 0.8 ? '#63B8FF' : '#4593E8');
+  };
+  const bfFin = (f, i, j, fw, fh) => j === fh - 1 ? '#2E72C8' : (f === 'front' || f === 'back' ? '#63B8FF' : '#3A84D8');
+  PETS.deepseek = [{
+    name: 'body', pivot: [0, 0, 0],
+    boxes: [[-6, 0, -6, 12, 8, 12, 0, bfBody], [-3, 8, -2, 6, 2, 4, 0, bfFin]]
+  }, {
+    name: 'tail', parent: 'body', pivot: [0, 4, 6],
+    boxes: [[-1.5, -1.5, 0, 3, 3, 4, 0, bfFin], [-4, -4, 3, 8, 7, 2, 0, bfFin]]
+  }, {
+    name: 'rarm', parent: 'body', pivot: [6, 3, 0],
+    boxes: [[0, -1, -2, 3, 2, 4, 0, bfFin]]
+  }, {
+    name: 'larm', parent: 'body', pivot: [-6, 3, 0],
+    boxes: [[-3, -1, -2, 3, 2, 4, 0, bfFin]]
+  }];
   // (每只新宠物都有 5-16 个立体方块：头/身体/耳朵/四肢/尾巴/触手独立建模，不是平面贴图)
   // pets that float by the shoulder all the time; pets that light themselves (block light 0-1, flickering)
   const PET_FLOAT = {
       lantern: true,
       jellyfish: true,
-      star: true
+      star: true,
+      deepseek: true
     },
     PET_GLOW = {
       lantern: true,
@@ -943,6 +978,14 @@ const Cosmetics = (() => {
         handle: {
           rz: -sway * 0.8
         }
+      };
+    }
+    if (id === 'deepseek') {
+      return {
+        body: { ry: Math.sin(t * 0.8) * 0.08, rz: Math.sin(t * 1.4) * 0.04 },
+        tail: { ry: 0.35 + Math.sin(t * 3.2) * 0.28 },
+        rarm: { rz: 0.35 + Math.sin(t * 3.0) * 0.28 },
+        larm: { rz: -0.35 - Math.sin(t * 3.0 + 0.5) * 0.28 }
       };
     }
     return {
@@ -1210,6 +1253,10 @@ const Cosmetics = (() => {
       pal: { Y: '#FFD84A', K: '#4A3A10', P: '#FFB0B0' },
       rows: ['...YY...', '...YY...', '..YYYY..', 'YYKYYKYY', 'YYYYYYYY', 'YYYKKYYY', '.YYYYYY.', '.YY..YY.']
     },
+    deepseek: {
+      pal: { B: '#4798EE', L: '#63B8FF', W: '#FFFFFF', K: '#15243E', P: '#FF9FC2', D: '#2E72C8' },
+      rows: ['..D..D..', '..DDDD..', '.BBBBBB.', 'BBWBBWBB', 'BBKBBKBB', 'BPBBBBPB', 'BLLLLLLB', '.BBBBBB.']
+    },
     // ---- 与《猫猫激战》同步装饰的物品栏图标（原版像素图）----
     cloudwhale: {
       pal: { D:'#3F6FE0',C:'#4C7DE8',G:'#5E90F0',H:'#86B0F5',J:'#D6E7FD',K:'#C2DAFA',F:'#18203F',E:'#FFFFFF',I:'#F5A3BC',A:'#3560CC',B:'#4472E0',L:'#EAF2FD',M:'#CFDFF6',s:'#A8F0FF',y:'#FFF3B4',w:'#9FE4FF',m:'#2A458F' },
@@ -1265,6 +1312,108 @@ const Cosmetics = (() => {
     }
   }
 
+  // ---- 大肥鱼宠物：B站 Toy SDK 包月充电解锁（12 元档）；获得宠物后自动解锁 AI 大肥鱼 ----
+  const BIGFISH_ID = 'pet:deepseek';
+  let bigFishCharged = false,
+    bigFishWatchArmed = false,
+    bigFishClaiming = null;
+  function mergeBigFishOwned(ids) {
+    if (typeof Account === 'undefined' || !Account.data) return;
+    const cur = Array.isArray(Account.data.owned) ? Account.data.owned : (Account.data.owned = []);
+    let ch = false;
+    for (const id of ids || [BIGFISH_ID]) {
+      if (typeof id === 'string' && id && !cur.includes(id)) { cur.push(id); ch = true; }
+    }
+    if (!cur.includes(BIGFISH_ID)) { cur.push(BIGFISH_ID); ch = true; }
+    if (ch) { try { Account.save(); } catch (e) {} }
+    try { window.dispatchEvent(new CustomEvent('tmc-account-synced', { detail: { name: Account.name, owned: cur.slice() } })); } catch (e) {}
+  }
+  function claimBigFishPet() {
+    if (bigFishClaiming) return bigFishClaiming;
+    bigFishClaiming = (async () => {
+      const tok = typeof Account !== 'undefined' ? Account.token : '';
+      if (!tok) throw new Error('请先登录账号再领取大肥鱼宠物');
+      let base = '';
+      try { base = typeof CloudService !== 'undefined' && CloudService.base ? CloudService.base() : ''; } catch (e) {}
+      const r = await fetch((base || '') + '/api/charge/pet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _t: tok, unlocked: true })
+      });
+      const j = await r.json().catch(() => null);
+      if (!j || !j.ok) throw new Error(j && j.error || '领取大肥鱼宠物失败');
+      const owned = j.account && Array.isArray(j.account.owned) ? j.account.owned.slice() : [];
+      if (!owned.includes(BIGFISH_ID)) owned.push(BIGFISH_ID);
+      mergeBigFishOwned(owned);
+      try { window.dispatchEvent(new CustomEvent('tmc-bigfish-unlocked', { detail: { pet: BIGFISH_ID } })); } catch (e) {}
+      return j;
+    })().finally(() => { bigFishClaiming = null; });
+    return bigFishClaiming;
+  }
+  let bigFishPollT = null;
+  function stopBigFishPoll() {
+    if (bigFishPollT) { clearInterval(bigFishPollT); bigFishPollT = null; }
+  }
+  function startBigFishPoll() {
+    if (bigFishPollT) clearInterval(bigFishPollT);
+    let tries = 0;
+    bigFishPollT = setInterval(() => {
+      if (has(BIGFISH_ID) || ++tries > 30) { stopBigFishPoll(); return; }
+      syncBigFish().catch(() => {});
+    }, 2000);
+  }
+  function bigFishWatch() {
+    if (bigFishWatchArmed || typeof Toy === 'undefined' || !Toy || typeof Toy.onChargeUnlockChange !== 'function') return;
+    bigFishWatchArmed = true;
+    try {
+      Toy.onChargeUnlockChange(ev => {
+        const d = ev && ev.data ? ev.data : ev;
+        if (!ev || !(ev.unlocked || (d && d.unlocked))) return;
+        bigFishCharged = true;
+        claimBigFishPet().catch(() => {});
+      });
+    } catch (e) {}
+  }
+  async function syncBigFish() {
+    bigFishWatch();
+    const localOwned = has(BIGFISH_ID);
+    if (localOwned) return { ok: true, owned: true, unlocked: true };
+    if (typeof Toy === 'undefined' || !Toy || typeof Toy.chargeUnlock !== 'function') {
+      return { ok: false, error: '当前环境不支持 B站充电，请在 B站 App 或电脑网页的 Toy 页面里打开' };
+    }
+    let q = null;
+    try { q = await Toy.chargeUnlock({ minPrice: 1200 }); } catch (e) { q = null; }
+    bigFishCharged = !!(q && q.unlocked);
+    if (!bigFishCharged) return { ok: true, owned: localOwned, unlocked: false, status: q && q.status };
+    try {
+      const j = await claimBigFishPet();
+      return { ok: true, owned: true, unlocked: true, justClaimed: !localOwned, account: j && j.account };
+    } catch (e) {
+      return { ok: false, error: e && e.message || '领取大肥鱼宠物失败' };
+    }
+  }
+  // 必须在用户点击的同一任务里调用（SDK openChargePanel 需要 user activation，不能先 await）
+  function openBigFishCharge() {
+    bigFishWatch();
+    if (has(BIGFISH_ID)) return Promise.resolve({ ok: true, owned: true, unlocked: true });
+    if (typeof Toy === 'undefined' || !Toy || typeof Toy.openChargePanel !== 'function') {
+      return Promise.resolve({ ok: false, error: '当前环境不支持 B站充电，请在 B站 App 或电脑网页的 Toy 页面里打开' });
+    }
+    if (bigFishCharged) {
+      return syncBigFish().then(r => r && r.owned ? r : { ok: false, error: (r && r.error) || '领取大肥鱼宠物失败，请稍后再试' });
+    }
+    let p = null;
+    try { p = Toy.openChargePanel({ minPrice: 1200 }); } catch (e) {
+      return Promise.resolve({ ok: false, error: (typeof ToyError !== 'undefined' && e instanceof ToyError) ? Toy.explain(e) : (e && e.message || '打开 B站充电面板失败') });
+    }
+    startBigFishPoll();
+    if (!p || typeof p.then !== 'function') return Promise.resolve({ ok: true, opened: true });
+    return Promise.resolve(p).then(
+      () => ({ ok: true, opened: true }),
+      e => { stopBigFishPoll(); return { ok: false, error: (typeof ToyError !== 'undefined' && e instanceof ToyError) ? Toy.explain(e) : (e && e.message || '打开 B站充电面板失败') }; }
+    );
+  }
+
   // the wardrobe (skins.js WardrobeScreen) on a tab: 'skin' 'cape' 'hat' 'pet' 'pre' (or a decoration's id)
   function openWardrobe(game, parent, kind) {
     const s = new WardrobeScreen(game, parent);
@@ -1302,6 +1451,9 @@ const Cosmetics = (() => {
     mine,
     drawOn,
     drawIcon,
+    openBigFishCharge,
+    syncBigFish,
+    BIGFISH_ID,
     openWardrobe,
     tagName,
     preName,
