@@ -2600,7 +2600,7 @@
       const s = this.status;
       const bottomY = u.h - 28;
       if (this.tab === 'sign') {
-        this.widgets.push({ x: cx - 150, y: bottomY, w: 96, h: 20, gold: true, label: () => this.busy ? '处理中…' : (s && s.signedToday ? '今日已签到' : '立即签到'), enabled: !this.busy && !!(s && s.canSign && !s.signedToday), tip: s ? (s.signedToday ? ['明天继续来累计连续签到'] : ['点击立即签到，活动从现在开始', '连续签到 14 天领猫猫头衔（猫刷怪蛋）']) : ['加载中'], onClick: () => this.sign() }, { x: cx - 50, y: bottomY, w: 100, h: 20, label: '🎄 原版冬季签到', tip: ['打开猫猫激战原版「霜华圣诞签到」界面', '第一天领霜华冰晶披风，第二天领圣诞帽，还有霜华枪皮和雪狐'], onClick: () => { try { if (window.__tmcOpenWinterSign) window.__tmcOpenWinterSign(this.game); } catch (e) {} } }, { x: cx + 54, y: bottomY, w: 96, h: 20, label: '返回', onClick: () => this.back() });
+        this.widgets.push({ x: cx - 150, y: bottomY, w: 96, h: 20, gold: true, label: () => this.busy ? '处理中…' : (s && s.signedToday ? '今日已签到' : '立即签到'), enabled: !this.busy && !!(s && s.canSign && !s.signedToday), tip: s ? (s.signedToday ? ['明天继续来累计连续签到'] : ['点击立即签到，活动从现在开始', '连续签到 14 天领猫猫头衔（猫刷怪蛋）']) : ['加载中'], onClick: () => this.sign() }, { x: cx - 50, y: bottomY, w: 100, h: 20, label: '🎄 冬日足迹签到', tip: ['打开 TinyMC 原版冬季签到界面「冬日足迹」', '雪夜极光 · 企鹅 · 雪坡礼盒，连续签到 14 天领奖励'], onClick: () => { try { if (typeof CheckinScreen !== 'undefined') g.ui.open(new CheckinScreen(g, this)); } catch (e) {} } }, { x: cx + 54, y: bottomY, w: 96, h: 20, label: '返回', onClick: () => this.back() });
       } else if (this.tab === 'tasks') {
         this.widgets.push({ x: cx - 100, y: bottomY, w: 98, h: 20, label: '刷新', onClick: () => this.reload() }, { x: cx + 2, y: bottomY, w: 98, h: 20, label: '返回', onClick: () => this.back() });
         if (s) s.miles.forEach(function (m, i) {
@@ -3013,6 +3013,21 @@
       '#cf-hub .cf-equip:hover{background:#FF5A1F;color:#fff}',
       '#cf-hub .cf-eq{font-size:12px;font-weight:900;color:#E4561C}',
       '#cf-hub .cf-panel{background:#F7F4EC;border:2px solid #141414;padding:14px 16px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));box-shadow:4px 4px 0 #141414}',
+      '#cf-hub .cf-pv-row{display:grid;grid-template-columns:minmax(250px,320px) minmax(280px,1fr);gap:14px;margin-bottom:14px}',
+      '#cf-hub .cf-pv-card{background:#F7F4EC;border:2px solid #141414;padding:12px 14px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));box-shadow:5px 5px 0 #141414;display:flex;flex-direction:column;gap:8px;min-width:0}',
+      '#cf-hub .cf-pv-card>small{font:800 10px/1.2 Consolas,monospace;letter-spacing:1.6px;color:#E4561C}',
+      '#cf-hub .cf-pv-card h4{margin:0;font-size:15px;font-weight:900}',
+      '#cf-hub .cf-pv-char{display:flex;gap:12px;align-items:center;min-width:0}',
+      '#cf-hub .cf-pv-card canvas{position:static!important;left:auto!important;top:auto!important;right:auto!important;bottom:auto!important;transform:none!important;z-index:1!important;pointer-events:none;display:block!important}',
+      '#cf-hub .cf-pv-char canvas{width:150px;height:190px;flex:0 0 auto;border:2px solid #141414;background:radial-gradient(circle at 50% 35%,#FBF8F0 0%,#E7DFD0 100%);image-rendering:auto}',
+      '#cf-hub .cf-pv-info{min-width:0;display:flex;flex-direction:column;gap:5px;font-size:12px;color:#4E4A42;line-height:1.45}',
+      '#cf-hub .cf-pv-info b{font-size:14px;color:#141414}',
+      '#cf-hub .cf-pv-gun{display:block;width:100%;height:auto;max-height:240px;border:2px solid #141414;background:radial-gradient(circle at 50% 45%,#FBF8F0 0%,#E7DFD0 100%)}',
+      '#cf-hub .cf-pv-cap{font-size:12px;color:#5A554B}',
+      '#cf-hub .cf-pv-cap b{color:#141414}',
+      '#cf-hub .cf-sk[data-pvskin]{cursor:pointer}',
+      '#cf-hub .cf-sk.is-pv{outline:3px solid #19C79A;outline-offset:-1px}',
+      '@media(max-width:760px){#cf-hub .cf-pv-row{grid-template-columns:1fr}}',
       '#cf-hub .cf-panel h3{margin:0 0 8px;font-size:16px;font-weight:900}',
       '#cf-hub .cf-panel p{font-size:12px;color:#5A554B}',
       '#cf-hub .cf-sync-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;padding-bottom:16px}',
@@ -3090,7 +3105,7 @@
     frameEl = document.getElementById('cf-frame');
 
     root.addEventListener('click', function (e) {
-      var el = e.target && e.target.closest ? e.target.closest('[data-act],[data-tab],[data-mode],[data-gun],[data-filter],[data-equip],[data-paint]') : null;
+      var el = e.target && e.target.closest ? e.target.closest('[data-act],[data-tab],[data-mode],[data-gun],[data-filter],[data-equip],[data-paint],[data-pvskin]') : null;
       if (!el) return;
       var act = el.getAttribute('data-act');
       if (act === 'close-hub') { closeHub(); return; }
@@ -3103,13 +3118,21 @@
       var mode = el.getAttribute('data-mode');
       if (mode) { runMode(mode === 'lobby' ? 'lobby' : mode); return; }
       var gun = el.getAttribute('data-gun');
-      if (gun) { S.gun = gun; renderBody(); return; }
+      if (gun) { S.gun = gun; S.pvSkin = undefined; renderBody(); return; }
       var filt = el.getAttribute('data-filter');
       if (filt) { S.setFilter = filt; renderBody(); return; }
+      var pvk = el.getAttribute('data-pvskin');
+      if (pvk !== null) {
+        if (e.target && e.target.closest && e.target.closest('[data-equip]')) return;
+        S.pvSkin = pvk === '__default__' ? null : pvk;
+        renderBody();
+        return;
+      }
       var eq = el.getAttribute('data-equip');
       if (eq !== null) {
         var g = el.getAttribute('data-gunsel') || S.gun;
         equipOne(g, eq === '__default__' ? null : eq);
+        S.pvSkin = undefined;
         toast('已装备：' + skinLabel(eq === '__default__' ? null : eq) + ' · ' + (GUN_CN[g] || g));
         renderBody();
         return;
@@ -3172,9 +3195,14 @@
     return '<div class="cf-hero"><div class="cf-hero-l">' +
       '<div class="cf-eyebrow">QUICK START</div><h2>原版猫猫激战 · 内置完整版</h2>' +
       '<p>猫猫激战的完整玩法已内置到 TinyMC：对枪、排位、匹配、组队 2V2、团竞、热区、爆破、搜打撤、训练靶场都在这里。点任意模式会直接在 TinyMC 内打开猫猫激战并跳到对应入口；真人联机走 p2p 直连，资料走你的自建服务器。披风、帽子、宠物、前缀与 TinyMC 衣柜共用一套账号。</p>' +
-      '<div class="cf-hero-btns"><button class="cf-big" data-mode="lobby">▶ 进入猫猫激战完整大厅</button><button class="cf-ghost" data-mode="winter">🎄 原版冬季签到（霜华）→</button><button class="cf-ghost" data-act="open-skins">枪皮管理（' + equippedCount + '/12 已配）→</button></div></div>' +
+      '<div class="cf-hero-btns"><button class="cf-big" data-mode="lobby">▶ 进入猫猫激战完整大厅</button><button class="cf-ghost" data-mode="winter">❄ 猫猫激战 · 霜华签到→</button><button class="cf-ghost" data-act="open-skins">枪皮管理（' + equippedCount + '/12 已配）→</button></div></div>' +
       '<div class="cf-hero-r"><div class="cf-mini"><small>TINYMC LOOK · 同步装扮</small><b title="' + esc(lookStr) + '">' + esc(lookStr) + '</b></div>' +
       '<div class="cf-mini"><small>PRIMARY SKIN · 主武器枪皮</small><b>' + esc(gunStr) + '</b></div></div></div>' +
+      '<div class="cf-pv-row">' +
+        '<div class="cf-pv-card"><small>CHARACTER PREVIEW · 角色预览</small><div class="cf-pv-char"><canvas id="cf-char-pv" width="300" height="380"></canvas>' +
+          '<div class="cf-pv-info"><b id="cf-char-name">' + esc((typeof Account !== 'undefined' && Account.name) || 'Steve') + '</b><span id="cf-char-look">' + esc(lookStr) + '</span><span>预览会跟随 TinyMC 衣柜实时更新：皮肤、披风、帽子、宠物、前缀。</span><button class="cf-ghost" data-act="open-wardrobe" style="padding:6px 10px;font-size:12px;align-self:flex-start">换个装扮 →</button></div></div></div>' +
+        '<div class="cf-pv-card"><small>WEAPON PREVIEW · 枪械预览</small><canvas id="cf-gun-pv" class="cf-pv-gun" width="620" height="270"></canvas><div class="cf-pv-cap" id="cf-gun-cap">' + esc(gunStr) + '</div></div>' +
+      '</div>' +
       '<div class="cf-sec-title"><span>玩法模式</span><em>MODES · ' + MODES.length + '</em></div>' +
       '<div class="cf-modes">' + cards + '</div>';
   }
@@ -3203,9 +3231,11 @@
       cards = list.map(function (it) {
         var meta = SET_META[it.set];
         var cur = (eq[gun] || null) === it.id;
-        return '<div class="cf-sk ' + (cur ? 'is-eq' : '') + '" style="--c:' + meta.c + ';--c2:' + meta.c2 + '">' +
+        var pvNow = (Object.prototype.hasOwnProperty.call(S, 'pvSkin') && S.pvSkin !== undefined) ? S.pvSkin : (eq[gun] || null);
+        var isPv = pvNow === it.id;
+        return '<div class="cf-sk ' + (cur ? 'is-eq ' : '') + (isPv ? 'is-pv' : '') + '" data-pvskin="' + (it.id === null ? '__default__' : esc(it.id)) + '" style="--c:' + meta.c + ';--c2:' + meta.c2 + '">' +
           '<div class="cf-sk-strip"><span>' + meta.en + '</span><em>' + meta.cn + '</em></div>' +
-          '<div class="cf-sk-body"><div class="cf-sk-gun">' + GUN_CN[gun] + '</div><b>' + esc(it.name) + '</b><p>' + it.desc + '</p></div>' +
+          '<div class="cf-sk-body"><div class="cf-sk-gun">' + GUN_CN[gun] + ' · 点击卡片预览</div><b>' + esc(it.name) + '</b><p>' + it.desc + '</p></div>' +
           '<div class="cf-sk-foot">' + (cur ? '<span class="cf-eq">● 装备中</span>' : '<button class="cf-equip" data-equip="' + (it.id === null ? '__default__' : esc(it.id)) + '" data-gunsel="' + gun + '">装备</button>') + '</div></div>';
       }).join('');
       if (f === 'all') {
@@ -3216,9 +3246,12 @@
       }
     }
     var curLabel = skinLabel(eq[gun] || null);
+    var pvSkinNow = (Object.prototype.hasOwnProperty.call(S, 'pvSkin') && S.pvSkin !== undefined) ? S.pvSkin : (eq[gun] || null);
+    var pvLabel = skinLabel(pvSkinNow);
     return '<div class="cf-skin-top"><div><div class="cf-eyebrow">GUN SKINS</div><h2>枪皮管理</h2>' +
-      '<p>与猫猫激战游戏里的衣柜实时同步（写入 potato_skins_sup，原版超级账号模式全枪皮可用）。选枪 → 选套装 → 点「装备」，进游戏立刻生效。</p></div>' +
+      '<p>与猫猫激战游戏里的衣柜实时同步（写入 potato_skins_sup，原版超级账号模式全枪皮可用）。点卡片先预览枪，点「装备」进游戏立刻生效。</p></div>' +
       '<div class="cf-eqbox"><small>' + GUN_CN[gun] + ' · 当前装备</small>' + esc(curLabel) + '</div></div>' +
+      '<div class="cf-pv-card" style="margin-bottom:12px"><small>WEAPON PREVIEW · 枪械预览（' + GUN_CN[gun] + '）</small><canvas id="cf-gun-pv" class="cf-pv-gun" width="620" height="270"></canvas><div class="cf-pv-cap">预览：<b>' + esc(pvLabel) + '</b>' + (pvSkinNow !== (eq[gun] || null) ? ' · 还没装备，点卡片下方「装备」生效' : ' · 已装备') + '</div></div>' +
       '<div class="cf-guns">' + gunBtns + '</div>' +
       '<div class="cf-filters">' + filters + '</div>' +
       '<div class="cf-skins">' + cards + '</div>';
@@ -3226,6 +3259,7 @@
 
   function renderSync() {
     var od = tmLook().skin || {};
+    var lookStr = '披风 ' + lookName('cape', od.cape) + ' · 帽 ' + lookName('hat', od.hat) + ' · 宠 ' + lookName('pet', od.pet) + ' · 前缀 ' + lookName('pre', od.pre);
     var rows = [
       ['皮肤', lookName('skin', od.skin)],
       ['披风', lookName('cape', od.cape)],
@@ -3245,7 +3279,8 @@
       ['pet:snowfox', '霜华 · 雪狐', '宠物']
     ].map(function (r) { return '<div class="cf-sync-item"><span>' + r[1] + '</span><em>' + r[2] + '</em></div>'; }).join('');
     return '<div class="cf-eyebrow">COSMETICS SYNC</div><h2 style="margin:5px 0 4px;font-size:21px;font-weight:900">皮肤与装饰同步</h2>' +
-      '<p style="font-size:12px;color:#5A554B;max-width:800px;margin:0 0 12px">猫猫激战里的皮肤、披风、帽子、宠物、名字前缀（除枪皮外）与 TinyMC 共用同一套账号与衣柜：在任一游戏换装，另一边都会同步显示。猫猫激战有而 TinyMC 没有的 9 件装饰已全部移植进 TinyMC 衣柜（动态披风按原版像素帧图集渲染，宠物/帽子用原版模型）。</p>' +
+      '<p style="font-size:12px;color:#5A554B;max-width:800px;margin:0 0 12px">猫猫激战里的皮肤、披风、帽子、宠物、名字前缀（除枪皮外）与 TinyMC 共用同一套账号与衣柜：在任一游戏换装，另一边都会同步显示。猫猫激战有而 TinyMC 没有的 9 件装饰已移植进 TinyMC 衣柜；TinyMC 活动签到的 10 只新宠物与猫猫头衔也已加入猫猫激战，双向同步。</p>' +
+      '<div class="cf-pv-card" style="margin-bottom:12px"><small>CHARACTER PREVIEW · 角色预览</small><div class="cf-pv-char"><canvas id="cf-char-pv" width="300" height="380"></canvas><div class="cf-pv-info"><b>' + esc((typeof Account !== 'undefined' && Account.name) || 'Steve') + '</b><span>' + esc(lookStr) + '</span><span>TinyMC 衣柜里换装后，这里和猫猫激战里都会同步更新。</span></div></div></div>' +
       '<div class="cf-sync-cols">' +
         '<div class="cf-panel"><h3>TinyMC 当前穿戴（会同步到猫猫激战）</h3><div class="cf-look">' + rows + '</div>' +
           '<div class="cf-hero-btns"><button class="cf-big" data-act="open-wardrobe">打开 TinyMC 衣柜换装</button><button class="cf-ghost" data-act="open-skins">去管理枪皮 →</button></div>' +
@@ -3255,6 +3290,217 @@
       '</div>';
   }
 
+  // ---------------- 大厅预览：角色（TinyMC 3D 预览）+ 枪械（2D 像素风枪模，跟随当前枪皮） ----------------
+  var HUB_GUN_GEO = {
+    pistol:  { bw: 165, bh: 48, bl: 76,  st: 0,  gx: -34, gh: 96, mw: 0,  mh: 0,  mx: 0,   sc: 0, cyl: 0, pump: 0, drum: 0, bipod: 0, curve: 0 },
+    revolver:{ bw: 132, bh: 46, bl: 164, st: 0,  gx: -32, gh: 90, mw: 0,  mh: 0,  mx: 0,   sc: 0, cyl: 1, pump: 0, drum: 0, bipod: 0, curve: 0 },
+    smg:     { bw: 190, bh: 54, bl: 100, st: 66, gx: -38, gh: 86, mw: 32, mh: 82, mx: 32,  sc: 0, cyl: 0, pump: 0, drum: 0, bipod: 0, curve: 0 },
+    ar:      { bw: 216, bh: 56, bl: 148, st: 74, gx: -56, gh: 84, mw: 38, mh: 86, mx: 18,  sc: 0, cyl: 0, pump: 0, drum: 0, bipod: 0, curve: 0 },
+    rifle:   { bw: 190, bh: 50, bl: 208, st: 86, gx: -52, gh: 80, mw: 30, mh: 60, mx: 14,  sc: 1, cyl: 0, pump: 0, drum: 0, bipod: 0, curve: 0 },
+    sniper:  { bw: 178, bh: 48, bl: 248, st: 86, gx: -52, gh: 78, mw: 28, mh: 52, mx: 12,  sc: 2, cyl: 0, pump: 0, drum: 0, bipod: 1, curve: 0 },
+    shotgun: { bw: 226, bh: 50, bl: 226, st: 78, gx: -56, gh: 80, mw: 0,  mh: 0,  mx: 0,   sc: 0, cyl: 0, pump: 1, drum: 0, bipod: 0, curve: 0 },
+    lmg:     { bw: 240, bh: 64, bl: 176, st: 74, gx: -58, gh: 86, mw: 0,  mh: 0,  mx: 0,   sc: 1, cyl: 0, pump: 0, drum: 1, bipod: 1, curve: 0 },
+    ak:      { bw: 206, bh: 56, bl: 164, st: 78, gx: -56, gh: 84, mw: 36, mh: 88, mx: 14,  sc: 0, cyl: 0, pump: 0, drum: 0, bipod: 0, curve: 1 },
+    mpistol: { bw: 150, bh: 50, bl: 70,  st: 0,  gx: -14, gh: 94, mw: 26, mh: 22, mx: 26,  sc: 0, cyl: 0, pump: 0, drum: 0, bipod: 0, curve: 0 },
+    msmg:    { bw: 160, bh: 54, bl: 76,  st: 54, gx: -36, gh: 84, mw: 30, mh: 90, mx: 8,   sc: 0, cyl: 0, pump: 0, drum: 0, bipod: 0, curve: 0 },
+    bullpup: { bw: 252, bh: 58, bl: 148, st: 0,  gx: 58,  gh: 82, mw: 36, mh: 78, mx: -44, sc: 1, cyl: 0, pump: 0, drum: 0, bipod: 0, curve: 0 }
+  };
+  function hubSkinMeta(skin) {
+    var pre = skin ? String(skin).split(':')[0] : 'default';
+    if (pre.indexOf('xzp_') === 0) pre = 'xzp';
+    else if (/^rank\d?$/.test(pre)) pre = 'rank';
+    return SET_META[pre] || SET_META.default;
+  }
+  function drawHubGun(cv, gun, skin, now) {
+    if (!cv || !cv.getContext) return;
+    var ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    // 背景：奶油网格 + 十字准星
+    var bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#FBF8F0'); bg.addColorStop(1, '#E7DFD0');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(20,20,20,0.07)'; ctx.lineWidth = 1;
+    for (var gx = 0; gx < W; gx += 31) { ctx.beginPath(); ctx.moveTo(gx + .5, 0); ctx.lineTo(gx + .5, H); ctx.stroke(); }
+    for (var gy = 0; gy < H; gy += 31) { ctx.beginPath(); ctx.moveTo(0, gy + .5); ctx.lineTo(W, gy + .5); ctx.stroke(); }
+    var meta = hubSkinMeta(skin), c1 = meta.c, c2 = meta.c2;
+    var pat = skin ? String(skin).split(':')[0] : 'default';
+    if (pat.indexOf('xzp_') === 0) pat = 'xzp';
+    else if (/^rank\d?$/.test(pat)) pat = 'rank';
+    var G = HUB_GUN_GEO[gun] || HUB_GUN_GEO.ar;
+    var extent = G.bw + G.bl + G.st + 110;
+    var sc = Math.min(1.65, (W - 110) / extent);
+    var cx = W / 2 - (G.bl - G.st) * sc * 0.13, cy = H * 0.54 + Math.sin((now || 0) / 760) * 3;
+    var grad = ctx.createLinearGradient(-G.bw / 2, -G.bh / 2, G.bw / 2, G.bh / 2);
+    grad.addColorStop(0, c2); grad.addColorStop(0.5, c1); grad.addColorStop(1, c2);
+    var dark = 'rgba(12,14,18,0.72)', line = '#141414';
+    function shape(pts, fill, lw) {
+      ctx.beginPath();
+      for (var i = 0; i < pts.length; i++) { if (i) ctx.lineTo(pts[i][0], pts[i][1]); else ctx.moveTo(pts[i][0], pts[i][1]); }
+      ctx.closePath(); ctx.fillStyle = fill || grad; ctx.fill();
+      if (lw !== 0) { ctx.strokeStyle = line; ctx.lineWidth = lw || 6; ctx.lineJoin = 'round'; ctx.stroke(); }
+    }
+    function rr(x, y, w, h, fill, lw) {
+      ctx.fillStyle = fill || grad; ctx.fillRect(x, y, w, h);
+      if (lw !== 0) { ctx.strokeStyle = line; ctx.lineWidth = lw || 6; ctx.strokeRect(x, y, w, h); }
+    }
+    function circle(x, y, r, fill, lw) {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = fill || grad; ctx.fill();
+      if (lw !== 0) { ctx.strokeStyle = line; ctx.lineWidth = lw || 6; ctx.stroke(); }
+    }
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(sc, sc);
+    // 枪托
+    if (G.st > 0) {
+      shape([[-G.bw / 2 - G.st, -G.bh * 0.30], [-G.bw / 2 + 2, -G.bh * 0.32], [-G.bw / 2 + 2, G.bh * 0.30], [-G.bw / 2 - G.st * 0.66, G.bh * 0.50], [-G.bw / 2 - G.st, G.bh * 0.14]], grad, 7);
+      shape([[-G.bw / 2 - G.st * 0.72, G.bh * 0.10], [-G.bw / 2 - G.st * 0.36, G.bh * 0.08], [-G.bw / 2 - G.st * 0.36, G.bh * 0.34], [-G.bw / 2 - G.st * 0.72, G.bh * 0.40]], dark, 3);
+    }
+    // 枪管 + 枪口
+    rr(G.bw / 2, -G.bh * 0.32, G.bl, G.bh * 0.26, grad, 6);
+    rr(G.bw / 2 + G.bl - 12, -G.bh * 0.40, 20, G.bh * 0.42, dark, 4);
+    if (G.pump) {
+      rr(G.bw / 2 + G.bl * 0.26, G.bh * 0.02, G.bl * 0.46, G.bh * 0.34, grad, 6);
+      for (var pi = 0; pi < 4; pi++) rr(G.bw / 2 + G.bl * 0.30 + pi * 21, G.bh * 0.06, 7, G.bh * 0.26, dark, 0);
+    }
+    if (G.bipod) {
+      shape([[G.bw / 2 + G.bl * 0.55, G.bh * 0.18], [G.bw / 2 + G.bl * 0.62, G.bh * 0.2], [G.bw / 2 + G.bl * 0.42, G.bh + 38], [G.bw / 2 + G.bl * 0.3, G.bh + 38]], dark, 4);
+      shape([[G.bw / 2 + G.bl * 0.68, G.bh * 0.18], [G.bw / 2 + G.bl * 0.76, G.bh * 0.2], [G.bw / 2 + G.bl * 0.96, G.bh + 38], [G.bw / 2 + G.bl * 0.84, G.bh + 38]], dark, 4);
+    }
+    // 机匣主体（加发光）
+    ctx.save(); ctx.shadowColor = c1; ctx.shadowBlur = 16; rr(-G.bw / 2, -G.bh / 2, G.bw, G.bh, grad, 7); ctx.restore();
+    rr(-G.bw / 2 + 8, -G.bh / 2 + 7, G.bw - 16, 7, 'rgba(255,255,255,0.28)', 0);
+    rr(-G.bw * 0.34, 0, G.bw * 0.36, G.bh * 0.34, dark, 3);
+    for (var si = 0; si < 3; si++) circle(-G.bw * 0.3 + si * 21, G.bh * 0.17, 3.4, c2, 1.5);
+    rr(G.bw * 0.32, -G.bh * 0.12, G.bw * 0.1, G.bh * 0.24, dark, 3);
+    // 左轮弹巢
+    if (G.cyl) {
+      circle(-G.bw * 0.06, 0, 31, dark, 6);
+      for (var ci = 0; ci < 6; ci++) { var ca = ci / 6 * Math.PI * 2; circle(-G.bw * 0.06 + Math.cos(ca) * 18, Math.sin(ca) * 18, 5, c2, 2); }
+    }
+    // 弹匣 / 弹鼓
+    if (G.curve) {
+      shape([[G.mx, G.bh / 2 - 2], [G.mx + G.mw, G.bh / 2 - 2], [G.mx + G.mw + 14, G.bh / 2 + G.mh * 0.55], [G.mx + G.mw + 2, G.bh / 2 + G.mh], [G.mx - 6, G.bh / 2 + G.mh * 0.92], [G.mx + 6, G.bh / 2 + G.mh * 0.48]], grad, 6);
+    } else if (G.mw && G.mh) {
+      shape([[G.mx, G.bh / 2 - 2], [G.mx + G.mw, G.bh / 2 - 2], [G.mx + G.mw - 5, G.bh / 2 + G.mh], [G.mx - 5, G.bh / 2 + G.mh]], grad, 6);
+      rr(G.mx - 4, G.bh / 2 + G.mh - 7, G.mw + 4, 9, dark, 3);
+    }
+    if (G.drum) {
+      circle(10, G.bh / 2 + 38, 47, grad, 7);
+      circle(10, G.bh / 2 + 38, 24, dark, 4);
+      for (var di = 0; di < 8; di++) { var da = di / 8 * Math.PI * 2; circle(10 + Math.cos(da) * 36, G.bh / 2 + 38 + Math.sin(da) * 36, 5, dark, 2); }
+    }
+    // 握把
+    shape([[G.gx, G.bh / 2 - 2], [G.gx + 44, G.bh / 2 - 2], [G.gx + 50, G.bh / 2 + G.gh], [G.gx + 10, G.bh / 2 + G.gh]], dark, 7);
+    for (var gi = 0; gi < 4; gi++) rr(G.gx + 14 + gi * 2, G.bh / 2 + 20 + gi * 17, 26 - gi * 2, 5, 'rgba(255,255,255,0.18)', 0);
+    // 扳机护圈
+    ctx.strokeStyle = dark; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(G.gx + 44, G.bh / 2 + 16, 19, 0.05, Math.PI * 0.92); ctx.stroke();
+    // 瞄准镜
+    if (G.sc) {
+      var sw = G.sc === 2 ? G.bw * 0.72 : G.bw * 0.46, sx = -G.bw * 0.18, sy = -G.bh / 2 - 34;
+      rr(-G.bw * 0.28, -G.bh / 2 - 10, G.bw * 0.5, 9, dark, 2);
+      rr(sx, sy, sw, 25, dark, 6);
+      circle(sx + 3, sy + 12, 14, c2, 5); circle(sx + sw - 4, sy + 12, 12, c2, 5);
+      rr(sx + 18, sy + 6, sw - 38, 5, 'rgba(255,255,255,0.25)', 0);
+      if (G.sc === 2) { rr(sx + sw * 0.36, sy - 8, 7, 18, dark, 2); rr(sx + sw * 0.62, sy - 8, 7, 18, dark, 2); }
+    }
+    // 皮肤花纹（机匣区域裁剪）
+    ctx.save(); ctx.beginPath(); ctx.rect(-G.bw / 2, -G.bh / 2, G.bw, G.bh); ctx.clip();
+    if (pat === 'harvest') {
+      ctx.strokeStyle = c2; ctx.globalAlpha = 0.55; ctx.lineWidth = 4;
+      for (var hx = -G.bw; hx < G.bw; hx += 24) { ctx.beginPath(); ctx.moveTo(hx, -G.bh); ctx.lineTo(hx + G.bh, G.bh); ctx.stroke(); }
+      ctx.fillStyle = '#FFE27A'; for (var hi = 0; hi < 10; hi++) ctx.fillRect(-G.bw / 2 + ((hi * 37) % G.bw), -G.bh / 2 + ((hi * 17) % G.bh), 5, 3);
+    } else if (pat === 'core') {
+      ctx.strokeStyle = '#54D6E3'; ctx.lineWidth = 3; ctx.globalAlpha = 0.85;
+      for (var co = 0; co < 3; co++) { ctx.beginPath(); ctx.moveTo(-G.bw / 2 + 16, -G.bh / 2 + 14 + co * 12); ctx.lineTo(-G.bw / 2 + G.bw * (0.35 + co * 0.16), -G.bh / 2 + 14 + co * 12); ctx.lineTo(-G.bw / 2 + G.bw * (0.46 + co * 0.16), -G.bh / 2 + 26 + co * 12); ctx.stroke(); }
+    } else if (pat === 'rank') {
+      ctx.fillStyle = c2; ctx.globalAlpha = 0.45;
+      for (var ri = 0; ri < 7; ri++) { var rx = -G.bw / 2 + ri * 32 - 10; ctx.beginPath(); ctx.moveTo(rx, -G.bh / 2); ctx.lineTo(rx + 14, -G.bh / 2 + G.bh / 2); ctx.lineTo(rx, G.bh / 2); ctx.lineTo(rx + 8, G.bh / 2); ctx.lineTo(rx + 22, -G.bh / 2 + G.bh / 2); ctx.lineTo(rx + 8, -G.bh / 2); ctx.closePath(); ctx.fill(); }
+    } else if (pat === 'blossom') {
+      ctx.fillStyle = '#FFB0D0'; ctx.globalAlpha = 0.8;
+      for (var bi = 0; bi < 12; bi++) { var bxp = -G.bw / 2 + 14 + ((bi * 47) % Math.max(20, G.bw - 28)), byp = -G.bh / 2 + 8 + ((bi * 23) % Math.max(10, G.bh - 16)); ctx.beginPath(); ctx.ellipse(bxp, byp, 5, 2.8, bi * 0.7, 0, Math.PI * 2); ctx.fill(); }
+    } else if (pat === 'manga') {
+      ctx.strokeStyle = '#101014'; ctx.globalAlpha = 0.7; ctx.lineWidth = 3;
+      for (var mi = 0; mi < 4; mi++) { ctx.beginPath(); ctx.moveTo(-G.bw / 2 + 8, -G.bh / 2 + 9 + mi * 12); ctx.quadraticCurveTo(0, -G.bh / 2 + 2 + mi * 14, G.bw / 2 - 8, -G.bh / 2 + 11 + mi * 11); ctx.stroke(); }
+      ctx.fillStyle = '#FFFFFF'; ctx.globalAlpha = 0.5; ctx.fillRect(-G.bw / 2 + G.bw * 0.58, -G.bh / 2, 10, G.bh);
+    } else if (pat === 'frost') {
+      ctx.strokeStyle = '#E8FAFF'; ctx.globalAlpha = 0.85; ctx.lineWidth = 2.4;
+      for (var fi = 0; fi < 6; fi++) {
+        var fx = -G.bw / 2 + 24 + fi * (G.bw - 48) / 5, fy = -G.bh / 2 + (fi % 2 ? 18 : G.bh - 16), fr = 7 + (fi % 3) * 2;
+        for (var fa = 0; fa < 3; fa++) { var an = fa * Math.PI / 3; ctx.beginPath(); ctx.moveTo(fx - Math.cos(an) * fr, fy - Math.sin(an) * fr); ctx.lineTo(fx + Math.cos(an) * fr, fy + Math.sin(an) * fr); ctx.stroke(); }
+      }
+    } else if (pat === 'xzp') {
+      var cols = [c2, c1, '#2B2B2B', '#E9E2D0'];
+      ctx.globalAlpha = 0.55;
+      for (var xi = 0; xi < 22; xi++) { ctx.fillStyle = cols[xi % cols.length]; ctx.fillRect(-G.bw / 2 + ((xi * 53) % G.bw), -G.bh / 2 + ((xi * 29) % G.bh), 18 + (xi % 3) * 8, 9 + (xi % 2) * 6); }
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      for (var si2 = 0; si2 < 5; si2++) ctx.fillRect(-G.bw / 2 + 10, -G.bh / 2 + 6 + si2 * 8, G.bw - 20, 2);
+    }
+    ctx.restore();
+    ctx.restore();
+    // 文字角标
+    ctx.fillStyle = '#E4561C'; ctx.font = '800 15px Consolas,"Courier New",monospace'; ctx.textBaseline = 'top';
+    ctx.fillText(meta.en + ' · ' + (GUN_CN[gun] || gun).toUpperCase(), 18, 16);
+    ctx.fillStyle = '#141414'; ctx.font = '800 14px "PingFang SC","Microsoft YaHei",sans-serif';
+    var lbl = String(typeof skinLabel === 'function' ? skinLabel(skin) : (skin || '默认涂装')).slice(0, 24);
+    ctx.fillText(lbl, 18, H - 28);
+    // 右下装饰
+    ctx.strokeStyle = 'rgba(20,20,20,0.25)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(W - 52, H - 50, 22, 0, Math.PI * 2); ctx.moveTo(W - 82, H - 50); ctx.lineTo(W - 22, H - 50); ctx.moveTo(W - 52, H - 80); ctx.lineTo(W - 52, H - 20); ctx.stroke();
+  }
+  function drawHubPreviews(now) {
+    if (!root || root.style.display === 'none' || !S.open || S.gameOpen) return;
+    now = now || performance.now();
+    var od = (tmLook().skin) || {};
+    var cc = document.getElementById('cf-char-pv');
+    if (cc && typeof game !== 'undefined' && game && game.renderer && game.ui && game.player) {
+      try {
+        var nm = (typeof Account !== 'undefined' && Account.name) || 'Steve';
+        var skinId = od.skin || null;
+        if (skinId && typeof Skins !== 'undefined' && Skins.load) { try { Skins.load(skinId).catch(function () {}); } catch (e) {} }
+        var cw = Math.max(90, Math.round(cc.width / 2)), chh = Math.max(110, Math.round(cc.height / 2));
+        var yaw = 0.32 + Math.sin(now / 2600) * 0.45;
+        var pv = game.renderer.playerPreview(game, game.ui, 0, 0, cw, chh, { yaw: yaw });
+        var c = cc.getContext('2d');
+        c.clearRect(0, 0, cc.width, cc.height);
+        if (pv) {
+          c.imageSmoothingEnabled = false;
+          c.drawImage(pv, 0, 0, cc.width, cc.height);
+        } else {
+          c.fillStyle = '#E7DFD0'; c.fillRect(0, 0, cc.width, cc.height);
+          c.fillStyle = '#141414'; c.font = '800 16px "PingFang SC",sans-serif'; c.textAlign = 'center'; c.fillText('角色预览加载中…', cc.width / 2, cc.height / 2);
+          c.textAlign = 'left';
+        }
+        // 装饰小图标
+        var bx = 10, by = 10;
+        try {
+          if (typeof Cosmetics !== 'undefined' && Cosmetics.drawIcon) {
+            ['cape', 'hat', 'pet'].forEach(function (k) {
+              if (od[k]) { Cosmetics.drawIcon(c, k + ':' + od[k], bx, by, 26, false); bx += 30; }
+            });
+          }
+        } catch (e) {}
+        // 名字 + 前缀
+        var px = 10;
+        try { if (od.pre && typeof Cosmetics !== 'undefined' && Cosmetics.preChar && Cosmetics.preChar(od.pre)) { Cosmetics.drawIcon(c, 'pre:' + od.pre, px, cc.height - 36, 24, false); px += 28; } } catch (e) {}
+        c.font = '900 17px "PingFang SC","Microsoft YaHei",sans-serif'; c.fillStyle = '#141414'; c.textBaseline = 'middle';
+        c.fillText(String(nm).slice(0, 12), px, cc.height - 23);
+      } catch (e) {}
+    }
+    var gc = document.getElementById('cf-gun-pv');
+    if (gc) {
+      try {
+        var gun = S.gun || 'ar';
+        var eqm = eqMap();
+        var skin = (Object.prototype.hasOwnProperty.call(S, 'pvSkin') && S.pvSkin !== undefined) ? S.pvSkin : (eqm[gun] || null);
+        drawHubGun(gc, gun, skin, now);
+        var cap = document.getElementById('cf-gun-cap');
+        if (cap && S.tab === 'home') cap.innerHTML = '<b>' + esc(GUN_CN[gun] + ' · ' + skinLabel(skin)) + '</b> · 主武器当前枪皮';
+      } catch (e) {}
+    }
+    var cn = document.getElementById('cf-char-name');
+    if (cn) {
+      try { cn.textContent = ((typeof Account !== 'undefined' && Account.name) || 'Steve') + (od.pre ? ' · ' + lookName('pre', od.pre) : ''); } catch (e) {}
+    }
+  }
+
   function renderBody() {
     if (!bodyEl) return;
     updateAccountBadge();
@@ -3262,6 +3508,9 @@
     for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('on', tabs[i].getAttribute('data-tab') === S.tab);
     bodyEl.innerHTML = S.tab === 'skins' ? renderSkins() : S.tab === 'sync' ? renderSync() : renderHome();
     bodyEl.scrollTop = 0;
+    S.pvT = 0;
+    setTimeout(function () { try { drawHubPreviews(performance.now()); } catch (e) {} }, 30);
+    setTimeout(function () { try { drawHubPreviews(performance.now()); } catch (e) {} }, 500);
   }
 
   function openHub(g) {
@@ -3314,7 +3563,7 @@
   function runMode(mode) {
     ensureDom();
     var m = MODES.filter(function (x) { return x.k === mode; })[0];
-    var label = mode === 'lobby' ? '完整大厅' : (mode === 'winter' ? '原版冬季签到（霜华）' : (m ? m.title : mode));
+    var label = mode === 'lobby' ? '完整大厅' : (mode === 'winter' ? '猫猫激战 · 霜华签到' : (m ? m.title : mode));
     S.gameMode = label;
     S.gameOpen = true;
     root.style.display = 'block';
@@ -3354,6 +3603,7 @@
     } catch (e) { go(); }
   }
 
+  if (!window.__cfHubPvTimer) { window.__cfHubPvTimer = setInterval(function () { try { if (root && root.style.display !== 'none' && S.open && !S.gameOpen) drawHubPreviews(performance.now()); } catch (e) {} }, 240); }
   window.__catFightOpen = openHub;
   window.__catFightHubOpen = openHub;
   window.__tmcOpenWinterSign = function (g) { openHub(g || window.game); runMode('winter'); };

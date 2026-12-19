@@ -31,7 +31,9 @@ const Checkin = (() => {
     hat: '帽子',
     cape: '披风',
     pet: '宠物',
-    pre: '名字前缀'
+    pre: '名字前缀',
+    skin: '皮肤兑换券',
+    companion: '伙伴'
   };
   const C = {
     st: null,
@@ -93,6 +95,8 @@ const Checkin = (() => {
           if (n) return n;
         } catch (e) {}
       }
+      if (id === 'skin:littleskin') return 'LittleSkin 皮肤兑换券';
+      if (id === 'companion:deepseek') return '伙伴 大肥鱼（DeepSeek）';
       return NAMES[id] || '装饰';
     },
     kind(id) {
@@ -310,6 +314,22 @@ const Checkin = (() => {
           count: 1
         }, 0, 0);
         c.restore();
+      } else if (k === 'skin') {
+        c.fillStyle = '#FFD24A';
+        c.fillRect(x + size * 0.12, y + size * 0.28, size * 0.76, size * 0.44);
+        c.fillStyle = '#8A5A00';
+        c.fillRect(x + size * 0.22, y + size * 0.42, size * 0.56, Math.max(1, size * 0.06));
+        c.fillRect(x + size * 0.22, y + size * 0.56, size * 0.38, Math.max(1, size * 0.06));
+        c.fillStyle = '#FFF2B0';
+        c.fillRect(x + size * 0.17, y + size * 0.33, size * 0.66, Math.max(1, size * 0.05));
+      } else if (k === 'companion') {
+        c.fillStyle = '#1B6FA8';
+        c.fillRect(x + size * 0.16, y + size * 0.34, size * 0.68, size * 0.36);
+        c.fillRect(x + size * 0.08, y + size * 0.44, size * 0.14, size * 0.18);
+        c.fillStyle = '#7FE3FF';
+        c.fillRect(x + size * 0.34, y + size * 0.32, size * 0.34, size * 0.12);
+        c.fillStyle = '#FFFFFF';
+        c.fillRect(x + size * 0.62, y + size * 0.44, Math.max(1, size * 0.09), Math.max(1, size * 0.09));
       } else {
         c.fillStyle = 'rgba(0,0,0,0.3)';
         c.fillRect(x + 2, y + 2, size - 4, size - 4);
@@ -568,7 +588,14 @@ class CheckinScreen extends MenuScreen {
       if (err) throw err;
       // (the new decoration is owned at once: the wardrobe reads the account)
       if (r.account) {
-        Account.data = r.account;
+        const curAcc = Account.data || {};
+        const nextAcc = Object.assign({}, curAcc, r.account);
+        nextAcc.name = curAcc.name || nextAcc.name;
+        nextAcc.tokenName = curAcc.tokenName || nextAcc.tokenName;
+        nextAcc.skin = curAcc.skin || nextAcc.skin || {};
+        nextAcc.settings = curAcc.settings || nextAcc.settings || {};
+        nextAcc.owned = Array.from(new Set([].concat(Array.isArray(curAcc.owned) ? curAcc.owned : [], Array.isArray(r.account.owned) ? r.account.owned : [])));
+        Account.data = nextAcc;
         Account.save();
       }
       Checkin.took(r, t0, Date.now());
@@ -694,7 +721,7 @@ class CheckinScreen extends MenuScreen {
       done = st ? Math.min(n, st.days) : 0;
     const pipX = P.x + P.w - 30 - n * 10;
     for (let i = 0; i < n; i++) this.flake(c, pipX + i * 10, P.y + 9, i < done ? '#FFD24A' : 'rgba(160,190,230,0.35)', i < done && this.got && i === this.got.idx ? 1 + 0.4 * Math.max(0, 1 - Math.abs((now - this.got.t0) / 1000 - 1.3) * 3) : 1);
-    if (any) Font.draw(c, fitText(Checkin.dates(any.event) + ' · 累计签满 ' + n + ' 天就行，不用连续', P.w - 20), P.x + 10, P.y + 20, '#7F93BF');
+    if (any) Font.draw(c, fitText(Checkin.dates(any.event) + ' · 连续签满 ' + n + ' 天（漏签重新计算）', P.w - 20), P.x + 10, P.y + 20, '#7F93BF');
     // ---- the scene ----
     c.save();
     c.beginPath();
@@ -1156,7 +1183,7 @@ class CheckinScreen extends MenuScreen {
       ...r,
       label: '签到',
       checkin: true,
-      tip: ['开服签到：累计签 ' + Checkin.count() + ' 天，领原创装饰'],
+      tip: ['冬日足迹：连续签 ' + Checkin.count() + ' 天，领宠物与猫猫头衔'],
       onClick: () => g.ui.open(new CheckinScreen(g, this))
     });
   };

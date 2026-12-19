@@ -1660,10 +1660,40 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (p === '/api/event' || p === '/api/account/checkin' || p === '/api/account/checkin/claim') {
-    if (p !== '/api/event') { try { await readBody(req, 65536); } catch (e) {} }
-    let rawEv = Buffer.alloc(0); if (p !== '/api/event') rawEv = Buffer.alloc(0);
-    // 兼容旧签到界面：返回 14 天签到活动结构
-    return json(res, 200, { ok: true, event: { title: '猫猫虫的十四日之约', start: 0, end: 4102415999000, rewards: EV_REWARDS.map(r => ({ kind: r.kind, id: r.id, name: r.name })) }, now: Date.now() });
+    let bCk = {};
+    if (req.method === 'POST') { try { const rawCk = await readBody(req, 65536); bCk = rawCk ? (jsonBody(rawCk) || {}) : {}; } catch (e) { bCk = {}; } }
+    const tokCk = String(bCk._t || bCk.t || bCk.token || url.searchParams.get('t') || '').trim();
+    const whoCk = identityOf(tokCk);
+    const nowCk = Date.now();
+    const CK_START = Date.parse('2026-12-19T00:00:00+08:00');
+    const CK_END = Date.parse('2100-01-01T00:00:00+08:00');
+    const ckEvent = { name: '猫猫虫的十四日之约', title: '猫猫虫的十四日之约', start: CK_START, end: CK_END, rewards: EV_REWARDS.map(r => r.id) };
+    const ckAccount = () => {
+      let ta = {};
+      try { const dd = playerDocOf(tokCk); ta = (dd && dd.data && dd.data.tiny && dd.data.tiny.account) || {}; } catch (e) {}
+      const owned = Array.from(new Set([].concat(Array.isArray(ta.owned) ? ta.owned : [], Array.isArray(plCk.extras) ? plCk.extras : [])));
+      return Object.assign({}, ta, { name: ta.name || whoCk.name, tokenName: ta.tokenName || whoCk.name, skin: ta.skin || {}, settings: ta.settings || {}, owned });
+    };
+    if (!whoCk) {
+      if (p === '/api/account/checkin/claim') return json(res, 200, { ok: false, error: '请先登录再签到' });
+      return json(res, 200, { ok: true, now: nowCk, event: ckEvent, days: 0, today: false, guest: true });
+    }
+    const plCk = commPlayer(whoCk);
+    const dayCk = bjDayKey(nowCk), dCk = evDay(plCk, dayCk);
+    const signedCk = !!dCk.signed;
+    const N_CK = EV_REWARDS.length;
+    const cycleCk = signedCk ? ((plCk.streak - 1) % N_CK) + 1 : ((plCk.lastSign === bjPrevDay(nowCk) && plCk.streak > 0) ? (plCk.streak % N_CK) : 0);
+    if (p === '/api/account/checkin/claim') {
+      if (dCk.signed) return json(res, 200, { ok: false, error: '今天已经签到过了，明天再来' });
+      if (dCk.sec < EV_SIGN_NEED) return json(res, 200, { ok: false, error: '今天还差 ' + Math.ceil(EV_SIGN_NEED - dCk.sec) + ' 秒游玩才能签到' });
+      plCk.streak = (plCk.lastSign === bjPrevDay(nowCk) && plCk.streak > 0) ? (plCk.streak | 0) + 1 : 1;
+      plCk.bestStreak = Math.max(plCk.bestStreak | 0, plCk.streak); plCk.lastSign = dayCk; dCk.signed = true;
+      const rewardCk = EV_REWARDS[(plCk.streak - 1) % N_CK];
+      evGrant(plCk, rewardCk, dayCk);
+      commSave();
+      return json(res, 200, { ok: true, now: nowCk, event: ckEvent, days: ((plCk.streak - 1) % N_CK) + 1, today: true, reward: rewardCk.id, rewardName: rewardCk.name, account: ckAccount(), status: commStatus(plCk, nowCk) });
+    }
+    return json(res, 200, { ok: true, now: nowCk, event: ckEvent, days: cycleCk, today: signedCk, account: ckAccount() });
   }
   if (p === '/api/ai/status' || p === '/api/ai/chat' || p === '/api/ai/remember' || p === '/api/ai/forget') {
     try {
