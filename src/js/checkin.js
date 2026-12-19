@@ -115,9 +115,15 @@ const Checkin = (() => {
       const d = bj(t);
       return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
     },
-    // '11月6日 18:30 – 12月15日': the end is the midnight after the last day
+    // '11月6日 18:30 – 12月15日'（跨年时显示年份，如 2027年2月28日）：the end is the midnight after the last day
     dates(e) {
-      const end = this.time(e.end) === '00:00' ? this.day(e.end - 1) : this.day(e.end) + ' ' + this.time(e.end);
+      const endT = this.time(e.end) === '00:00' ? e.end - 1 : e.end;
+      const y1 = bj(e.start).getUTCFullYear(), y2 = bj(endT).getUTCFullYear();
+      const dayWithYear = t => {
+        const d = bj(t);
+        return (y1 !== y2 ? d.getUTCFullYear() + '年' : '') + `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`;
+      };
+      const end = this.time(e.end) === '00:00' ? dayWithYear(endT) : dayWithYear(endT) + ' ' + this.time(e.end);
       return `${this.day(e.start)} ${this.time(e.start)} – ${end}`;
     },
     span(ms) {

@@ -1304,7 +1304,7 @@ function catAccView(rec, tok) {
 }
 // ---- 霜华冬季签到（原版 PotatoFrostSign 界面）与枪皮状态 ----
 const CAT_FS_START = Date.parse('2026-12-18T00:00:00+08:00');
-const CAT_FS_END = Date.parse('2026-12-26T00:00:00+08:00');
+const CAT_FS_END = Date.parse('2027-03-01T00:00:00+08:00'); // 延长到今年冬天结束（2027-02-28 23:59）
 const CAT_FS_DAYS = [
   { ids: ['cape:frost'], cn: '霜华 · 冰晶披风' },
   { ids: ['hat:frostxmas'], cn: '圣诞帽' },
@@ -1670,7 +1670,7 @@ const server = http.createServer(async (req, res) => {
     const whoCk = identityOf(tokCk);
     const nowCk = Date.now();
     const CK_START = Date.parse('2026-12-19T00:00:00+08:00');
-    const CK_END = Date.parse('2100-01-01T00:00:00+08:00');
+    const CK_END = Date.parse('2027-03-01T00:00:00+08:00'); // 签到活动持续到今年冬天结束（2027-02-28 23:59）
     const ckEvent = { name: '猫猫虫的十四日之约', title: '猫猫虫的十四日之约', start: CK_START, end: CK_END, rewards: EV_REWARDS.map(r => r.id) };
     const ckAccount = () => {
       let ta = {};
