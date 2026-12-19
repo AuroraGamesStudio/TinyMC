@@ -200,6 +200,7 @@ function onJoin(ws, msg) {
   ws.role = 'guest';
   ws.room = code;
   ws.peerId = id;
+  ws.name = name;
   send(ws, { t: 'joined', host: room.host.peerName || 'Host', ice: room.ice });
   // 告诉房主：来客人了（房主据此发起 offer）
   send(room.host, { t: 'peer', id, name });
@@ -216,6 +217,28 @@ function onSignal(ws, msg) {
     if (g) send(g.ws, { t: 'signal', data: msg.data });
   } else if (ws.role === 'guest') {
     send(room.host, { t: 'signal', from: ws.peerId, data: msg.data });
+  }
+}
+
+// 直连打洞失败时的服务器中转：客人发 relay_req 请房主切换，之后双方用 {t:'rly', d: base64} 通过这里转发
+// （只转发单条消息，不解析内容；主路径仍然是 WebRTC 直连）
+function onRelayReq(ws, msg) {
+  if (ws.role !== 'guest') return;
+  const room = rooms.get(ws.room);
+  if (!room || !room.host || room.host.readyState !== 1) return;
+  send(room.host, { t: 'relay_req', from: ws.peerId, name: ws.name || '' });
+  log(`房间 ${room.code} 客人 ${ws.peerId} 请求服务器中转`);
+}
+function onRly(ws, msg) {
+  if (!ws.room || !msg || typeof msg.d !== 'string' || msg.d.length > 900000) return;
+  const room = rooms.get(ws.room);
+  if (!room) return;
+  const payload = { t: 'rly', d: msg.d, k: msg.k === 'b' ? 'b' : 's' };
+  if (ws.role === 'host') {
+    const g = room.guests.get(String(msg.to));
+    if (g) send(g.ws, { ...payload, from: ws.peerId || 'host' });
+  } else if (ws.role === 'guest') {
+    if (room.host && room.host.readyState === 1) send(room.host, { ...payload, from: ws.peerId });
   }
 }
 
@@ -2025,6 +2048,12 @@ wss.on('connection', ws => {
           break;
         case 'signal':
           onSignal(ws, msg);
+          break;
+        case 'relay_req':
+          onRelayReq(ws, msg);
+          break;
+        case 'rly':
+          onRly(ws, msg);
           break;
         case 'leave':
           onLeave(ws, msg);

@@ -252,6 +252,84 @@ class P2PLink {
   }
 }
 
+// ---- WebSocket relay fallback (used only when a direct WebRTC connection cannot be opened: strict NAT / UDP blocked) ----
+// All traffic goes through the existing signaling socket on our server; the protocol seen by the room code is the same
+// as a DataChannel (JSON objects and Uint8Array chunk frames).
+function p2pB64Enc(u8) {
+  let s = '';
+  const CH = 0x8000;
+  for (let i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+  return btoa(s);
+}
+function p2pB64Dec(str) {
+  const bin = atob(str);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+}
+class RelayLink {
+  constructor(ws, to, onMsg) {
+    this.ws = ws;
+    this.to = to || null; // guest id when used on the host; null on the guest
+    this.onMsg = onMsg;
+    this.isRelay = true;
+    this.closed = false;
+  }
+  maxSize() {
+    // base64 adds 33%, and the signaling frame must stay well below the 1 MB WebSocket limit
+    return 48 * 1024;
+  }
+  backlog() {
+    return this.ws && this.ws.bufferedAmount ? Math.ceil(this.ws.bufferedAmount / 4) : 0;
+  }
+  send(o) {
+    const ws = this.ws;
+    if (this.closed || !ws || ws.readyState !== 1) return false;
+    const data = o instanceof Uint8Array || typeof o === 'string' ? o : JSON.stringify(o);
+    if (p2pBytes(data) > this.maxSize()) {
+      console.warn('p2p relay: message too large', o && o.t, p2pBytes(data));
+      return false;
+    }
+    let k = 'b',
+      bytes;
+    if (data instanceof Uint8Array) bytes = data;else {
+      k = 's';
+      bytes = new TextEncoder().encode(data);
+    }
+    const m = {
+      t: 'rly',
+      k,
+      d: p2pB64Enc(bytes)
+    };
+    if (this.to) m.to = this.to;
+    try {
+      ws.send(JSON.stringify(m));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+  deliver(m) {
+    if (this.closed || !m || typeof m.d !== 'string') return;
+    let bytes;
+    try {
+      bytes = p2pB64Dec(m.d);
+    } catch (e) {
+      return;
+    }
+    if (m.k === 'b') {
+      this.onMsg(bytes);
+      return;
+    }
+    try {
+      this.onMsg(JSON.parse(new TextDecoder().decode(bytes)));
+    } catch (e) {}
+  }
+  close() {
+    this.closed = true;
+  }
+}
+
 // ---- a guest's stand-in on the host: drawn like another player, hit by the host's mobs (the damage goes to the guest) ----
 class GuestAvatar extends NetPlayer {
   constructor(game, peer, x, y, z) {
@@ -355,7 +433,10 @@ class LocalHost {
           rej(new Error(m.reason));
         } else if (m.t === 'peer') this.addPeer(m.id, m.name);else if (m.t === 'signal') {
           const p = this.peers.get(m.from);
-          if (p) p.link.signal(m.data, d => this.sig(p.id, d)).catch(err => console.warn('p2p signal', err));
+          if (p && p.link && p.link.signal) p.link.signal(m.data, d => this.sig(p.id, d)).catch(err => console.warn('p2p signal', err));
+        } else if (m.t === 'relay_req') this.switchRelay(m.from);else if (m.t === 'rly') {
+          const p = this.peers.get(m.from);
+          if (p && p.link && p.link.deliver) p.link.deliver(m);
         } else if (m.t === 'gone') this.dropPeer(m.id, '离开了');
       };
       ws.onclose = () => {
@@ -381,14 +462,49 @@ class LocalHost {
       avatar: null,
       state: null,
       look: null,
-      joined: false
+      joined: false,
+      discTimer: null,
+      failTimer: null
     };
-    p.link = new P2PLink(this.ice, m => this.onMsg(p, m), st => {
-      if (st === 'open') this.welcome(p);
-      if ((st === 'failed' || st === 'closed' || st === 'disconnected') && this.peers.get(id) === p) this.dropPeer(id, st === 'failed' ? '没连上（网络不通）' : '离开了');
+    const clearTimers = () => {
+      clearTimeout(p.discTimer);
+      clearTimeout(p.failTimer);
+      p.discTimer = p.failTimer = null;
+    };
+    const pcLink = new P2PLink(this.ice, m => this.onMsg(p, m), st => {
+      // late events from a WebRTC link that has already been replaced by the relay fallback are ignored
+      if (p.link !== pcLink) return;
+      if (st === 'open') {
+        clearTimers();
+        if (!p.joined) this.welcome(p);
+        return;
+      }
+      if (st === 'connected') {
+        clearTimers();
+        return;
+      }
+      // 'disconnected' is often transient while ICE checks recover (especially during heavy chunk loading):
+      // wait a few seconds before giving the guest up
+      if (st === 'disconnected') {
+        if (!p.discTimer) p.discTimer = setTimeout(() => {
+          p.discTimer = null;
+          if (p.link === pcLink && this.peers.get(id) === p) this.dropPeer(id, '连接中断');
+        }, 5000);
+        return;
+      }
+      if (st === 'failed' || st === 'closed') {
+        if (this.peers.get(id) !== p) return;
+        // Don't drop at once: the guest may already be asking for the server relay (relay_req). If it arrives,
+        // switchRelay replaces this link and cancels the timer; otherwise give up after a few seconds.
+        if (!p.failTimer) p.failTimer = setTimeout(() => {
+          p.failTimer = null;
+          if (p.link === pcLink && this.peers.get(id) === p) this.dropPeer(id, st === 'failed' ? '没连上（网络不通）' : '离开了');
+        }, 6500);
+      }
     });
-    const pc = p.link.make(d => this.sig(id, d));
-    p.link.wire(pc.createDataChannel('game', {
+    p.link = pcLink;
+    const pc = pcLink.make(d => this.sig(id, d));
+    pcLink.wire(pc.createDataChannel('game', {
       ordered: true
     }));
     this.peers.set(id, p);
@@ -398,13 +514,34 @@ class LocalHost {
     });
     // (no answer within 30 s: let go)
     setTimeout(() => {
-      if (this.peers.get(id) === p && !p.joined) this.dropPeer(id, '没连上（网络不通）');
+      if (this.peers.get(id) === p && !p.joined && p.link === pcLink) this.dropPeer(id, '没连上（网络不通）');
     }, 30000);
+  }
+  // The guest could not open the WebRTC channel (symmetric NAT / UDP blocked): carry this guest over our signaling socket.
+  switchRelay(id) {
+    const p = this.peers.get(id);
+    if (!p || (p.link && p.link.isRelay)) return;
+    const old = p.link;
+    const relay = new RelayLink(this.ws, id, m => this.onMsg(p, m));
+    p.link = relay;
+    clearTimeout(p.discTimer);
+    clearTimeout(p.failTimer);
+    p.discTimer = p.failTimer = null;
+    try {
+      old && old.close();
+    } catch (e) {}
+    try {
+      this.g.ui.message(`${p.name} 已通过服务器中转连接`, '#FFFF55');
+    } catch (e) {}
+    if (!p.joined) this.welcome(p);
   }
   dropPeer(id, why) {
     const p = this.peers.get(id);
     if (!p) return;
     this.peers.delete(id);
+    clearTimeout(p.discTimer);
+    clearTimeout(p.failTimer);
+    p.discTimer = p.failTimer = null;
     p.link.close();
     if (p.avatar) p.avatar.dead = true;
     if (p.joined) {
@@ -851,6 +988,7 @@ class LocalGuest {
     this.code = code;
     this.name = name;
     this.reqs = new Map();
+    this.reqInfo = new Map();
     this.nextReq = 1;
     this.mirrors = new Map();
     this.picks = new Map();
@@ -878,21 +1016,57 @@ class LocalGuest {
         }
         if (m.t === 'joined') {
           this.hostName = m.host;
-          this.link = new P2PLink(m.ice, x => this.onMsg(x), st => {
-            if ((st === 'failed' || st === 'closed' || st === 'disconnected') && this.state !== 'left') this.lost(st === 'failed' ? '没连上房主（网络不通：可以换个网络再试，或者让房主开服务器上的公开房间）' : '和房主的连接断开了');
+          const pcLink = this.link = new P2PLink(m.ice, x => this.onMsg(x), st => {
+            // ignore events from a link already replaced by the relay fallback
+            if (this.link !== pcLink || this.state === 'left') return;
+            if (st === 'open') {
+              this.connOK = true;
+              clearTimeout(this.relayTimer);
+              this.relayTimer = null;
+              clearTimeout(this.discTimer);
+              this.discTimer = null;
+              return;
+            }
+            if (st === 'connected') {
+              clearTimeout(this.discTimer);
+              this.discTimer = null;
+              return;
+            }
+            // ICE 'disconnected' is often temporary (network switch / busy CPU during chunk load):
+            // give it a few seconds to recover before falling back
+            if (st === 'disconnected') {
+              if (!this.discTimer) this.discTimer = setTimeout(() => {
+                this.discTimer = null;
+                if (this.link === pcLink && this.state !== 'left') this.useRelay('连接中断');
+              }, 4000);
+              return;
+            }
+            if (st === 'failed' || st === 'closed') {
+              if (this.state === 'left') return;
+              this.useRelay(st === 'failed' ? '连接失败' : '连接关闭');
+            }
           });
-          const pc = this.link.make(d => ws.send(JSON.stringify({
+          const pc = pcLink.make(d => ws.send(JSON.stringify({
             t: 'signal',
             data: d
           })));
-          pc.ondatachannel = ev => this.link.wire(ev.channel);
-          setTimeout(() => {
-            if (this.state === 'connecting') this.lost('连接超时：房主的网络可能不通');
-          }, 30000);
-        } else if (m.t === 'signal') this.link && this.link.signal(m.data, d => ws.send(JSON.stringify({
-          t: 'signal',
-          data: d
-        }))).catch(err => console.warn('p2p', err));else if (m.t === 'error') {
+          pc.ondatachannel = ev => {
+            if (this.link === pcLink) pcLink.wire(ev.channel);
+          };
+          // P2P did not open in time (symmetric NAT / UDP blocked): automatically carry the session over the
+          // signaling WebSocket on our server, so loading chunks never ends in "没连上房主"
+          this.relayTimer = setTimeout(() => {
+            this.relayTimer = null;
+            if (!this.connOK && this.link === pcLink && this.state !== 'left') this.useRelay('连接超时');
+          }, 8000);
+        } else if (m.t === 'signal') {
+          if (this.link && this.link.signal) this.link.signal(m.data, d => ws.send(JSON.stringify({
+            t: 'signal',
+            data: d
+          }))).catch(err => console.warn('p2p', err));
+        } else if (m.t === 'rly') {
+          if (this.link && this.link.deliver) this.link.deliver(m);
+        } else if (m.t === 'error') {
           this.state = 'left';
           rej(new Error(m.reason));
         } else if (m.t === 'closed') this.lost('房主关闭了房间');
@@ -905,10 +1079,48 @@ class LocalGuest {
       };
     });
   }
+  // Fallback when WebRTC cannot connect: relay messages through /p2p (the host switches its side when it gets relay_req)
+  useRelay(why) {
+    if (this.state === 'left' || (this.link && this.link.isRelay)) return;
+    clearTimeout(this.relayTimer);
+    this.relayTimer = null;
+    clearTimeout(this.discTimer);
+    this.discTimer = null;
+    const old = this.link;
+    const ws = this.ws;
+    const relay = this.link = new RelayLink(ws, null, x => this.onMsg(x));
+    try {
+      old && old.close();
+    } catch (e) {}
+    try {
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({
+        t: 'relay_req'
+      }));
+    } catch (e) {}
+    // If the link dropped while chunks were loading, ask again for the chunk replies still outstanding.
+    // (Sent after relay_req on the same socket, so the host has already switched this peer to the relay.)
+    if (this.reqInfo && this.reqInfo.size) {
+      for (const [id, info] of this.reqInfo) {
+        if (!this.reqs.has(id)) continue;
+        if (this.pieces) this.pieces.delete(id);
+        this.send({ t: 'chunk', id, cx: info.cx, cz: info.cz });
+      }
+    }
+    if (this.state === 'connecting') {
+      clearTimeout(this.relayFailTimer);
+      this.relayFailTimer = setTimeout(() => {
+        if (this.state === 'connecting' && this.link === relay) this.lost('连接超时：房主的网络可能不通');
+      }, 15000);
+    }
+  }
   lost(why) {
     if (this.state === 'left') return;
     const was = this.state;
     this.state = 'left';
+    clearTimeout(this.relayTimer);
+    clearTimeout(this.discTimer);
+    clearTimeout(this.relayFailTimer);
+    this.relayTimer = this.discTimer = this.relayFailTimer = null;
     try {
       this.link && this.link.close();
     } catch (e) {}
@@ -992,6 +1204,8 @@ class LocalGuest {
       text: String(m.sponsor.text).slice(0, 80),
       ms: clamp(+m.sponsor.seconds || 30, 0, 300) * 1000
     };
+    clearTimeout(this.relayFailTimer);
+    this.relayFailTimer = null;
     g.ui.message(`已进入 ${m.host} 的本地房间` + (m.players && m.players.length ? `（还有 ${m.players.join('、')}）` : ''), '#55FF55');
     this.res && this.res();
   }
@@ -1003,6 +1217,7 @@ class LocalGuest {
       if (m[0] === 1) {
         if (r) {
           this.reqs.delete(id);
+          this.reqInfo.delete(id);
           r(m.length > 5 ? p2pUnpackChunk(m.subarray(5)) : null);
         }
       }
@@ -1017,6 +1232,7 @@ class LocalGuest {
         }
         ps.delete(id);
         this.reqs.delete(id);
+        this.reqInfo.delete(id);
         const all = new Uint8Array(l.reduce((s, b) => s + b.length, 0));
         let o = 0;
         for (const b of l) {
@@ -1350,6 +1566,7 @@ class LocalGuest {
     return new Promise(res => {
       const id = this.nextReq++;
       this.reqs.set(id, res);
+      this.reqInfo.set(id, { cx, cz });
       if (!this.send({
         t: 'chunk',
         id,
@@ -1357,11 +1574,13 @@ class LocalGuest {
         cz
       })) {
         this.reqs.delete(id);
+        this.reqInfo.delete(id);
         res(null);
       }
       setTimeout(() => {
         if (this.reqs.has(id)) {
           this.reqs.delete(id);
+          this.reqInfo.delete(id);
           if (this.pieces) this.pieces.delete(id);
           res(null);
         }
