@@ -124,6 +124,7 @@ class TouchControls {
   // ---- events -------------------------------------------------------------------------------
   onStart(e) {
     const ui = this.ui;
+    if (e.target && e.target.closest && e.target.closest('#cf-hub')) return; // 猫猫激战中心是 DOM 界面，交给浏览器原生点击
     if (e.target === ui.input) return; // the text field takes the tap itself (opens the on-screen keyboard)
     ui.lastTouch = performance.now();
     this.prune(e);
@@ -170,6 +171,7 @@ class TouchControls {
     }
   }
   onMove(e) {
+    if (e.target && e.target.closest && e.target.closest('#cf-hub')) return;
     this.prune(e);
     let mine = false;
     for (const ct of e.changedTouches) {
@@ -187,6 +189,7 @@ class TouchControls {
     if (mine) e.preventDefault();
   }
   onEnd(e, cancel) {
+    if (e.target && e.target.closest && e.target.closest('#cf-hub')) return;
     let mine = false;
     this.ui.lastTouch = performance.now();
     for (const ct of e.changedTouches) {

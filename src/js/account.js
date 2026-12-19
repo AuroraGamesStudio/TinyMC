@@ -84,9 +84,9 @@ const Account = {
   get loggedIn() {
     return !!(this.data && this.data.name);
   },
-  // 是否已经用识别码 / B站 授权登录过（离线名字不算：离线登录不能用云存档）
+  // 云端身份可用（离线名字也有 off:<名字> 的稳定身份，云存档 / 玩家档案都存服务器）
   get biliLoggedIn() {
-    return !!(this.data && this.data.bili);
+    return !!(this.token && this.data && this.data.name);
   },
   get name() {
     return this.data && this.data.name ? this.data.name : DEFAULT_NAME;
@@ -388,6 +388,151 @@ const Account = {
 // the settings that follow the account to other devices (not the ones about this device's screen or speed)
 const ACCOUNT_SETTINGS = ['fov', 'sens', 'volume', 'gamma', 'bobbing', 'advTooltips', 'keys', 'autoJump', 'invertY', 'subtitles', 'chatOpacity', 'tutorialOff', 'minimap', 'deathMarker', 'recipeHints', 'vibrate', 'quickChat'];
 Account.load();
+
+// ---------------------------------------------------------------------------
+// 玩家档案上云：账号、皮肤/装饰/设置、上传的自定义皮肤等全部按 off:<名字> 存到服务器
+// 换设备 / 清浏览器缓存后用同一个名字回来，服务器上的数据会自动恢复
+// ---------------------------------------------------------------------------
+(function () {
+  if (typeof CloudService === 'undefined') return;
+  const SYNC_PATH = '/api/player/state';
+  let applying = false, pulledToken = '', pullingTok = '', pushT = 0, lastSnap = '';
+  function syncBase() { try { return CloudService.base(); } catch (e) { return ''; } }
+  function syncToken() { return Account.token || ''; }
+  function tinyKv() {
+    const kv = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k === 'mcjs-skin-ups' || k.indexOf('mcjs-skin-up:') === 0) {
+          const v = localStorage.getItem(k);
+          if (v && v.length < 600000) kv[k] = v;
+        }
+      }
+    } catch (e) {}
+    return kv;
+  }
+  function tinySnapshot() {
+    const d = Account.data || {};
+    return {
+      account: {
+        name: d.name || '',
+        tokenName: d.tokenName || '',
+        skin: Object.assign({}, d.skin || {}),
+        settings: Object.assign({}, d.settings || {}),
+        owned: Array.isArray(d.owned) ? d.owned.slice() : [],
+        createdAt: d.createdAt || 0,
+        bili: d.bili || null
+      },
+      kv: tinyKv(),
+      at: Date.now()
+    };
+  }
+  function applyTiny(doc) {
+    const t = doc && doc.data && doc.data.tiny;
+    if (!t || !t.account) return false;
+    const acc = t.account;
+    applying = true;
+    try {
+      const d = Account.data || (Account.data = {});
+      if (acc.name && ACCOUNT_NAME_RE.test(acc.name)) d.name = acc.name;
+      if (acc.skin && typeof acc.skin === 'object') d.skin = Object.assign({}, d.skin || {}, acc.skin);
+      if (acc.settings && typeof acc.settings === 'object') d.settings = Object.assign({}, d.settings || {}, acc.settings);
+      if (Array.isArray(acc.owned)) d.owned = Array.from(new Set([].concat(Array.isArray(d.owned) ? d.owned : [], acc.owned)));
+      if (acc.createdAt) d.createdAt = acc.createdAt;
+      if (acc.bili) d.bili = acc.bili;
+      if (t.kv && typeof t.kv === 'object') {
+        for (const k of Object.keys(t.kv)) {
+          if (k === 'mcjs-skin-ups' || k.indexOf('mcjs-skin-up:') === 0) {
+            try { localStorage.setItem(k, String(t.kv[k])); } catch (e) {}
+          }
+        }
+      }
+      Account.syncToken();
+      try { localStorage.setItem('mcjs-offline-account', JSON.stringify(Account.data)); } catch (e) {}
+      Account.appliedFor = '';
+      try { Account.applySettings(); } catch (e) {}
+      try { if (typeof game !== 'undefined' && game && game.player) game.player.name = Account.name; } catch (e) {}
+      try { window.dispatchEvent(new CustomEvent('tmc-account-synced', { detail: { name: Account.name } })); } catch (e) {}
+    } finally { applying = false; }
+    return true;
+  }
+  function pullTiny(tok) {
+    const base = syncBase();
+    if (!base || !tok) return Promise.resolve(null);
+    return fetch(base + SYNC_PATH + '?t=' + encodeURIComponent(tok), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { return j && j.ok ? j : null; })
+      .catch(function () { return null; });
+  }
+  function pushTiny(force) {
+    const base = syncBase(), tok = syncToken();
+    if (!base || !tok || applying) return;
+    if (pullingTok && pullingTok === tok) return;
+    const snap = tinySnapshot();
+    const key = JSON.stringify(snap);
+    if (!force && key === lastSnap) return;
+    lastSnap = key;
+    try {
+      fetch(base + SYNC_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _t: tok, patch: { tiny: snap } }),
+        keepalive: JSON.stringify(snap).length < 60000
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function syncNow(delay) {
+    if (applying) return;
+    clearTimeout(pushT);
+    pushT = setTimeout(function () {
+      const tok = syncToken();
+      if (!tok || !syncBase()) return;
+      if (tok !== pulledToken) {
+        const seqTok = tok;
+        pulledToken = seqTok;
+        pullingTok = seqTok;
+        pullTiny(seqTok).then(function (doc) {
+          if (pullingTok === seqTok) pullingTok = '';
+          if (seqTok !== syncToken()) return;
+          if (doc && doc.data && doc.data.tiny && doc.data.tiny.account) {
+            applyTiny(doc);
+            lastSnap = '';
+            setTimeout(function () { pushTiny(); }, 300);
+          } else {
+            pushTiny(true);
+          }
+        });
+      } else {
+        pushTiny();
+      }
+    }, delay == null ? 650 : delay);
+  }
+  const rawSave = Account.save.bind(Account);
+  Account.save = function () {
+    const r = rawSave.apply(Account, arguments);
+    if (!applying) { try { syncNow(650); } catch (e) {} }
+    return r;
+  };
+  window.__tmcPlayerSync = { pull: function () { return pullTiny(syncToken()); }, push: function () { pushTiny(true); }, snapshot: tinySnapshot, token: syncToken, pulled: function () { return pulledToken; } };
+  // 启动时：服务器有档案就用服务器的；没有就把本机这份传上去
+  setTimeout(function () {
+    try { pulledToken = ''; syncNow(50); } catch (e) {}
+  }, 250);
+  window.addEventListener('pagehide', function () {
+    try {
+      const base = syncBase(), tok = syncToken();
+      if (!applying && base && tok && navigator.sendBeacon) {
+        const payload = JSON.stringify({ _t: tok, patch: { tiny: tinySnapshot() } });
+        navigator.sendBeacon(base + SYNC_PATH, new Blob([payload], { type: 'application/json' }));
+      }
+    } catch (e) {}
+  });
+  // 定期兜底同步（比如活动奖励写进 Account.data.owned 后没有经过 save）
+  setInterval(function () {
+    try { const tok = syncToken(); if (tok && tok === pulledToken && !applying) pushTiny(); } catch (e) {}
+  }, 8000);
+})();
 
 // 进游戏后，把本机的设置同步给引擎（原来这里会去查三连状态）
 setTimeout(() => {

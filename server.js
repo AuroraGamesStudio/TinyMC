@@ -1209,14 +1209,83 @@ function catAccOf(tok) {
   if (!COMM.catAcc[k]) COMM.catAcc[k] = {};
   return COMM.catAcc[k];
 }
+// ---- 玩家云端档案：TinyMC 账号 / 猫猫激战账号 / 搜打撤仓库等所有玩家数据统一存服务器 ----
+function playerKeyOf(tok) {
+  const t = String(tok || '').trim();
+  if (!t) return '';
+  const who = identityOf(t);
+  if (who) return who.id;
+  return 't_' + crypto.createHash('sha1').update(t).digest('hex').slice(0, 20);
+}
+function playerDocOf(tok) {
+  const k = playerKeyOf(tok);
+  if (!k) return null;
+  COMM.playerState = COMM.playerState || {};
+  let d = COMM.playerState[k];
+  if (!d || typeof d !== 'object') d = COMM.playerState[k] = { rev: 0, updatedAt: 0, data: {} };
+  if (!d.data || typeof d.data !== 'object') d.data = {};
+  return d;
+}
+function playerDeepMerge(dst, src) {
+  if (!src || typeof src !== 'object') return dst;
+  if (!dst || typeof dst !== 'object' || Array.isArray(dst)) dst = {};
+  for (const k of Object.keys(src)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    const v = src[k];
+    if (v === undefined) continue;
+    if (v === null) { delete dst[k]; continue; }
+    if (Array.isArray(v)) dst[k] = v.slice();
+    else if (typeof v === 'object') dst[k] = playerDeepMerge(dst[k], v);
+    else dst[k] = v;
+  }
+  return dst;
+}
+function mirrorCatAccount(tok, acc) {
+  if (!acc || typeof acc !== 'object') return;
+  try {
+    const rec = catAccOf(tok);
+    for (const k of ['name', 'coins', 'potato', 'rp', 'ticket', 'level', 'exp', 'days', 'owned', 'skin', 'settings', 'unlocks', 'super', 'bv', 'nick', 'tempNick', 'nameColor', 'wins', 'losses', 'matches']) {
+      if (acc[k] !== undefined) rec[k] = acc[k];
+    }
+  } catch (e) {}
+}
+function playerStateView(tok) {
+  const d = playerDocOf(tok);
+  if (!d) return null;
+  return { ok: true, rev: d.rev | 0, updatedAt: d.updatedAt || 0, data: d.data || {} };
+}
+function playerStateApply(tok, body) {
+  const d = playerDocOf(tok);
+  if (!d) return null;
+  body = body && typeof body === 'object' ? body : {};
+  const patch = body.patch && typeof body.patch === 'object' ? body.patch : (body.data && typeof body.data === 'object' ? body.data : null);
+  if (patch) playerDeepMerge(d.data, patch);
+  // 兼容旧接口：猫猫激战账号字段同步一份到 catAcc
+  if (d.data && d.data.cat && d.data.cat.account) mirrorCatAccount(tok, d.data.cat.account);
+  d.rev = (d.rev | 0) + 1;
+  d.updatedAt = Date.now();
+  commSave();
+  return { ok: true, rev: d.rev, updatedAt: d.updatedAt, data: d.data };
+}
+function playerStateHttp(req, res, url, body) {
+  const tok = String((body && (body._t || body.t || body.token)) || url.searchParams.get('t') || url.searchParams.get('token') || req.headers['x-player-token'] || '').trim().slice(0, 128);
+  if (!tok) return json(res, 200, { ok: false, error: '缺少玩家身份', data: {} });
+  if (req.method === 'POST') return json(res, 200, playerStateApply(tok, body || {}) || { ok: false, error: '无法保存' });
+  return json(res, 200, playerStateView(tok) || { ok: true, rev: 0, updatedAt: 0, data: {} });
+}
+
 function catAccView(rec, tok) {
   const r = rec || {};
+  let docAcc = null;
+  try { const d = playerDocOf(tok); if (d && d.data && d.data.cat && d.data.cat.account) docAcc = d.data.cat.account; } catch (e) {}
   const v = Object.assign({
     super: 1, bv: 1,
     unlocks: { follow: true, triple: true },
     owned: [], coins: r.coins || 0, potato: r.potato || 0, rp: r.rp || 0,
     ticket: r.ticket || 0, level: r.level || 1, exp: r.exp || 0, days: r.days || 0
-  }, r);
+  }, docAcc || {}, r);
+  if (docAcc && docAcc.skin && typeof docAcc.skin === 'object') v.skin = Object.assign({}, docAcc.skin, v.skin || {});
+  if (docAcc && Array.isArray(docAcc.owned)) v.owned = [...new Set([...(Array.isArray(v.owned) ? v.owned : []), ...docAcc.owned])];
   // 与 TinyMC 账号同步：名字与活动奖励装饰（宠物、头衔等）共用同一份社区存档
   const who = identityOf(tok);
   if (who) {
@@ -1228,7 +1297,8 @@ function catAccView(rec, tok) {
   return v;
 }
 function catLocalApi(req, res, url, body) {
-  const tok = String((body && (body._t || body.t || body.token)) || req.headers['x-token'] || '').slice(0, 64);
+  let tok = String((body && (body._t || body.t || body.token)) || url.searchParams.get('t') || url.searchParams.get('token') || req.headers['x-token'] || '').slice(0, 64);
+  if (tok === 'off') tok = '';
   const rec = catAccOf(tok);
   const p = url.pathname.replace('/catfight-api', '');
   if (p === '/api/gate') return json(res, 200, { ok: true, follow: false, triple: false, videos: [], jump: {}, requireAccount: false });
@@ -1237,9 +1307,11 @@ function catLocalApi(req, res, url, body) {
     const patch = Object.assign({}, body || {});
     delete patch._t; delete patch.t; delete patch.token;
     Object.assign(rec, patch);
+    try { const d = playerDocOf(tok); if (d) { d.data.cat = d.data.cat || {}; d.data.cat.account = Object.assign({}, d.data.cat.account || {}, patch); d.rev = (d.rev | 0) + 1; d.updatedAt = Date.now(); } } catch (e) {}
     commSave();
     return json(res, 200, { ok: true, account: catAccView(rec, tok) });
   }
+  if (p === '/api/player/state') return json(res, 200, req.method === 'POST' ? (playerStateApply(tok, body || {}) || { ok: false, error: '无法保存' }) : (playerStateView(tok) || { ok: true, rev: 0, updatedAt: 0, data: {} }));
   if (p === '/api/account/unlocks') return json(res, 200, { ok: true, unlocks: catAccView(rec, tok).unlocks, super: 1 });
   if (p === '/api/account/bv/state') return json(res, 200, { ok: true, bv: 1 });
   if (p === '/api/ladder/me') return json(res, 200, { ok: true, me: { score: rec.rp || 0, tier: rec.tier || 0, wins: rec.wins || 0, losses: rec.losses || 0 } });
@@ -1268,7 +1340,8 @@ function catIsLocalApi(pathname) {
   if (!pathname.startsWith('/catfight-api/api/')) return false;
   const p = pathname.slice('/catfight-api'.length);
   return p === '/api/gate' || p.startsWith('/api/account/') || p.startsWith('/api/ladder/') ||
-    p === '/api/potato/ticket' || p === '/api/potato/me' || p === '/api/account/checkin' || p === '/api/account/checkin/claim';
+    p === '/api/potato/ticket' || p === '/api/potato/me' || p === '/api/account/checkin' || p === '/api/account/checkin/claim' ||
+    p === '/api/player/state';
 }
 const server = http.createServer(async (req, res) => {
   let url;
@@ -1342,6 +1415,11 @@ const server = http.createServer(async (req, res) => {
       players: room ? room.guests.size + 1 : 0,
       max: CONFIG.roomMax
     });
+  }
+  if (p === '/api/player/state') {
+    let b = {};
+    if (req.method === 'POST') { try { b = jsonBody(await readBody(req, 2 * 1024 * 1024)) || {}; } catch (e) { return json(res, 413, { ok: false, error: '玩家数据太大' }); } }
+    return playerStateHttp(req, res, url, b);
   }
   if (p === '/api/health' || p === '/health') {
     return json(res, 200, {

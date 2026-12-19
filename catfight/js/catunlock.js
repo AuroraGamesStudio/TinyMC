@@ -453,5 +453,175 @@
     setTimeout(postAccount, 2500);
   } catch (e) {}
 
+
+  /* ---------- 8. 猫猫激战玩家所有数据上云（账号/猫猫币/段位/皮肤/装扮/设置/搜打撤仓库与配装等） ---------- */
+  try {
+    var catSyncBase = function () {
+      try { return (typeof RoomService !== 'undefined' && RoomService.base) ? String(RoomService.base() || '').replace(/\/+$/, '') : ''; } catch (e) { return ''; }
+    };
+    var catSyncTok = function () { return (A && A.token) ? String(A.token) : ''; };
+    var catApplying = false, catPulled = '', catPushT = 0, catLastSnap = '', catPullingTok = '';
+    var catPendingSettings = null, catSettingsTimer = null;
+    function catFlushSettings() {
+      if (!catPendingSettings) return;
+      var g = (typeof game !== 'undefined') ? game : null;
+      if (!g || !g.settings) {
+        if (!catSettingsTimer) catSettingsTimer = setInterval(function () { try { catFlushSettings(); } catch (e) {} }, 250);
+        return;
+      }
+      try {
+        for (var k in catPendingSettings) if (Object.prototype.hasOwnProperty.call(catPendingSettings, k) && k !== 'potT' && k !== 'touchMig') g.settings[k] = catPendingSettings[k];
+        if (g.applySettings) { try { g.applySettings(); } catch (e) {} }
+        if (g.saveSettings) g.saveSettings();
+        try {
+          var raw = JSON.parse(localStorage.getItem('potato-settings') || '{}') || {};
+          for (var k2 in catPendingSettings) if (Object.prototype.hasOwnProperty.call(catPendingSettings, k2) && k2 !== 'potT' && k2 !== 'touchMig') raw[k2] = catPendingSettings[k2];
+          localStorage.setItem('potato-settings', JSON.stringify(raw));
+        } catch (e) {}
+      } catch (e) {}
+      catPendingSettings = null;
+      if (catSettingsTimer) { clearInterval(catSettingsTimer); catSettingsTimer = null; }
+    }
+    var catSkipExact = { 'mcjs-crumbs': 1, 'mcjs-tid': 1, 'mcjs-db': 1, 'mcjs-nav': 1, 'mcjs-news': 1, 'mcjs-news-auto': 1, 'mcjs-news-seen': 1, 'mcjs-live': 1, 'mcjs-announce': 1, 'mcjs-checkin': 1, 'mcjs-room-key': 1, 'mcjs-inst:/catfight/index.html': 1, 'mcjs-offline-account': 1, 'mcjs-account': 1, 'toymock': 1, 'toymock-cloud': 1, 'potato:switched': 1, 'potato:bvLater': 1, 'mcjs-jing-hi': 1 };
+    var catSkipPrefix = ['mcjs-scene-', 'mcjs-skin-', 'mcjs:w:', 'xze:live:', 'potato:room', 'xze-opt', 'mcjs-nav', 'mcjs-inst:'];
+    function catSkipKey(k) {
+      if (!k || catSkipExact[k]) return true;
+      for (var i = 0; i < catSkipPrefix.length; i++) if (k.indexOf(catSkipPrefix[i]) === 0) return true;
+      return false;
+    }
+    function catSnapshot() {
+      var kv = {}, total = 0;
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (catSkipKey(k)) continue;
+          var v = localStorage.getItem(k);
+          if (v == null) continue;
+          if (v.length > 300000) continue;
+          if (total + v.length > 900000) continue;
+          kv[k] = v; total += v.length;
+        }
+      } catch (e) {}
+      var acc = null;
+      try { acc = A && A.data ? JSON.parse(JSON.stringify(A.data)) : null; } catch (e) { acc = A && A.data ? Object.assign({}, A.data) : null; }
+      return { account: acc, kv: kv, at: Date.now() };
+    }
+    function catApplyRemote(doc) {
+      var c = doc && doc.data && doc.data.cat;
+      if (!c) return false;
+      catApplying = true;
+      try {
+        if (c.kv && typeof c.kv === 'object') {
+          for (var k in c.kv) {
+            if (!Object.prototype.hasOwnProperty.call(c.kv, k)) continue;
+            if (catSkipKey(k)) continue;
+            try { localStorage.setItem(k, String(c.kv[k])); } catch (e) {}
+          }
+        }
+        if (c.account && A) {
+          var local = A.data || {};
+          var remote = c.account;
+          var merged = Object.assign({}, local, remote);
+          merged.name = local.name || remote.name || merged.name;
+          merged.tokenName = local.tokenName || merged.tokenName;
+          merged.super = 1; merged.bv = 1;
+          merged.unlocks = Object.assign({ follow: true, triple: true }, remote.unlocks || {}, local.unlocks || {});
+          merged.skin = Object.assign({}, local.skin || {}, remote.skin || {});
+          merged.settings = Object.assign({}, local.settings || {}, remote.settings || {});
+          if (Array.isArray(remote.owned) || Array.isArray(local.owned)) {
+            var seen = {}, own = [];
+            (Array.isArray(local.owned) ? local.owned : []).concat(Array.isArray(remote.owned) ? remote.owned : []).forEach(function (x) { if (typeof x === 'string' && !seen[x]) { seen[x] = 1; own.push(x); } });
+            merged.owned = own;
+          }
+          A.data = merged;
+          try { localStorage.setItem('mcjs-account', JSON.stringify({ token: A.token, offline: false, account: A.data, bili: A.bili })); } catch (e) {}
+          A.appliedFor = '';
+          try { if (A.applySettings) A.applySettings(); } catch (e) {}
+          try { if (typeof game !== 'undefined' && game && game.player) game.player.name = A.data.name || game.player.name; } catch (e) {}
+        }
+        try { if (self.XZE && self.XZE.Profile) self.XZE.Profile.v = null; } catch (e) {}
+        try {
+          if (c.kv && c.kv['potato-settings']) {
+            var ps = JSON.parse(c.kv['potato-settings']);
+            if (ps && typeof ps === 'object') { catPendingSettings = ps; catFlushSettings(); }
+          }
+        } catch (e) {}
+        if (A && A.save) A.save();
+      } finally { catApplying = false; }
+      return true;
+    }
+    function catPull(tok) {
+      var base = catSyncBase();
+      if (!base || !tok) return Promise.resolve(null);
+      return fetch(base + '/api/player/state?t=' + encodeURIComponent(tok), { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { return j && j.ok ? j : null; })
+        .catch(function () { return null; });
+    }
+    function catPush(force) {
+      var base = catSyncBase(), tok = catSyncTok();
+      if (!base || !tok || catApplying) return;
+      if (catPullingTok && catPullingTok === tok) return;
+      var snap = catSnapshot();
+      var key = JSON.stringify(snap);
+      if (!force && key === catLastSnap) return;
+      catLastSnap = key;
+      var payload = JSON.stringify({ _t: tok, patch: { cat: snap } });
+      try {
+        fetch(base + '/api/player/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: payload.length < 60000 }).then(function (r) { return r.text(); }).catch(function () {});
+      } catch (e) {}
+    }
+    function catSyncNow(delay) {
+      if (catApplying) return;
+      clearTimeout(catPushT);
+      catPushT = setTimeout(function () {
+        var tok = catSyncTok();
+        if (!tok || !catSyncBase()) return;
+        if (tok !== catPulled) {
+          var seq = tok;
+          catPulled = seq;
+          catPullingTok = seq;
+          catPull(seq).then(function (doc) {
+            if (catPullingTok === seq) catPullingTok = '';
+            if (seq !== catSyncTok()) return;
+            if (doc && doc.data && doc.data.cat) {
+              catApplyRemote(doc);
+              catLastSnap = '';
+              setTimeout(function () { catPush(); }, 500);
+            } else {
+              catPush(true);
+            }
+          });
+        } else {
+          catPush();
+        }
+      }, delay == null ? 500 : delay);
+    }
+    var catBaseSave = (A && A.save) ? A.save.bind(A) : null;
+    if (A && catBaseSave) {
+      A.save = function () {
+        var r = catBaseSave.apply(A, arguments);
+        if (!catApplying) { try { catSyncNow(600); } catch (e) {} }
+        return r;
+      };
+    }
+    window.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (d && d.type === 'cf-sync-account') setTimeout(function () { catSyncNow(50); }, 160);
+    });
+    window.__catPlayerSync = { pull: function () { return catPull(catSyncTok()); }, push: function () { catPush(true); }, snapshot: catSnapshot, token: catSyncTok, pulled: function () { return catPulled; } };
+    setTimeout(function () { try { catPulled = ''; catSyncNow(100); } catch (e) {} }, 300);
+    setInterval(function () { try { var tok = catSyncTok(); if (tok && tok === catPulled && !catApplying) catPush(); } catch (e) {} }, 3000);
+    window.addEventListener('pagehide', function () {
+      try {
+        var base = catSyncBase(), tok = catSyncTok();
+        if (!catApplying && base && tok && navigator.sendBeacon) {
+          var payload = JSON.stringify({ _t: tok, patch: { cat: catSnapshot() } });
+          navigator.sendBeacon(base + '/api/player/state', new Blob([payload], { type: 'application/json' }));
+        }
+      } catch (e) {}
+    });
+  } catch (e) {}
+
   window.__catUnlockReady = true;
 })();

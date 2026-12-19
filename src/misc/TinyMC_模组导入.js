@@ -2926,7 +2926,10 @@
     var st = document.createElement('style');
     st.id = 'cf-hub-css';
     st.textContent = [
-      '#cf-hub{position:fixed;inset:0;z-index:2147483000;background:#ECE7DB;color:#141414;font:14px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;display:none;overflow:hidden}',
+      '#cf-hub{position:fixed;inset:0;z-index:2147483000;background:#ECE7DB;color:#141414;font:14px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;display:none;overflow:hidden;touch-action:manipulation}',
+      'html.cf-hub-open,html.cf-hub-open body{touch-action:auto!important}',
+      'html.cf-hub-open #cf-hub,html.cf-hub-open #cf-hub *{touch-action:manipulation}',
+      'html.cf-hub-open #cf-hub .cf-body{touch-action:pan-y;-webkit-overflow-scrolling:touch}',
       '#cf-hub *{box-sizing:border-box}',
       '#cf-hub .cf-bg{position:absolute;inset:0;background-image:radial-gradient(rgba(20,20,20,.075) 1px,transparent 1px);background-size:20px 20px;pointer-events:none}',
       '#cf-hub button{font-family:inherit}',
@@ -3264,6 +3267,7 @@
     ensureDom();
     syncFromCat();
     root.style.display = 'block';
+    try { document.documentElement.classList.add('cf-hub-open'); if (document.body) document.body.classList.add('cf-hub-open'); } catch (e) {}
     S.open = true;
     showHubView();
     renderBody();
@@ -3287,6 +3291,7 @@
 
   function closeHub() {
     syncFromCat();
+    try { document.documentElement.classList.remove('cf-hub-open'); if (document.body) document.body.classList.remove('cf-hub-open'); } catch (e) {}
     if (root) root.style.display = 'none';
     S.open = false;
     S.gameOpen = false;
