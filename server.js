@@ -1527,6 +1527,9 @@ const server = http.createServer(async (req, res) => {
     res.end();
     return;
   }
+  // 直接经隧道访问时保留 /tinymc 前缀（Cloudflare 会剥掉；备用隧道 vip.zj.frp.one:31212 不剥）
+  if (url.pathname === '/tinymc') url.pathname = '/';
+  else if (url.pathname.startsWith('/tinymc/')) url.pathname = url.pathname.slice('/tinymc'.length);
   // 猫猫激战：静态页与后端代理
   if ((url.pathname === '/catfight' || url.pathname.startsWith('/catfight/')) && req.method === 'GET') return catStatic(req, res, url);
   if (url.pathname === '/catfight-api/api/account/checkin' || url.pathname === '/catfight-api/api/account/checkin/claim' || url.pathname === '/catfight-api/api/event') {
@@ -2149,6 +2152,7 @@ const mcWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
 server.on('upgrade', (req, socket, head) => {
   let upath = '', uobj = null;
   try { uobj = new URL(req.url, 'http://x'); upath = uobj.pathname; } catch (e) { try { socket.destroy(); } catch (e2) {} return; }
+  if (upath.startsWith('/tinymc/')) { upath = upath.slice('/tinymc'.length); try { uobj.pathname = upath; req.url = upath + (uobj.search || ''); } catch (e) {} }
   if (upath === '/mcws' && mcBridge) return mcWss.handleUpgrade(req, socket, head, ws => mcWss.emit('connection', ws, req));
   if (upath === '/p2p') return wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
   if (upath.startsWith('/catfight-api/')) return catProxyUpgrade(req, socket, head, uobj);
