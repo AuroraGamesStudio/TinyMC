@@ -1718,7 +1718,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true, left: Math.max(0, limAi - usedAi - 1) });
       }
       // chat 只供旧版客户端兜底提示：AI 对话已切到 B站 Toy SDK 的 toy.llmChat（客户端直连平台）
-      return json(res, 200, { reply: '大肥鱼已经换成 B站 Toy AI 啦，请刷新到最新版再聊～', left: Math.max(0, limAi - usedAi) });
+      return json(res, 200, { reply: '大肥鱼已经更新啦，请刷新到最新版再聊～', left: Math.max(0, limAi - usedAi) });
     } catch (e) { return json(res, 500, { error: e && e.message || 'AI 服务出错' }); }
   }
   if (p === '/api/account/gift/mods' || p === '/api/account/gift') {
