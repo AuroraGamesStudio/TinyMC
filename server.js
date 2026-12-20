@@ -2069,6 +2069,15 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, pet: 'pet:deepseek', owned: pCh.extras.slice(), account: { owned: pCh.extras.slice() }, status: commStatus(pCh) });
     } catch (e) { return json(res, 500, { ok: false, error: e && e.message || '领取大肥鱼宠物失败' }); }
   }
+  // 共用密钥 / AI 上限：只允许管理员账号调用（这里不再落盘保存密钥，真正的 AI 走 B站 Toy 托管）
+  if (p === '/api/ai/shared' || p === '/api/ai/shared/delete' || p === '/api/ai/limits') {
+    let rawAd = Buffer.alloc(0);
+    if (req.method !== 'GET') { try { rawAd = await readBody(req, 32768); } catch (e) {} }
+    const bAd = rawAd.length ? (jsonBody(rawAd) || {}) : {};
+    const tokAd = String(bAd._t || bAd.t || url.searchParams.get('t') || '').trim();
+    if (!isAdminToken(tokAd)) return json(res, 403, { ok: false, error: '只有管理员可以修改全服共用密钥和 AI 上限' });
+    return json(res, 400, { ok: false, error: '当前版本的大肥鱼由 B站 Toy AI 托管，共用密钥请在服务端环境变量 / Toy 后台配置' });
+  }
   if (p === '/api/ai/status' || p === '/api/ai/chat' || p === '/api/ai/prepare' || p === '/api/ai/used' || p === '/api/ai/remember' || p === '/api/ai/forget') {
     try {
       let rawAi = Buffer.alloc(0);
@@ -2080,7 +2089,9 @@ const server = http.createServer(async (req, res) => {
       const unlockedAi = (pAi.extras || []).includes('pet:deepseek') || (pAi.extras || []).includes('companion:deepseek');
       const usedAi = pAi.aiCalls[dayAi] | 0;
       const limAi = 80;
-      const stAi = () => ({ on: unlockedAi, name: '大肥鱼', shared: unlockedAi, key: '', unlocked: unlockedAi, freeLeft: Math.max(0, limAi - usedAi), perDay: limAi, memory: pAi.memory || '', model: 'DeepSeek', admin: {} });
+      const tokAi = String(bAi._t || url.searchParams.get('t') || '').trim();
+      const adminAi = isAdminToken(tokAi);
+      const stAi = () => ({ on: unlockedAi, name: '大肥鱼', shared: unlockedAi, key: '', unlocked: unlockedAi, freeLeft: Math.max(0, limAi - usedAi), perDay: limAi, memory: pAi.memory || '', model: 'DeepSeek', admin: adminAi ? { yuan: 0, budget: 0, lines: 0, hourYuan: 0, hourBudget: 0, perDay: limAi, perMinute: 0, perIp: 0, perNet: 0, sharedTail: '' } : null });
       if (p === '/api/ai/status') return json(res, 200, stAi());
       if (!unlockedAi) return json(res, 403, { ok: false, error: '大肥鱼要在 B站 Toy 充电领取大肥鱼宠物后，自动解锁 AI 对话' });
       if (p === '/api/ai/remember') { pAi.memory = String(bAi.note || (Array.isArray(bAi.history) ? bAi.history.map(h => (h.r === 'a' ? '大肥鱼：' : '玩家：') + String(h.t || '').slice(0, 120)).join('；').slice(-500) : pAi.memory || '')).slice(0, 500); commSave(); return json(res, 200, stAi()); }

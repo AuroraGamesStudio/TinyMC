@@ -35,6 +35,13 @@ const Companion = {
   get unlocked() {
     return !!(this.status && this.status.unlocked);
   },
+  // 只有服务端明确下发管理员数据时才显示「共用密钥 / 上限」入口（以前服务端给所有人返回 admin:{}，
+  // 空对象在 JS 里也是 truthy，导致解锁了大肥鱼的普通玩家也看到并能提交 API Key）
+  get isAdmin() {
+    const a = this.status && this.status.admin;
+    if (a === true) return true;
+    return !!(a && typeof a === 'object' && Object.keys(a).length > 0);
+  },
   // (whether it shows at all: the service says - not released to everyone yet)
   get shown() {
     return !COMPANION_OFF && !!(this.status && this.status.on);
@@ -512,7 +519,8 @@ class CompanionScreen extends FormScreen {
       }, back);
       return;
     }
-    const s = g.settings;
+    const s = g.settings,
+      isAdmin = Companion.isAdmin;
     this.widgets.push({
       x: cx - 150,
       y: 94,
@@ -547,7 +555,7 @@ class CompanionScreen extends FormScreen {
     },
     // (no 改名字 any more - the user, 2026-11-05: 鲸鲸 is always 鲸鲸)
     {
-      x: st.admin ? cx - 150 : cx - 74,
+      x: isAdmin ? cx - 150 : cx - 74,
       y: 118,
       w: 148,
       h: 20,
@@ -559,7 +567,7 @@ class CompanionScreen extends FormScreen {
         g.saveSettings();
         this.layout();
       }
-    }, ...(st.admin ? [{
+    }, ...(isAdmin ? [{
       x: cx + 2,
       y: 118,
       w: 148,
@@ -835,6 +843,7 @@ class CompanionSharedScreen extends FormScreen {
   }
   async submit() {
     if (this.busy) return;
+    if (!Companion.isAdmin) { this.say('只有管理员可以修改共用密钥', true); return; }
     if (!/^sk-\S{16,}$/.test(this.key)) {
       this.say('DeepSeek 的密钥以 sk- 开头，请完整复制', true);
       return;
@@ -857,6 +866,7 @@ class CompanionSharedScreen extends FormScreen {
     this.layout();
   }
   async remove() {
+    if (!Companion.isAdmin) { this.say('只有管理员可以修改共用密钥', true); return; }
     try {
       Companion.status = await Account.api('/api/ai/shared/delete', {});
       this.say('共用密钥已停用');
