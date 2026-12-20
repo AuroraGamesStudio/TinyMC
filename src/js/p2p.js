@@ -476,8 +476,8 @@ function guestAdminCommand(host, p, text) {
     if (!d) return fail('用法：/tpdim overworld|nether|end');
     if (d === g.dim) return fail('你已经在这个维度了');
     if (g.state !== 'play') return fail('房主正在切换维度，请稍等');
-    reply(`房主正在带你前往${d === 'nether' ? '下界' : d === 'end' ? '末地' : '主世界'}…`);
-    host.hostSwitchDim(d);
+    reply(`正在前往${d === 'nether' ? '下界' : d === 'end' ? '末地' : '主世界'}…`);
+    host.changeGuestDim(p, d);
     return;
   }
   if (cmd === 'help') {
@@ -510,6 +510,40 @@ function guestAdminCommand(host, p, text) {
   if (before && !ok) return;
 }
 
+// 本地房间每个客人可以有自己的维度：房主只对自己所在维度跑完整模拟，
+// 其他维度的区块 / 方块改动 / 方块实体 / 掉落物由房主按维度按需加载并保存
+async function p2pEnsureChunk(g, d, cx, cz) {
+  const w = d.world, k = ckey(cx, cz);
+  let ch = w.chunks.get(k);
+  if (ch) return ch;
+  if (w.savedIndex && w.savedIndex.has(k) && !(w.savedChunks && w.savedChunks.has(k))) {
+    try {
+      const rec = await DB.getChunk(w.savedStore, cx, cz);
+      if (rec) (w.savedChunks || (w.savedChunks = new Map())).set(k, rec);else w.savedIndex.delete(k);
+    } catch (e) {}
+  }
+  const saved = w.savedChunks && w.savedChunks.get(k);
+  if (saved) {
+    ch = new Chunk(cx, cz);
+    decodeChunk(saved, ch);
+    try {
+      for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+        const c = w.flat ? { temp: 0.3, humid: 0.2, h: 60, river: 0, cont: 0.3, mount: 0 } : w.column(cx * 16 + x, cz * 16 + z);
+        ch.biome[z * 16 + x] = w.biomeOf(c);
+        w.tintFor(w.grassMap, c.temp, c.humid, ch.grass, (z * 16 + x) * 3);
+        w.tintFor(w.foliageMap, c.temp, c.humid, ch.foliage, (z * 16 + x) * 3);
+      }
+      ch.recount();
+    } catch (e) {}
+  } else {
+    ch = w.generate(cx, cz);
+  }
+  w.chunks.set(k, ch);
+  try { ch.dirty = typeof ALL_SECTIONS !== 'undefined' ? ALL_SECTIONS : 0xFFFFFFFF; } catch (e) {}
+  try { w.initLight(ch); } catch (e) {}
+  return ch;
+}
+
 class LocalHost {
   constructor(g, code) {
     this.g = g;
@@ -519,6 +553,8 @@ class LocalHost {
     this.blocks = [];
     this.recentBlocks = [];
     this.beSent = new Map();
+    this.dimPromises = new Map();
+    this.blockQueue = Promise.resolve();
     this.state = 'connecting';
     this.chunkLists = new Map();
   }
@@ -679,7 +715,7 @@ class LocalHost {
   toAll(o, except) {
     for (const p of this.peers.values()) if (p.joined && p !== except) p.link.send(o);
   }
-  // 整个本地房间共享同一个维度：房主切换维度后，让所有客人跟着切到同一个维度
+  // 房主自己切换了维度：客人留在各自维度不动，只把房主的活跃实体/广播队列在新旧维度间接好
   onHostDim(target) {
     const g = this.g;
     if (g.dim !== target) return;
@@ -689,8 +725,7 @@ class LocalHost {
     for (const p of this.peers.values()) {
       if (p.avatar) {
         p.avatar.dead = true;
-        for (const d of Object.values(g.dimData || {})) {
-          const list = d && d.entities;
+        for (const list of [g.entities, ...Object.values(g.dimData || {}).map(d => d && d.entities)]) {
           if (Array.isArray(list)) {
             const i = list.indexOf(p.avatar);
             if (i >= 0) list.splice(i, 1);
@@ -698,11 +733,129 @@ class LocalHost {
         }
         p.avatar = null;
       }
-      if (p.joined) try {
-        const hp = g.player;
-        p.link.send({ t: 'dim', dim: target, anchor: hp ? [hp.pos[0], hp.pos[1], hp.pos[2]] : null });
+    }
+  }
+  async ensureDim(dim) {
+    const g = this.g;
+    if (dim === g.dim) return { dim, world: g.world, blockEntities: g.blockEntities, entities: g.entities, active: true, d: g.dimData[dim] };
+    let d = g.dimData[dim];
+    if (!d) {
+      let pr = this.dimPromises.get(dim);
+      if (!pr) {
+        pr = Promise.resolve().then(() => g.loadDimData(dim));
+        this.dimPromises.set(dim, pr);
+      }
+      try { d = await pr; } finally { if (this.dimPromises.get(dim) === pr) this.dimPromises.set(dim, null); }
+      d = g.dimData[dim] || d;
+    }
+    return { dim, world: d.world, blockEntities: d.blockEntities, entities: d.entities, active: false, d };
+  }
+  entitiesOfDim(dim) {
+    const g = this.g;
+    if (dim === g.dim) return g.entities;
+    const d = g.dimData && g.dimData[dim];
+    return d && d.entities || [];
+  }
+  peersInDim(dim, except) {
+    const out = [];
+    for (const q of this.peers.values()) if (q !== except && q.joined && (q.dim || this.g.dim) === dim && q.avatar && !q.avatar.dead) out.push(q.avatar);
+    return out;
+  }
+  setGuestDim(p, dim, clearAvatar) {
+    const g = this.g;
+    if (p.dim === dim && !clearAvatar) return;
+    p.dim = dim;
+    if (clearAvatar && p.avatar) {
+      p.avatar.dead = true;
+      for (const list of [g.entities, ...Object.values(g.dimData || {}).map(d => d && d.entities)]) {
+        if (Array.isArray(list)) {
+          const i = list.indexOf(p.avatar);
+          if (i >= 0) list.splice(i, 1);
+        }
+      }
+      p.avatar = null;
+    }
+  }
+  // 客人单独请求切换维度：只改这个客人的维度，房主和其他客人不受影响
+  async changeGuestDim(p, target) {
+    const g = this.g;
+    if (!p || !p.joined || !['overworld', 'nether', 'end'].includes(target)) return;
+    const old = p.dim || g.dim;
+    if (old === target) {
+      try { p.link.send({ t: 'dim', dim: target, active: target === g.dim }); } catch (e) {}
+      return;
+    }
+    let info;
+    try { info = await this.ensureDim(target); } catch (e) {
+      try { p.link.send({ t: 'chat', sys: true, text: '这个维度暂时无法进入' }); } catch (e2) {}
+      return;
+    }
+    if (this.peers.get(p.id) !== p || !p.joined) return;
+    this.setGuestDim(p, target, true);
+    const bes = [];
+    for (const [k, be] of info.blockEntities) if (beKey(k)) bes.push([k, JSON.parse(beJson(be) || 'null')]);
+    for (let i = 0; i < bes.length; i += 800) try { p.link.send({ t: 'dimbes', dim: target, list: bes.slice(i, i + 800) }); } catch (e) {}
+    if (!bes.length) try { p.link.send({ t: 'dimbes', dim: target, list: [] }); } catch (e) {}
+    try { p.link.send({ t: 'dim', dim: target, active: target === g.dim }); } catch (e) {}
+  }
+  // 非房主当前维度的方块改动：按顺序写入那个维度的世界并保存到房主存档
+  applyInactiveBlocks(p, list) {
+    const job = () => this._applyInactiveBlocks(p, list);
+    this.blockQueue = this.blockQueue.then(job, job).catch(e => console.warn('p2p blocks', e));
+    return this.blockQueue;
+  }
+  async _applyInactiveBlocks(p, list) {
+    const g = this.g;
+    for (const [x, y, z, id, meta, wl, dm] of list || []) {
+      const dim = dm || p.dim || g.dim;
+      if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z) || !BLOCKS[id]) continue;
+      let info;
+      try { info = await this.ensureDim(dim); } catch (e) { continue; }
+      if (info.active) {
+        p2pBlocks.from = p;
+        try {
+          info.world.setBlock(x, y, z, id, meta | 0, 3);
+          if (wl !== undefined) info.world.setWaterlogged(x, y, z, !!wl);
+        } finally { p2pBlocks.from = null; }
+        continue;
+      }
+      const d = info.d, w = info.world, cx = x >> 4, cz = z >> 4;
+      let ch;
+      try { ch = await p2pEnsureChunk(g, d, cx, cz); } catch (e) { continue; }
+      const oldL = w.listener;
+      w.listener = null;
+      try {
+        w.setBlock(x, y, z, id, meta | 0, 3);
+        if (wl !== undefined) w.setWaterlogged(x, y, z, !!wl);
+      } catch (e) {} finally { w.listener = oldL; }
+      this.onBlock(x, y, z, id, meta, wl, dim);
+      try {
+        const k = ckey(cx, cz), rec = encodeChunk(ch);
+        if (w.savedIndex) w.savedIndex.add(k);
+        (w.savedChunks || (w.savedChunks = new Map())).set(k, rec);
+        if (d.dirtySaved) d.dirtySaved.add(k);
+        ch.modified = false;
       } catch (e) {}
     }
+  }
+  applyInactiveBe(p, dim, m) {
+    const job = async () => {
+      if (!beKey(m.k) || !m.data || typeof m.data !== 'object') return;
+      const g = this.g;
+      let info;
+      try { info = await this.ensureDim(dim); } catch (e) { return; }
+      if (info.active) {
+        const be = g.blockEntities.get(m.k);
+        if (be) Object.assign(be, m.data);else g.blockEntities.set(m.k, m.data);
+        this.beSent.set(m.k, beJson(g.blockEntities.get(m.k)));
+      } else {
+        const be = info.blockEntities.get(m.k);
+        if (be) Object.assign(be, m.data);else info.blockEntities.set(m.k, m.data);
+      }
+      for (const q of this.peers.values()) if (q !== p && q.joined && (q.dim || g.dim) === dim) try { q.link.send({ t: 'be', k: m.k, data: m.data, dim }); } catch (e) {}
+    };
+    this.blockQueue = this.blockQueue.then(job, job).catch(e => console.warn('p2p be', e));
+    return this.blockQueue;
   }
   hostSwitchDim(target) {
     const g = this.g;
@@ -790,6 +943,7 @@ class LocalHost {
       players: [...this.peers.values()].filter(q => q.joined).map(q => q.name)
     });
     p.joined = true;
+    p.dim = g.dim;
     p.avatar = new GuestAvatar(g, p, sp[0], sp[1], sp[2]);
     g.entities.push(p.avatar);
     g.ui.message(`${p.name} 加入了游戏`, '#FFFF55');
@@ -805,12 +959,20 @@ class LocalHost {
   // snapshots stayed centred where it was taken out (only what was there was sent to it)
   avatarOf(p) {
     const g = this.g,
+      dim = p.dim || g.dim,
+      active = dim === g.dim,
       a = p.avatar;
-    if (a && !a.dead && g.entities.includes(a)) return a;
-    const at = a ? a.netPos || a.pos : g.player.pos,
+    if (a && !a.dead && (!active || g.entities.includes(a))) {
+      if (!active) {
+        const i = g.entities.indexOf(a);
+        if (i >= 0) g.entities.splice(i, 1);
+      }
+      return a;
+    }
+    const at = a ? a.netPos || a.pos : (p.state && Array.isArray(p.state.pos) ? p.state.pos : g.player.pos),
       n = p.avatar = new GuestAvatar(g, p, at[0], at[1], at[2]);
     if (a) n.look = a.look;
-    g.entities.push(n);
+    if (active) g.entities.push(n);
     return n;
   }
   onMsg(p, m) {
@@ -830,9 +992,15 @@ class LocalHost {
         {
           p.state = m;
           if (!p.joined || !Array.isArray(m.pos) || !m.pos.slice(0, 3).every(Number.isFinite)) return;
-          if (m.dim && m.dim !== g.dim) return;
+          if (m.dim && m.dim !== (p.dim || g.dim)) return;
+          if (m.dim && !p.dim) p.dim = m.dim;
           const a = this.avatarOf(p);
           a.netPos = m.pos.slice(0, 3);
+          if ((p.dim || g.dim) !== g.dim) {
+            // 不在房主当前维度：房主不 tick 这个替身，位置直接跟上客人发来的状态
+            a.pos = m.pos.slice(0, 3);
+            a.prev = [...a.pos];
+          }
           a.lerpN = 2;
           if (Number.isFinite(m.yaw)) a.netYaw = a.netHead = m.yaw;
           a.netPitch = Number.isFinite(m.pitch) ? m.pitch : 0;
@@ -852,46 +1020,67 @@ class LocalHost {
         }
       case 'chunk':
         {
-          // a chunk of the dimension the room is in now (a request from a dimension already left gets nothing)
-          if (m.dim && m.dim !== g.dim) {
-            for (const f of p2pFrames(m.id, new Uint8Array(0), p.link.maxSize())) if (!p.link.send(f)) break;
-            break;
-          }
-          // a chunk the host's world changed: from memory (loaded) or the save
-          const w = g.world,
-            k = ckey(m.cx, m.cz),
-            ch = w.chunks.get(k);
+          const dim = ['overworld', 'nether', 'end'].includes(m.dim) ? m.dim : (p.dim || g.dim);
           // (a piece that didn't go: not the rest either - the guest's request times out, as for a reply that didn't go)
           const reply = rec => {
             for (const f of p2pFrames(m.id, rec ? p2pPackChunk(rec) : new Uint8Array(0), p.link.maxSize())) if (!p.link.send(f)) break;
           };
-          if (ch && ch.modified) reply(encodeChunk(ch));else if (w.savedChunks && w.savedChunks.has(k)) reply(w.savedChunks.get(k));else DB.getChunk(w.savedStore, m.cx, m.cz).then(r => reply(r || (ch ? encodeChunk(ch) : null)), () => reply(null));
+          if (dim === g.dim) {
+            const w = g.world,
+              k = ckey(m.cx, m.cz),
+              ch = w.chunks.get(k);
+            if (ch && ch.modified) reply(encodeChunk(ch));else if (w.savedChunks && w.savedChunks.has(k)) reply(w.savedChunks.get(k));else DB.getChunk(w.savedStore, m.cx, m.cz).then(r => reply(r || (ch ? encodeChunk(ch) : null)), () => reply(null));
+          } else {
+            this.ensureDim(dim).then(info => {
+              const w = info.world,
+                k = ckey(m.cx, m.cz),
+                ch = w.chunks.get(k);
+              if (ch && ch.modified) return reply(encodeChunk(ch));
+              if (w.savedChunks && w.savedChunks.has(k)) return reply(w.savedChunks.get(k));
+              if (w.savedIndex && w.savedIndex.has(k)) return DB.getChunk(w.savedStore, m.cx, m.cz).then(r => {
+                if (r) {
+                  (w.savedChunks || (w.savedChunks = new Map())).set(k, r);
+                  reply(r);
+                } else {
+                  w.savedIndex.delete(k);
+                  reply(ch ? encodeChunk(ch) : null);
+                }
+              }, () => reply(ch ? encodeChunk(ch) : null));
+              return reply(ch ? encodeChunk(ch) : null);
+            }).catch(() => reply(null));
+          }
           break;
         }
       case 'b':
-        for (const [x, y, z, id, meta, wl, dm] of m.list || []) {
-          if (dm && dm !== g.dim) continue;
-          if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z) || !BLOCKS[id]) continue;
-          p2pBlocks.from = p;
-          g.world.setBlock(x, y, z, id, meta | 0, 3);
-          if (wl !== undefined) g.world.setWaterlogged(x, y, z, !!wl);
-          p2pBlocks.from = null;
+        {
+          const activeList = [], otherList = [];
+          for (const row of m.list || []) {
+            const dm = row[6] || p.dim || g.dim;
+            (dm === g.dim ? activeList : otherList).push(row);
+          }
+          for (const [x, y, z, id, meta, wl] of activeList) {
+            if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z) || !BLOCKS[id]) continue;
+            p2pBlocks.from = p;
+            try {
+              g.world.setBlock(x, y, z, id, meta | 0, 3);
+              if (wl !== undefined) g.world.setWaterlogged(x, y, z, !!wl);
+            } finally { p2pBlocks.from = null; }
+          }
+          if (otherList.length) this.applyInactiveBlocks(p, otherList);
+          break;
         }
-        break;
       case 'be':
-        if (m.dim && m.dim !== g.dim) break;
-        if (beKey(m.k) && m.data && typeof m.data === 'object') {
-          const be = g.blockEntities.get(m.k);
-          if (be) Object.assign(be, m.data);else g.blockEntities.set(m.k, m.data);
-          this.beSent.set(m.k, beJson(g.blockEntities.get(m.k)));
-          this.toAll({
-            t: 'be',
-            k: m.k,
-            data: m.data,
-            dim: g.dim
-          }, p);
+        {
+          const dim = m.dim || p.dim || g.dim;
+          if (!beKey(m.k) || !m.data || typeof m.data !== 'object') break;
+          if (dim === g.dim) {
+            const be = g.blockEntities.get(m.k);
+            if (be) Object.assign(be, m.data);else g.blockEntities.set(m.k, m.data);
+            this.beSent.set(m.k, beJson(g.blockEntities.get(m.k)));
+            for (const q of this.peers.values()) if (q !== p && q.joined && (q.dim || g.dim) === dim) try { q.link.send({ t: 'be', k: m.k, data: m.data, dim }); } catch (e) {}
+          } else this.applyInactiveBe(p, dim, m);
+          break;
         }
-        break;
       case 'dimready':
         if (m.dim === g.dim) {
           this.beSent.clear();
@@ -903,32 +1092,40 @@ class LocalHost {
           if (!p.joined) break;
           const target = ['overworld', 'nether', 'end'].includes(m.dim) ? m.dim : null;
           if (!target) break;
-          if (target === g.dim) {
-            try { p.link.send({ t: 'dim', dim: g.dim }); } catch (e) {}
-            break;
-          }
-          if (g.state !== 'play') {
-            try { p.link.send({ t: 'chat', sys: true, text: '房主正在切换维度，请稍等…' }); } catch (e) {}
-            break;
-          }
-          this.hostSwitchDim(target);
+          this.changeGuestDim(p, target);
           break;
         }
       case 'drop':
-        if (m.dim && m.dim !== g.dim) break;
-        if (m.stack && ITEMS[m.stack.id] && Array.isArray(m.pos)) {
-          const e = g.dropItem(m.pos[0], m.pos[1], m.pos[2], fixSavedStack({
-            ...m.stack
-          }), m.vel);
-          if (e) e.pickup = 40;
+        {
+          if (!m.stack || !ITEMS[m.stack.id] || !Array.isArray(m.pos)) break;
+          const dim = m.dim || p.dim || g.dim;
+          if (dim === g.dim) {
+            const e = g.dropItem(m.pos[0], m.pos[1], m.pos[2], fixSavedStack({ ...m.stack }), m.vel);
+            if (e) e.pickup = 40;
+          } else {
+            this.ensureDim(dim).then(info => {
+              if (info.active) {
+                const e = g.dropItem(m.pos[0], m.pos[1], m.pos[2], fixSavedStack({ ...m.stack }), m.vel);
+                if (e) e.pickup = 40;
+                return;
+              }
+              const e = new ItemEntity(g, m.pos[0], m.pos[1], m.pos[2], fixSavedStack({ ...m.stack }), m.vel || [0, 0, 0]);
+              e.pickup = 40;
+              e.p2pId = this.nextEnt++;
+              e.persistent = false;
+              info.entities.push(e);
+            }).catch(() => {});
+          }
+          break;
         }
-        break;
       case 'pickup':
         {
-          const e = g.entities.find(q => q.p2pId === m.id && !q.dead),
+          const dim = p.dim || g.dim,
+            e = this.entitiesOfDim(dim).find(q => q.p2pId === m.id && !q.dead),
             a = p.avatar;
           // (an item just dropped waits its pickup delay, as for the host)
-          if (!e || !a || e.pickup > 0 || Math.hypot(e.pos[0] - a.pos[0], e.pos[1] - a.pos[1], e.pos[2] - a.pos[2]) > 4) break;
+          const ap = a && (a.netPos || a.pos);
+          if (!e || !ap || e.pickup > 0 || Math.hypot(e.pos[0] - ap[0], e.pos[1] - ap[1], e.pos[2] - ap[2]) > 4) break;
           // (taken only once the give went: send no longer throws, and a stack too large for the connection, or behind
           // 8 MB still to go, was taken off the ground and lost - it stays there now)
           if (e instanceof ItemEntity && e.stack) {
@@ -949,7 +1146,7 @@ class LocalHost {
         }
       case 'hit':
         {
-          const e = g.entities.find(q => q.p2pId === m.id && !q.dead);
+          const e = this.entitiesOfDim(p.dim || g.dim).find(q => q.p2pId === m.id && !q.dead);
           if (e && e.hurt && typeof m.dmg === 'number' && m.dmg > 0 && m.dmg < 100) e.hurt(m.dmg, {
             type: 'player',
             attacker: p.avatar,
@@ -1064,33 +1261,41 @@ class LocalHost {
   // tracks players out to the view distance; at 64 blocks two guests apart lost sight of each other)
   snapshot(p) {
     const g = this.g,
+      dim = p.dim || g.dim,
+      active = dim === g.dim,
+      dd = active ? null : g.dimData && g.dimData[dim],
       a = p.avatar,
+      center = (a && (a.netPos || a.pos)) || (p.state && p.state.pos) || g.player.pos,
       R2 = 64 * 64,
       ents = [];
-    for (const e of g.entities) {
+    const pushPlayer = (e, ep) => {
+      if (!e.p2pId) e.p2pId = this.nextEnt++;
+      ents.push([e.p2pId, 'player', +ep[0].toFixed(2), +ep[1].toFixed(2), +ep[2].toFixed(2), +(e.yaw || 0).toFixed(2), {
+        name: e.name,
+        look: e.look || null,
+        held: e.heldId != null ? e.heldId : null,
+        heldx: p2pLooks(e.hand),
+        off: e.offhand && e.offhand.id != null ? e.offhand.id : null,
+        offx: p2pLooks(e.offhand),
+        armor: (e.armorItems || []).map(s => s && s.id),
+        armx: p2pArmx(e.armorItems || []),
+        sneak: !!e.sneaking,
+        swing: e.swingT > 0,
+        pitch: e.netPitch || 0,
+        swim: !!e.netSwim
+      }]);
+    };
+    for (const e of (active ? g.entities : (dd && dd.entities) || [])) {
       if (e.dead || e === a) continue;
-      const dx = e.pos[0] - a.pos[0],
-        dz = e.pos[2] - a.pos[2];
+      const ep = e instanceof GuestAvatar ? (e.netPos || e.pos) : e.pos;
+      const dx = ep[0] - center[0],
+        dz = ep[2] - center[2];
       if (dx * dx + dz * dz > R2 && !(e instanceof GuestAvatar)) continue;
       if (!e.p2pId) e.p2pId = this.nextEnt++;
-      const r = [e.p2pId, 0, +e.pos[0].toFixed(2), +e.pos[1].toFixed(2), +e.pos[2].toFixed(2), +(e.yaw || 0).toFixed(2)];
+      const r = [e.p2pId, 0, +ep[0].toFixed(2), +ep[1].toFixed(2), +ep[2].toFixed(2), +(e.yaw || 0).toFixed(2)];
       if (e instanceof GuestAvatar) {
-        var _e$heldId, _ref;
-        r[1] = 'player';
-        r.push({
-          name: e.name,
-          look: e.look || null,
-          held: (_e$heldId = e.heldId) !== null && _e$heldId !== void 0 ? _e$heldId : null,
-          heldx: p2pLooks(e.hand),
-          off: (_ref = e.offhand && e.offhand.id) !== null && _ref !== void 0 ? _ref : null,
-          offx: p2pLooks(e.offhand),
-          armor: (e.armorItems || []).map(s => s && s.id),
-          armx: p2pArmx(e.armorItems || []),
-          sneak: !!e.sneaking,
-          swing: e.swingT > 0,
-          pitch: e.netPitch || 0,
-          swim: !!e.netSwim
-        });
+        pushPlayer(e, ep);
+        continue;
       } else if (e instanceof ItemEntity) {
         if (!e.stack) continue;
         r[1] = 'item';
@@ -1128,22 +1333,33 @@ class LocalHost {
       } else continue;
       ents.push(r);
     }
-    // the host itself, as a player
-    const hp = g.player;
-    ents.push([-1, 'player', +hp.pos[0].toFixed(2), +hp.pos[1].toFixed(2), +hp.pos[2].toFixed(2), +hp.yaw.toFixed(2), {
-      name: Account.loggedIn && Account.name || 'Host',
-      look: Skins.mine(g),
-      held: hp.inv.held ? hp.inv.held.id : null,
-      heldx: p2pLooks(hp.inv.held),
-      off: hp.inv.slots[40] ? hp.inv.slots[40].id : null,
-      offx: p2pLooks(hp.inv.slots[40]),
-      armor: hp.inv.slots.slice(36, 40).map(s => s && s.id),
-      armx: p2pArmx(hp.inv.slots.slice(36, 40)),
-      sneak: !!hp.sneaking,
-      swing: hp.swingT > 0,
-      pitch: hp.pitch,
-      swim: !!hp.swimming
-    }]);
+    if (active) {
+      // the host itself, as a player
+      const hp = g.player;
+      ents.push([-1, 'player', +hp.pos[0].toFixed(2), +hp.pos[1].toFixed(2), +hp.pos[2].toFixed(2), +hp.yaw.toFixed(2), {
+        name: Account.loggedIn && Account.name || 'Host',
+        look: Skins.mine(g),
+        held: hp.inv.held ? hp.inv.held.id : null,
+        heldx: p2pLooks(hp.inv.held),
+        off: hp.inv.slots[40] ? hp.inv.slots[40].id : null,
+        offx: p2pLooks(hp.inv.slots[40]),
+        armor: hp.inv.slots.slice(36, 40).map(s => s && s.id),
+        armx: p2pArmx(hp.inv.slots.slice(36, 40)),
+        sneak: !!hp.sneaking,
+        swing: hp.swingT > 0,
+        pitch: hp.pitch,
+        swim: !!hp.swimming
+      }]);
+    } else {
+      // 其他在同一个非房主维度的客人，互相可见
+      for (const q of this.peers.values()) {
+        if (q === p || !q.joined || (q.dim || g.dim) !== dim || !q.avatar || q.avatar.dead) continue;
+        const e = q.avatar, ep = e.netPos || e.pos;
+        const dx = ep[0] - center[0], dz = ep[2] - center[2];
+        if (dx * dx + dz * dz > R2) continue;
+        pushPlayer(e, ep);
+      }
+    }
     return {
       t: 'E',
       list: ents
@@ -1299,6 +1515,7 @@ class LocalGuest {
     this.dimPending = null;
     this.pendingDim = null;
     this.players = [];
+    this.dimBes = {};
   }
   join() {
     return new Promise((res, rej) => {
@@ -1701,10 +1918,20 @@ class LocalGuest {
         Marks.add(String(m.name).slice(0, 16), (m.pos || []).map(v => v | 0));
         g.ui.message(`${m.name} 标记了一个位置`, '#FFD24A');
         break;
+      case 'dimbes':
+        {
+          const dim = ['overworld', 'nether', 'end'].includes(m.dim) ? m.dim : null;
+          if (!dim) break;
+          this.dimBes = this.dimBes || {};
+          (this.dimBes[dim] || (this.dimBes[dim] = [])).push(...(Array.isArray(m.list) ? m.list : []));
+          break;
+        }
       case 'dim':
         {
           const target = ['overworld', 'nether', 'end'].includes(m.dim) ? m.dim : null;
           if (!target) break;
+          this.applyHostDimBes(target);
+          this._hostInTarget = !!m.active;
           if (g.state !== 'play') {
             this.pendingDim = target;
             this.pendingAnchor = m.anchor;
@@ -1922,7 +2149,24 @@ class LocalGuest {
       }
     }
   }
-  // 房间整体切换维度：清掉旧维度的同步状态，再按原来的 changeDimension 切到目标维度
+  // 房主下发目标维度的方块实体（箱子/熔炉等）：更新这个维度的数据，首次进入或再次进入都用它
+  applyHostDimBes(dim) {
+    const g = this.g, list = this.dimBes && this.dimBes[dim];
+    if (!list) return;
+    delete this.dimBes[dim];
+    const map = Object.fromEntries(list);
+    const meta = this.meta;
+    if (meta) {
+      meta.dims = meta.dims || {};
+      const md = meta.dims[dim] || (meta.dims[dim] = { blockEntities: {}, mobs: [] });
+      md.blockEntities = map;
+      if (!md.mobs) md.mobs = [];
+    }
+    const cached = g.dimData && g.dimData[dim];
+    if (cached) cached.blockEntities = new Map(Object.entries(map));
+    else if (g.blockEntities && g.dim === dim) g.blockEntities = new Map(Object.entries(map));
+  }
+  // 客人自己切换维度：清掉旧维度的同步状态，再按原来的 changeDimension 切到目标维度
   switchDim(target, anchor) {
     const g = this.g,
       cd = this._changeDimension;
@@ -1939,8 +2183,9 @@ class LocalGuest {
     const pending = this.dimPending && this.dimPending.target === target ? this.dimPending : null;
     this.dimPending = null;
     let plan;
-    if (Array.isArray(anchor) && anchor.slice(0, 3).every(Number.isFinite)) plan = guestDimPlan(g, target, anchor);
-    else plan = pending || guestDimPlan(g, target);
+    if (pending) plan = pending;
+    else if (Array.isArray(anchor) && anchor.slice(0, 3).every(Number.isFinite)) plan = guestDimPlan(g, target, anchor);
+    else plan = guestDimPlan(g, target);
     if (!plan) return Promise.resolve();
     // 旧维度里还没回完的区块请求和方块改动都作废，免得落到新维度
     for (const [id, res] of this.reqs) { try { res(null); } catch (e) {} }
@@ -1955,6 +2200,7 @@ class LocalGuest {
     this.beSnap.clear();
     if (Array.isArray(g.entities)) for (let i = g.entities.length - 1; i >= 0; i--) if (g.entities[i] && g.entities[i].p2pMirror) g.entities.splice(i, 1);
     this.needDimReady = true;
+    g.__p2pSkipDragon = !!this._hostInTarget; // 房主已经在这个维度时由房主同步末影龙，客人不再本地生成一条
     return cd.call(g, target, plan.pos, plan.place);
   }
   // a chunk the host's world changed: read from the host
@@ -1987,6 +2233,16 @@ class LocalGuest {
   }
 }
 
+// 本地房间客人用的“待向房主确认”区块索引：每个区块问一次房主有没有改动，问过且没有就记住不再问
+class P2PChunkIndex {
+  constructor() { this.missing = new Set(); }
+  has(k) { return !this.missing.has(k); }
+  add(k) { this.missing.delete(k); }
+  delete(k) { this.missing.add(k); }
+  get size() { return 0; }
+  [Symbol.iterator]() { return [][Symbol.iterator](); }
+}
+
 // ---- the game around them ----
 (() => {
   // the guest's world lives in the host: its store reads go there, nothing of it is saved here
@@ -1999,12 +2255,10 @@ class LocalGuest {
   DB.getWorld = id => isP2P(id) ? Promise.resolve(game.p2pGuest && game.p2pGuest.meta) : gw(id);
   DB.putWorld = w => isP2P(w && w.id) ? Promise.resolve() : pw(w);
   DB.putChunks = (id, list) => isP2P(id) ? Promise.resolve() : pc(id, list);
+  // 本地房间客人的每个维度都先问房主拿该维度的改动区块：没改过的房主回空，客人再用相同种子本地生成
   DB.chunkKeys = id => {
     if (!isP2P(id)) return ck(id);
-    const G = game.p2pGuest,
-      out = new Set();
-    if (G) for (const k of G.keys) out.add(k);
-    return Promise.resolve(out);
+    return Promise.resolve(new P2PChunkIndex());
   };
   DB.getChunk = (id, cx, cz) => isP2P(id) ? game.p2pGuest ? game.p2pGuest.requestChunk(cx, cz) : Promise.resolve(undefined) : gc(id, cx, cz);
   // block changes: the host's go to the guests; the guest's to the host (unless they came from there)
@@ -2154,6 +2408,14 @@ class LocalGuest {
   // 本地房间的其他维度：整个房间一起走（房主是权威，切换完成后广播给所有客人一起切到同一维度）
   const cd = Game.prototype.changeDimension;
   LocalGuest.prototype._changeDimension = cd;
+  // 客人在房主已经在的末地时不本地生成第二条末影龙（由房主的实体快照同步过来）
+  if (Game.prototype.setupDragonFight) {
+    const sdf = Game.prototype.setupDragonFight;
+    Game.prototype.setupDragonFight = function (...a) {
+      if (this.p2pGuest && this.__p2pSkipDragon) return;
+      return sdf.apply(this, a);
+    };
+  }
   Game.prototype.changeDimension = function (...a) {
     const target = a[0];
     if (!['overworld', 'nether', 'end'].includes(target)) return cd.apply(this, a);
