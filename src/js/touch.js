@@ -1,5 +1,4 @@
 'use strict';
-
 // ---------------------------------------------------------------------------
 // Touch input. Detects the device (phones / tablets get touch controls by default), makes every menu usable
 // by touch (tap = click, drag = scroll or move a slider; in inventories a long press = right click and a
@@ -8,25 +7,17 @@
 // (or to eat / draw a bow), tap a hotbar slot to select it and hold it to drop the stack.
 // ---------------------------------------------------------------------------
 const TouchDevice = (() => {
-  const ua = navigator.userAgent || '',
-    mq = q => !!(window.matchMedia && matchMedia(q).matches);
-  const points = navigator.maxTouchPoints || 0,
-    touch = points > 0 || 'ontouchstart' in window;
+  const ua = navigator.userAgent || '', mq = (q) => !!(window.matchMedia && matchMedia(q).matches);
+  const points = navigator.maxTouchPoints || 0, touch = points > 0 || 'ontouchstart' in window;
   const iPadOS = /Macintosh/.test(ua) && points > 1;
   const mobile = !!(navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(ua) || iPadOS;
-  const tablet = iPadOS || /iPad|Tablet/i.test(ua) || /Android/i.test(ua) && !/Mobile/i.test(ua);
-  const kind = mobile ? tablet ? 'tablet' : 'phone' : touch ? 'touchpc' : 'pc';
+  const tablet = iPadOS || /iPad|Tablet/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua));
+  const kind = mobile ? (tablet ? 'tablet' : 'phone') : touch ? 'touchpc' : 'pc';
   return {
-    kind,
-    touch,
+    kind, touch,
     // a touchscreen PC only defaults to touch when it has no mouse / trackpad
-    defaultOn: mobile || touch && mq('(pointer: coarse)') && !mq('(any-pointer: fine)'),
-    name: {
-      phone: '手机',
-      tablet: '平板',
-      touchpc: '触屏电脑',
-      pc: '电脑'
-    }[kind]
+    defaultOn: mobile || (touch && mq('(pointer: coarse)') && !mq('(any-pointer: fine)')),
+    name: { phone: '手机', tablet: '平板', touchpc: '触屏电脑', pc: '电脑' }[kind],
   };
 })();
 // (touchPick: the first-run device choice - only where the game starts, touching / the mouse still switch; settings.touch
@@ -35,19 +26,12 @@ const TouchDevice = (() => {
 // players 10-31 to 11-02: too slow, even the old most - 1.8x - was not enough), 100% elsewhere (the user, 11-03).
 // An old touchSens is carried over once
 function touchLook(st) {
-  var _st$touchLook;
   if (st.touchLook === undefined && st.touchSens !== undefined && st.touchSens !== 0.5) st.touchLook = Math.round((st.touchSens * 1.6 + 0.2) * 20) / 20;
-  return (_st$touchLook = st.touchLook) !== null && _st$touchLook !== void 0 ? _st$touchLook : TouchDevice.kind === 'phone' ? 1.5 : 1;
+  return st.touchLook ?? (TouchDevice.kind === 'phone' ? 1.5 : 1);
 }
 // the buttons' size: tablets start larger (their buttons were too small to hit: feedback 11-01/02)
-const touchSizeOf = st => {
-  var _st$touchSize;
-  return (_st$touchSize = st.touchSize) !== null && _st$touchSize !== void 0 ? _st$touchSize : TouchDevice.kind === 'tablet' ? 1.3 : 1;
-};
-const touchOn = g => {
-  var _ref, _g$settings$touch;
-  return (_ref = (_g$settings$touch = g.settings.touch) !== null && _g$settings$touch !== void 0 ? _g$settings$touch : g.touchAuto) !== null && _ref !== void 0 ? _ref : g.settings.touchPick ? g.settings.touchPick === 'phone' : TouchDevice.defaultOn;
-};
+const touchSizeOf = (st) => st.touchSize ?? (TouchDevice.kind === 'tablet' ? 1.3 : 1);
+const touchOn = (g) => g.settings.touch ?? g.touchAuto ?? (g.settings.touchPick ? g.settings.touchPick === 'phone' : TouchDevice.defaultOn);
 // items whose use is held (eating, drinking, drawing a bow ...): a long press uses them instead of mining
 function touchHoldUse(st) {
   const d = st && ITEMS[st.id];
@@ -66,57 +50,83 @@ const TOUCH_ICONS = (() => {
     pause: ['.........', '.##...##.', '.##...##.', '.##...##.', '.##...##.', '.##...##.', '.##...##.', '.##...##.', '.........'],
     chat: ['.........', '#########', '#.......#', '#.#.#.#.#', '#.......#', '#########', '.##......', '.#.......', '.........'],
     view: ['.........', '..#####..', '.##...##.', '##.###.##', '#..###..#', '##.###.##', '.##...##.', '..#####..', '.........'],
-    close: ['##.....##', '###...###', '.###.###.', '..#####..', '...###...', '..#####..', '.###.###.', '###...###', '##.....##']
+    // 副手：一个双向箭头（主手 ⇄ 副手）。基岩版按钮样式下换成 assets/bedrock/offhand_off|on.png
+    offhand: ['.........', '.........', '.........', '#.......#', '##.....##', '#########', '##.....##', '#.......#', '.........'],
+    close: ['##.....##', '###...###', '.###.###.', '..#####..', '...###...', '..#####..', '.###.###.', '###...###', '##.....##'],
   };
-  const cw = a => a[0].split('').map((_, i) => a.map(r => r[i]).reverse().join(''));
-  I.right = cw(I.up);
-  I.down = cw(I.right);
-  I.left = cw(I.down);
+  const cw = (a) => a[0].split('').map((_, i) => a.map(r => r[i]).reverse().join(''));
+  I.right = cw(I.up); I.down = cw(I.right); I.left = cw(I.down);
   I.ur = I.ul.map(r => [...r].reverse().join(''));
+  // 斜下：把斜上的图标上下翻过来（玩家给的图：斜角只改个角度）
+  I.dl = [...I.ul].reverse(); I.dr = [...I.ur].reverse();
   I.descend = [...I.jump].reverse();
   return I;
 })();
+
+// 玩家给的 22x22 方向键素材（就是基岩版那套方块按钮）：一张「上」、一张「上-按下」，再一张斜角、一张「斜角-按下」。
+// 斜角那张原图是右上（三角的直角在右上角），其余七个方向都是把它转过去 —— 顺时针 90/180/270 = 右下/左下/左上，
+// 上下左右同一张「上」转过去。素材里有整个按钮的边框和倒角，所以按下只换图，不再额外画高亮或下沉。
+// 只有「方向键」这一种移动方式会用到（摇杆布局里没有按钮可贴）。
+const DPAD_ART = (() => {
+  const SRC = {
+    up: 'assets/touch/dpad_up.png', upOn: 'assets/touch/dpad_up_on.png',
+    diag: 'assets/touch/dpad_diag.png', diagOn: 'assets/touch/dpad_diag_on.png',
+  };
+  const DIR = {
+    up: ['up', 0], right: ['up', 90], down: ['up', 180], left: ['up', 270],
+    ur: ['diag', 0], dr: ['diag', 90], dl: ['diag', 180], ul: ['diag', 270],
+  };
+  const base = {}, turned = new Map();
+  for (const k in SRC) {
+    const im = new Image();
+    im.onload = () => { base[k] = im; turned.clear(); };
+    im.src = SRC[k];
+  }
+  const turn = (img, deg) => {
+    const n = img.width || img.naturalWidth, cv = document.createElement('canvas');
+    cv.width = cv.height = n;
+    const c = cv.getContext('2d');
+    c.translate(n / 2, n / 2); c.rotate(deg * Math.PI / 180); c.translate(-n / 2, -n / 2);
+    c.imageSmoothingEnabled = false; c.drawImage(img, 0, 0);
+    return cv;
+  };
+  return {
+    get(dir, on) {
+      const d = DIR[dir]; if (!d || !base[d[0]]) return null;
+      const key = dir + '|' + (on ? 1 : 0);
+      let cv = turned.get(key);
+      if (!cv) { cv = turn(base[d[0] + (on ? 'On' : '')], d[1]); turned.set(key, cv); }
+      return cv;
+    },
+  };
+})();
+
 class TouchControls {
   constructor(g) {
-    this.g = g;
-    this.ui = g.ui;
-    this.t = new Map();
-    this.pend = [];
-    this.lastSlotTap = null;
+    this.g = g; this.ui = g.ui; this.t = new Map(); this.pend = []; this.lastSlotTap = null;
     g.touchHeld = {};
-    const opt = {
-      passive: false
-    };
-    window.addEventListener('touchstart', e => this.onStart(e), opt);
-    window.addEventListener('touchmove', e => this.onMove(e), opt);
-    window.addEventListener('touchend', e => this.onEnd(e, false), opt);
-    window.addEventListener('touchcancel', e => this.onEnd(e, true), opt);
-    document.addEventListener('gesturestart', e => e.preventDefault()); // iOS pinch zoom
+    const opt = { passive: false };
+    window.addEventListener('touchstart', (e) => this.onStart(e), opt);
+    window.addEventListener('touchmove', (e) => this.onMove(e), opt);
+    window.addEventListener('touchend', (e) => this.onEnd(e, false), opt);
+    window.addEventListener('touchcancel', (e) => this.onEnd(e, true), opt);
+    document.addEventListener('gesturestart', (e) => e.preventDefault()); // iOS pinch zoom
     // the text field (chat, signs, names ...): focused by the tap itself. On iPhones the browser's own handling took
     // the first tap as a "hover" and needed a second one, and the second was a double tap that zoomed the page
     const inp = this.ui.input;
-    if (inp) inp.addEventListener('touchend', e => {
+    if (inp) inp.addEventListener('touchend', (e) => {
       if (inp.style.display === 'none' || document.activeElement === inp) return; // (focused: a tap moves the caret)
       e.preventDefault();
       inp.focus();
     }, opt);
   }
-  on() {
-    return touchOn(this.g);
-  }
-  playing() {
-    return this.g.state === 'play' && !this.ui.screen;
-  }
-  gui(cx, cy) {
-    const r = this.ui.canvas.getBoundingClientRect(),
-      k = this.ui.dpr / this.ui.scale;
-    return [(cx - r.left) * k, (cy - r.top) * k];
-  }
+  on() { return touchOn(this.g); }
+  playing() { return this.g.state === 'play' && !this.ui.screen; }
+  gui(cx, cy) { const r = this.ui.canvas.getBoundingClientRect(), k = this.ui.dpr / this.ui.scale; return [(cx - r.left) * k, (cy - r.top) * k]; }
   reset() {
     const g = this.g;
     for (const s of this.t.values()) if (s.holding) g.mouseBtn[s.holdBtn] = false;
-    this.t.clear();
-    this.pend.length = 0;
+    this.t.clear(); this.pend.length = 0;
     if (g.touchHeld && g.touchHeld.forward) releaseAction(g, 'forward');
     g.touchHeld = {};
   }
@@ -124,7 +134,7 @@ class TouchControls {
   // ---- events -------------------------------------------------------------------------------
   onStart(e) {
     const ui = this.ui;
-    if (e.target && e.target.closest && e.target.closest('#cf-hub')) return; // 猫猫激战中心是 DOM 界面，交给浏览器原生点击
+    if (e.target && e.target.closest && e.target.closest('#cf-hub')) return;
     if (e.target === ui.input) return; // the text field takes the tap itself (opens the on-screen keyboard)
     ui.lastTouch = performance.now();
     this.prune(e);
@@ -134,30 +144,15 @@ class TouchControls {
     Sound.init();
     for (const ct of e.changedTouches) {
       const [x, y] = this.gui(ct.clientX, ct.clientY);
-      const s = {
-        sx: ct.clientX,
-        sy: ct.clientY,
-        cx: ct.clientX,
-        cy: ct.clientY,
-        x0: x,
-        y0: y,
-        x,
-        y,
-        t0: performance.now()
-      };
+      const s = { sx: ct.clientX, sy: ct.clientY, cx: ct.clientX, cy: ct.clientY, x0: x, y0: y, x, y, t0: performance.now() };
       // (an id given again while the old touch is still here, its end lost: that one is ended first)
       const old = this.t.get(ct.identifier);
-      if (old) {
-        this.t.delete(ct.identifier);
-        this.endTouch(old, true);
-      }
+      if (old) { this.t.delete(ct.identifier); this.endTouch(old, true); }
       this.t.set(ct.identifier, s);
-      if (play) this.startPlay(s);else this.startMenu(s);
+      if (play) this.startPlay(s); else this.startMenu(s);
     }
   }
-  endTouch(s, cancel) {
-    if (s.kind === 'menu') this.endMenu(s, cancel);else this.endPlay(s, cancel);
-  }
+  endTouch(s, cancel) { if (s.kind === 'menu') this.endMenu(s, cancel); else this.endPlay(s, cancel); }
   // touches whose end never came (a system gesture - a screenshot, the notification shade - took the touchend): ended as
   // cancelled once an event lists the fingers down without them. Kept, the joystick (or the attack / use button) stayed
   // held - the player walked or mined on alone and a new thumb on the stick did nothing (feedback 11-01 to 11-11)
@@ -165,10 +160,7 @@ class TouchControls {
     if (!e.touches || !this.t.size) return;
     const live = new Set();
     for (const ct of e.touches) live.add(ct.identifier);
-    for (const [id, s] of [...this.t]) if (!live.has(id)) {
-      this.t.delete(id);
-      this.endTouch(s, true);
-    }
+    for (const [id, s] of [...this.t]) if (!live.has(id)) { this.t.delete(id); this.endTouch(s, true); }
   }
   onMove(e) {
     if (e.target && e.target.closest && e.target.closest('#cf-hub')) return;
@@ -178,13 +170,11 @@ class TouchControls {
       const s = this.t.get(ct.identifier);
       if (!s) continue;
       mine = true;
-      const pcx = s.cx,
-        pcy = s.cy;
-      s.cx = ct.clientX;
-      s.cy = ct.clientY;
+      const pcx = s.cx, pcy = s.cy;
+      s.cx = ct.clientX; s.cy = ct.clientY;
       [s.x, s.y] = this.gui(s.cx, s.cy);
       if ((s.cx - s.sx) ** 2 + (s.cy - s.sy) ** 2 > 100) s.moved = true;
-      if (s.kind === 'menu') this.moveMenu(s);else this.movePlay(s, s.cx - pcx, s.cy - pcy);
+      if (s.kind === 'menu') this.moveMenu(s); else this.movePlay(s, s.cx - pcx, s.cy - pcy);
     }
     if (mine) e.preventDefault();
   }
@@ -210,34 +200,20 @@ class TouchControls {
       this.fsTried = true;
       // (screens.js's checks: iPads and older Safari only have the webkit-prefixed call, iPhones none at all, a frame
       // may not - fullscreenEnabled false)
-      const de = document.documentElement,
-        req = de.requestFullscreen || de.webkitRequestFullscreen;
+      const de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
       if (!fsElement() && req && fsSupported()) {
         // (counted and sent first: a device that hangs here still tells)
-        if (typeof Telemetry !== 'undefined' && Telemetry.count) {
-          Telemetry.count('fs_try');
-          Telemetry.flush && Telemetry.flush(false);
-        }
+        if (typeof Telemetry !== 'undefined' && Telemetry.count) { Telemetry.count('fs_try'); Telemetry.flush && Telemetry.flush(false); }
         try {
-          const r = req.call(de, {
-            navigationUI: 'hide'
-          });
-          if (r && r.then) r.then(() => {
-            Telemetry.count && Telemetry.count('fs_ok');
-            if (screen.orientation && screen.orientation.lock) return screen.orientation.lock('landscape');
-          }).catch(() => {});
-        } catch (e) {}
+          const r = req.call(de, { navigationUI: 'hide' });
+          if (r && r.then) r.then(() => { Telemetry.count && Telemetry.count('fs_ok'); if (screen.orientation && screen.orientation.lock) return screen.orientation.lock('landscape'); }).catch(() => { });
+        } catch (e) { }
       }
     }
   }
   synth(type, s, button, atStart) {
-    const ev = {
-      clientX: atStart ? s.sx : s.cx,
-      clientY: atStart ? s.sy : s.cy,
-      button,
-      shiftKey: false
-    };
-    if (type === 'down') this.ui.mouseDown(ev);else if (type === 'up') this.ui.mouseUp(ev);else this.ui.mouseMove(ev);
+    const ev = { clientX: atStart ? s.sx : s.cx, clientY: atStart ? s.sy : s.cy, button, shiftKey: false };
+    if (type === 'down') this.ui.mouseDown(ev); else if (type === 'up') this.ui.mouseUp(ev); else this.ui.mouseMove(ev);
   }
   focusInput() {
     const ui = this.ui;
@@ -246,128 +222,76 @@ class TouchControls {
 
   // ---- menus --------------------------------------------------------------------------------------
   startMenu(s) {
-    const ui = this.ui,
-      sc = ui.screen;
-    s.kind = 'menu';
-    s.mode = 'pending';
+    const ui = this.ui, sc = ui.screen;
+    s.kind = 'menu'; s.mode = 'pending';
     const cr = this.closeRect();
-    if (cr && ui.hit(cr, s.x, s.y)) {
-      s.mode = 'close';
-      return;
-    }
+    if (cr && ui.hit(cr, s.x, s.y)) { s.mode = 'close'; return; }
     if (document.activeElement === ui.input && !(ui.inputBox && ui.hit(ui.inputBox, s.x, s.y))) ui.input.blur();
-    ui.mouse.x = s.x;
-    ui.mouse.y = s.y;
+    ui.mouse.x = s.x; ui.mouse.y = s.y;
     if (!sc) return;
     // (a list that scrolls smoothly - mods_ui.js: a finger down stops it flying on)
     if (sc.touchHold) sc.touchHold();
     const slider = !(sc instanceof ContainerScreen) && sc.widgets && sc.widgets.some(w => w.slider && w.enabled !== false && ui.hit(w, s.x, s.y));
     const scrollbar = sc instanceof CreativeScreen && s.x >= sc.x + 172 && s.x < sc.x + 190 && s.y >= sc.y + 16 && s.y < sc.y + 132;
-    // (sc.touchDrag: a screen that is all dragging - the button layout editor - gets the finger as a held mouse)
-    if (slider || scrollbar || sc.touchDrag) {
-      this.synth('down', s, 0);
-      s.mode = 'drag';
-    }
+    // (sc.touchDrag: a screen that is all dragging - the button layout editor - gets the finger as a held mouse; touchDragAt:
+    // only where it says - a mod's list it scrolls by dragging, 匠魂's part builder, #B7)
+    if (slider || scrollbar || sc.touchDrag || (sc.touchDragAt && sc.touchDragAt(s.x, s.y))) { this.synth('down', s, 0); s.mode = 'drag'; }
   }
   moveMenu(s) {
-    const ui = this.ui,
-      sc = ui.screen;
-    if (s.mode === 'drag' || s.mode === 'down' || s.mode === 'long') {
-      this.synth('move', s);
-      return;
-    }
-    if (s.mode === 'scroll') {
-      this.scrollBy(s);
-      return;
-    }
+    const ui = this.ui, sc = ui.screen;
+    if (s.mode === 'drag' || s.mode === 'down' || s.mode === 'long') { this.synth('move', s); return; }
+    if (s.mode === 'scroll') { this.scrollBy(s); return; }
     if (s.mode !== 'pending' || !s.moved) return;
-    const cont = sc instanceof ContainerScreen,
-      dx = s.cx - s.sx,
-      dy = s.cy - s.sy;
+    const cont = sc instanceof ContainerScreen, dx = s.cx - s.sx, dy = s.cy - s.sy;
     const from = cont && sc.slotAt ? sc.slotAt(s.x0, s.y0) : null;
     // a stack under the finger goes with it whichever way it is dragged (#B1, 11-11: a screen with a list to scroll took
     // every upright drag for its list - in the crafting table, the inventory, trading ... a stack could not be dragged up
     // or down). Not the creative list's own items, nor where the screen's list lies over the slots (a recipe book on a
     // narrow screen: sc.scrollsAt)
     const grab = !ui.cursor && !!from && !!from.get() && !from.creative && !(sc.scrollsAt && sc.scrollsAt(s.x0, s.y0));
-    if (sc && sc.wheel && (!cont || !ui.cursor && !grab && Math.abs(dy) > Math.abs(dx))) {
-      s.mode = 'scroll';
-      s.acc = 0;
-      s.ly = s.y0;
-      this.scrollBy(s);
-    } else if (cont) {
+    if (sc && sc.wheel && (!cont || (!ui.cursor && !grab && Math.abs(dy) > Math.abs(dx)))) { s.mode = 'scroll'; s.acc = 0; s.ly = s.y0; this.scrollBy(s); }
+    else if (cont) {
       // a stack dragged from its slot with nothing in hand: carried, and put down where the finger lets go (11-03:
       // before, it stayed on the finger and needed another tap - "背包里放东西不舒服")
       if (!ui.cursor && from && from.get()) s.carry = from;
-      this.synth('down', s, 0, true);
-      s.mode = 'down';
-      this.synth('move', s);
-    } else s.mode = 'none';
+      this.synth('down', s, 0, true); s.mode = 'down'; this.synth('move', s);
+    }
+    else s.mode = 'none';
   }
   scrollBy(s) {
     const sc = this.ui.screen;
     // (one that scrolls by the pixel - mods_ui.js, 11-12: follows the finger exactly, not in steps of a row)
-    if (sc && sc.scrollPx) {
-      sc.scrollPx(s.y - s.ly);
-      s.ly = s.y;
-      return;
-    }
+    if (sc && sc.scrollPx) { sc.scrollPx(s.y - s.ly); s.ly = s.y; return; }
     const step = sc instanceof WorldListScreen ? 36 : sc instanceof OptionsListScreen ? 25 : sc instanceof ContainerScreen ? 18 : 20;
-    s.acc += s.y - s.ly;
-    s.ly = s.y;
-    while (Math.abs(s.acc) >= step) {
-      const d = Math.sign(s.acc);
-      s.acc -= d * step;
-      this.ui.wheel(-d);
-    }
+    s.acc += s.y - s.ly; s.ly = s.y;
+    while (Math.abs(s.acc) >= step) { const d = Math.sign(s.acc); s.acc -= d * step; this.ui.wheel(-d); }
   }
   endMenu(s, cancel) {
     const ui = this.ui;
     switch (s.mode) {
-      case 'close':
-        {
-          const cr = this.closeRect();
-          if (!cancel && cr && ui.hit(cr, s.x, s.y)) this.closeScreen();
-          break;
-        }
-      case 'pending':
-        if (!cancel) this.tap(s);
-        break;
-      case 'drag':
-      case 'down':
+      case 'close': { const cr = this.closeRect(); if (!cancel && cr && ui.hit(cr, s.x, s.y)) this.closeScreen(); break; }
+      case 'pending': if (!cancel) this.tap(s); break;
+      case 'drag': case 'down':
         this.synth('up', s, 0);
         if (s.carry && !cancel) this.dropCarried(s);
         break;
-      case 'long':
-        this.synth('up', s, 2);
-        break;
+      case 'long': this.synth('up', s, 2); break;
       // (let go: it flies on at the finger's speed)
-      case 'scroll':
-        if (ui.screen && ui.screen.scrollRelease) ui.screen.scrollRelease();
-        break;
+      case 'scroll': if (ui.screen && ui.screen.scrollRelease) ui.screen.scrollRelease(); break;
     }
     // no hover highlight left behind on buttons (inventories keep the position for the carried stack)
-    if (!(ui.screen instanceof ContainerScreen)) {
-      ui.mouse.x = -1000;
-      ui.mouse.y = -1000;
-    }
+    if (!(ui.screen instanceof ContainerScreen)) { ui.mouse.x = -1000; ui.mouse.y = -1000; }
   }
   // the carried stack let go: onto the slot under the finger (a click there: put down, stacked on the same, or swapped
   // - the swapped one goes back where the carried came from); let go off the slots or back on its own slot, it goes
   // home (never dropped into the world by a finger slipping off the window)
   dropCarried(s) {
-    const ui = this.ui,
-      sc = ui.screen;
+    const ui = this.ui, sc = ui.screen;
     if (!(sc instanceof ContainerScreen) || !ui.cursor) return;
-    const to = sc.slotAt(s.x, s.y),
-      home = s.carry;
+    const to = sc.slotAt(s.x, s.y), home = s.carry;
     // (no double click made of these: a quick flick put back on its own slot within 300 ms of the pick-up was one, and
     // gathered the stack up again instead of putting it down - #B1)
-    const clickAt = atStart => {
-      sc.lastClick = null;
-      this.synth('down', s, 0, atStart);
-      this.synth('up', s, 0, atStart);
-    };
+    const clickAt = (atStart) => { sc.lastClick = null; this.synth('down', s, 0, atStart); this.synth('up', s, 0, atStart); };
     if (to && to !== home && !to.output) {
       clickAt(false);
       if (ui.cursor && !home.output && !home.get()) clickAt(true); // (the swapped stack: into the emptied slot)
@@ -377,280 +301,116 @@ class TouchControls {
   tap(s) {
     const sc = this.ui.screen;
     if (sc instanceof ContainerScreen && this.quickMoveTap(s)) return;
-    this.synth('down', s, 0, true);
-    this.synth('up', s, 0, true);
+    this.synth('down', s, 0, true); this.synth('up', s, 0, true);
     this.focusInput();
   }
   // double tap a slot: the first tap picked the stack up, the second puts it back and shift-clicks it
   quickMoveTap(s) {
-    const ui = this.ui,
-      sc = ui.screen,
-      slot = sc.slotAt(s.x0, s.y0),
-      now = performance.now(),
-      last = this.lastSlotTap;
-    this.lastSlotTap = slot ? {
-      slot,
-      sc,
-      t: now
-    } : null;
+    const ui = this.ui, sc = ui.screen, slot = sc.slotAt(s.x0, s.y0), now = performance.now(), last = this.lastSlotTap;
+    this.lastSlotTap = slot ? { slot, sc, t: now } : null;
     if (!slot || !last || last.slot !== slot || last.sc !== sc || now - last.t > 350) return false;
     if (slot.output || !ui.cursor || slot.get() || !sc.canPlace(slot, ui.cursor)) return false;
-    if (sc.net) {
-      sc.net.click(sc, slot.v, 0, 0);
-      sc.net.click(sc, slot.v, 0, 1);
-      this.lastSlotTap = null;
-      return true;
-    } // a server's window: as clicks
-    slot.set(ui.cursor);
-    ui.cursor = null;
-    sc.quickMove(slot);
-    sc.changed();
+    if (sc.net) { sc.net.click(sc, slot.v, 0, 0); sc.net.click(sc, slot.v, 0, 1); this.lastSlotTap = null; return true; } // a server's window: as clicks
+    slot.set(ui.cursor); ui.cursor = null;
+    sc.quickMove(slot); sc.changed();
     this.lastSlotTap = null;
     return true;
   }
   closeRect() {
-    const g = this.g,
-      sc = this.ui.screen;
+    const g = this.g, sc = this.ui.screen;
     if (!sc || g.state !== 'play' || !this.on()) return null;
     // (sc.touchClose: a screen of a mod's own with nothing to close it on a phone - 匠魂's books, 11-13)
-    if (!(sc instanceof ContainerScreen || sc.isChat || sc.touchClose || typeof CreditsScreen !== 'undefined' && sc instanceof CreditsScreen)) return null;
-    const {
-        B
-      } = this.metrics(),
-      ts = Math.round(B * 0.9); // (larger than the top buttons: players could not find how to close the inventory)
-    return {
-      x: this.ui.w - 4 - ts,
-      y: 4,
-      w: ts,
-      h: ts
-    };
+    if (!(sc instanceof ContainerScreen || sc.isChat || sc.touchClose || (typeof CreditsScreen !== 'undefined' && sc instanceof CreditsScreen))) return null;
+    const { B } = this.metrics(), ts = Math.round(B * 0.9); // (larger than the top buttons: players could not find how to close the inventory)
+    return { x: this.ui.w - 4 - ts, y: 4, w: ts, h: ts };
   }
   closeScreen() {
-    const ui = this.ui,
-      sc = ui.screen;
-    if (sc.onEsc) sc.onEsc();else ui.close();
+    const ui = this.ui, sc = ui.screen;
+    if (sc.onEsc) sc.onEsc(); else ui.close();
   }
 
   // ---- playing ------------------------------------------------------------------------------------------
   metrics() {
-    const ui = this.ui,
-      W = ui.w,
-      H = ui.h,
-      k = ui.dpr / ui.scale,
-      st = this.g.settings;
+    const ui = this.ui, W = ui.w, H = ui.h, k = ui.dpr / ui.scale, st = this.g.settings;
     let B = Math.round(50 * touchSizeOf(st) * k);
     B = Math.max(12, Math.min(B, Math.floor((W / 2 - 97) / 3.3), Math.floor((W / 2 - 117) / 2.4), Math.floor((H - 40) / 3.6)));
-    return {
-      B,
-      m: Math.max(3, Math.round(B * 0.3)),
-      gp: Math.max(1, Math.round(B * 0.06)),
-      W,
-      H
-    };
+    return { B, m: Math.max(3, Math.round(B * 0.3)), gp: Math.max(1, Math.round(B * 0.06)), W, H };
   }
   layout() {
-    const {
-        B,
-        m,
-        gp,
-        W,
-        H
-      } = this.metrics(),
-      g = this.g,
-      p = g.player,
-      th = g.touchHeld,
-      st = g.settings;
-    const L = {
-      B,
-      gp,
-      x0: m,
-      y0: H - m - 3 * B
-    };
-    L.dpad = {
-      x: L.x0,
-      y: L.y0,
-      w: 3 * B,
-      h: 3 * B
-    };
-    const cell = (r, c) => ({
-      x: L.x0 + c * B + gp,
-      y: L.y0 + r * B + gp,
-      w: B - 2 * gp,
-      h: B - 2 * gp
-    });
-    L.cells = {
-      up: cell(0, 1),
-      left: cell(1, 0),
-      right: cell(1, 2),
-      down: cell(2, 1)
-    };
-    if (th.forward) {
-      L.cells.ul = cell(0, 0);
-      L.cells.ur = cell(0, 2);
-    }
+    const { B, m, gp, W, H } = this.metrics(), g = this.g, p = g.player, th = g.touchHeld, st = g.settings;
+    const L = { B, gp, x0: m, y0: H - m - 3 * B };
+    L.dpad = { x: L.x0, y: L.y0, w: 3 * B, h: 3 * B };
+    const cell = (r, c) => ({ x: L.x0 + c * B + gp, y: L.y0 + r * B + gp, w: B - 2 * gp, h: B - 2 * gp });
+    L.cells = { up: cell(0, 1), left: cell(1, 0), right: cell(1, 2), down: cell(2, 1) };
+    // 八个方向一直都在（玩家：方向键要能直接往斜着走，不要先按上才冒出斜角）
+    L.cells.ul = cell(0, 0); L.cells.ur = cell(0, 2); L.cells.dl = cell(2, 0); L.cells.dr = cell(2, 2);
     if (!p.flying) L.cells.sneak = cell(1, 1);
-    const jx = W - m - B,
-      jy = H - m - 2 * B - gp;
-    L.jump = {
-      x: jx,
-      y: jy,
-      w: B,
-      h: B
-    };
+    const jx = W - m - B, jy = H - m - 2 * B - gp;
+    L.jump = { x: jx, y: jy, w: B, h: B };
     // (editAll: the layout editor, mobile.js - the buttons that only come now and then are there to be moved and sized
     // too; the fly-down button could not be, and an enlarged jump covered it)
-    if (p.flying || this.editAll) L.descend = {
-      x: jx,
-      y: H - m - B,
-      w: B,
-      h: B
-    };
-    if (st.touchSprintBtn !== false && g.mode !== 'spectator') L.sprint = {
-      x: jx - B - gp,
-      y: H - m - B,
-      w: B,
-      h: B
-    };
+    if (p.flying || this.editAll) L.descend = { x: jx, y: H - m - B, w: B, h: B };
+    if (st.touchSprintBtn !== false && g.mode !== 'spectator') L.sprint = { x: jx - B - gp, y: H - m - B, w: B, h: B };
     const te = g.targetEntity;
-    if (g.mode !== 'spectator' && (te && !(te.T && te.T.hostile) || this.editAll)) {
+    if (g.mode !== 'spectator' && ((te && !(te.T && te.T.hostile)) || this.editAll)) {
       L.interactText = te && typeof Villager !== 'undefined' && te instanceof Villager ? '交易' : '互动';
-      const iw = Math.max(B, Font.width(L.interactText) + 12),
-        ih = Math.round(B * 0.6);
-      L.interact = {
-        x: W - m - iw,
-        y: jy - ih - 2 * gp,
-        w: iw,
-        h: ih
-      };
+      const iw = Math.max(B, Font.width(L.interactText) + 12), ih = Math.round(B * 0.6);
+      L.interact = { x: W - m - iw, y: jy - ih - 2 * gp, w: iw, h: ih };
     }
     const ts = Math.round(B * 0.7);
-    L.pause = {
-      x: W - 4 - ts,
-      y: 4,
-      w: ts,
-      h: ts
-    };
-    L.chat = {
-      x: W - 4 - 2 * ts - gp,
-      y: 4,
-      w: ts,
-      h: ts
-    };
-    L.view = {
-      x: W - 4 - 3 * ts - 2 * gp,
-      y: 4,
-      w: ts,
-      h: ts
-    };
+    L.pause = { x: W - 4 - ts, y: 4, w: ts, h: ts };
+    L.chat = { x: W - 4 - 2 * ts - gp, y: 4, w: ts, h: ts };
+    L.view = { x: W - 4 - 3 * ts - 2 * gp, y: 4, w: ts, h: ts };
+    // 「碰撞箱」按钮（选项 → 视频设置里开了才出现）：按一下显示 / 隐藏周围方块的碰撞箱
+    if (st.hitboxBtn) {
+      const tw = Math.max(ts, Font.width('碰撞箱') + 12);
+      L.hitbox = { x: W - 4 - tw, y: 4 + ts + gp, w: tw, h: ts };
+    }
     if (g.mode !== 'spectator') {
-      const hx = Math.floor(W / 2 - 91),
-        hy = H - 22;
-      L.hotbar = {
-        x: hx,
-        y: hy,
-        w: 182,
-        h: 22
-      };
-      L.inv = {
-        x: hx + 184,
-        y: hy,
-        w: 20,
-        h: 22
-      };
+      const hx = Math.floor(W / 2 - 91), hy = H - 22;
+      L.hotbar = { x: hx, y: hy, w: 182, h: 22 };
+      L.inv = { x: hx + 184, y: hy, w: 20, h: 22 };
+      // 副手按钮（26.4.60）：物品栏按钮正上方。按一下把主手拿的东西换进副手，再按换回来（和键盘 F 一样）
+      L.offhand = { x: hx + 183, y: hy - 28, w: 22, h: 22 };
     }
     L.chatLift = Math.max(0, m + 3 * B - 38);
-    return this.L = L;
+    return (this.L = L);
   }
-  hitL(r, x, y, pad = this.L.gp) {
-    return !!r && x >= r.x - pad && y >= r.y - pad && x < r.x + r.w + pad && y < r.y + r.h + pad;
-  }
+  hitL(r, x, y, pad = this.L.gp) { return !!r && x >= r.x - pad && y >= r.y - pad && x < r.x + r.w + pad && y < r.y + r.h + pad; }
   dpadCell(x, y, start) {
-    const L = this.L,
-      B = L.dB || L.B,
-      pad = start ? 0 : B * 0.75; // (dB: the D-pad's own cell size, resized - mobile.js)
+    const L = this.L, B = L.dB || L.B, pad = start ? 0 : B * 0.75; // (dB: the D-pad's own cell size, resized - mobile.js)
     if (x < L.x0 - pad || y < L.y0 - pad || x >= L.x0 + 3 * B + pad || y >= L.y0 + 3 * B + pad) return null;
-    const c = clamp(Math.floor((x - L.x0) / B), 0, 2),
-      r = clamp(Math.floor((y - L.y0) / B), 0, 2);
-    const id = [['ul', 'up', 'ur'], ['left', 'sneak', 'right'], [null, 'down', null]][r][c];
+    const c = clamp(Math.floor((x - L.x0) / B), 0, 2), r = clamp(Math.floor((y - L.y0) / B), 0, 2);
+    const id = [['ul', 'up', 'ur'], ['left', 'sneak', 'right'], ['dl', 'down', 'dr']][r][c];
     if (id === 'sneak') return start && L.cells.sneak ? 'sneak' : null;
-    if ((id === 'ul' || id === 'ur') && start) return null; // the diagonals only appear while moving forward
     return id;
   }
   setDir(c) {
-    const g = this.g,
-      th = g.touchHeld,
-      f = c === 'up' || c === 'ul' || c === 'ur',
-      was = !!th.forward;
-    th.forward = f;
-    th.back = c === 'down';
-    th.left = c === 'left' || c === 'ul';
-    th.right = c === 'right' || c === 'ur';
+    const g = this.g, th = g.touchHeld, f = c === 'up' || c === 'ul' || c === 'ur', was = !!th.forward;
+    th.forward = f; th.back = c === 'down' || c === 'dl' || c === 'dr';
+    th.left = c === 'left' || c === 'ul' || c === 'dl'; th.right = c === 'right' || c === 'ur' || c === 'dr';
     if (f && !was) pressAction(g, 'forward'); // double tap forward sprints, like the keyboard
-    if (!f && was) {
-      releaseAction(g, 'forward');
-      th.sprint = false;
-    }
+    if (!f && was) { releaseAction(g, 'forward'); th.sprint = false; }
   }
   hotbarAt(s) {
-    const L = this.L,
-      p = this.g.player;
+    const L = this.L, p = this.g.player;
     const i = clamp(Math.floor((s.x - L.hotbar.x - 1) / 20), 0, 8);
-    if (i !== s.slot) {
-      s.slot = i;
-      s.t0 = performance.now();
-      s.dropped = false;
-      p.inv.sel = i;
-    }
+    if (i !== s.slot) { s.slot = i; s.t0 = performance.now(); s.dropped = false; p.inv.sel = i; }
   }
   startPlay(s) {
-    const g = this.g,
-      th = g.touchHeld,
-      L = this.layout(),
-      x = s.x,
-      y = s.y;
+    const g = this.g, th = g.touchHeld, L = this.layout(), x = s.x, y = s.y;
     s.kind = 'look';
-    for (const id of ['pause', 'chat', 'view', 'inv', 'interact']) if (this.hitL(L[id], x, y)) {
-      s.kind = 'button';
-      s.btn = id;
-      return;
-    }
-    if (L.hotbar && this.hitL(L.hotbar, x, y, 0)) {
-      s.kind = 'hotbar';
-      this.hotbarAt(s);
-      return;
-    }
-    if (this.hitL(L.jump, x, y)) {
-      s.kind = 'jump';
-      th.jump = true;
-      pressAction(g, 'jump');
-      return;
-    }
-    if (L.descend && this.hitL(L.descend, x, y)) {
-      s.kind = 'descend';
-      th.down = true;
-      return;
-    }
-    if (L.sprint && this.hitL(L.sprint, x, y)) {
-      s.kind = 'none';
-      th.sprint = !th.sprint;
-      return;
-    }
+    for (const id of ['pause', 'chat', 'view', 'hitbox', 'inv', 'interact', 'offhand']) if (this.hitL(L[id], x, y, id === 'offhand' ? 4 : undefined)) { s.kind = 'button'; s.btn = id; return; }
+    if (L.hotbar && this.hitL(L.hotbar, x, y, 0)) { s.kind = 'hotbar'; this.hotbarAt(s); return; }
+    if (this.hitL(L.jump, x, y)) { s.kind = 'jump'; th.jump = true; pressAction(g, 'jump'); return; }
+    if (L.descend && this.hitL(L.descend, x, y)) { s.kind = 'descend'; th.down = true; return; }
+    if (L.sprint && this.hitL(L.sprint, x, y)) { s.kind = 'none'; th.sprint = !th.sprint; return; }
     const c = this.dpadCell(x, y, true);
-    if (c === 'sneak') {
-      s.kind = 'none';
-      th.sneak = !th.sneak;
-      return;
-    }
-    if (c) {
-      s.kind = 'dpad';
-      s.cell = c;
-      this.setDir(c);
-    }
+    if (c === 'sneak') { s.kind = 'none'; th.sneak = !th.sneak; return; }
+    if (c) { s.kind = 'dpad'; s.cell = c; this.setDir(c); }
   }
   movePlay(s, dx, dy) {
-    const g = this.g,
-      p = g.player,
-      st = g.settings;
+    const g = this.g, p = g.player, st = g.settings;
     if (s.kind === 'look') {
       // radians per CSS pixel (touchLook: 1 = the old default, a swipe across a phone about 180°)
       const k = 0.0045 * touchLook(st);
@@ -658,83 +418,47 @@ class TouchControls {
       p.pitch = clamp(p.pitch - dy * k * (st.invertY ? -1 : 1), -Math.PI / 2 + 0.001, Math.PI / 2 - 0.001);
     } else if (s.kind === 'dpad') {
       const c = this.dpadCell(s.x, s.y, false);
-      if (c !== s.cell) {
-        s.cell = c;
-        this.setDir(c);
-      }
+      if (c !== s.cell) { s.cell = c; this.setDir(c); }
     } else if (s.kind === 'hotbar' && this.hitL(this.L.hotbar, s.x, s.y, 4)) this.hotbarAt(s);
   }
   endPlay(s, cancel) {
-    const g = this.g,
-      th = g.touchHeld;
+    const g = this.g, th = g.touchHeld;
     switch (s.kind) {
       case 'look':
-        if (s.holding) g.mouseBtn[s.holdBtn] = false;else if (!s.moved && !cancel && performance.now() - s.t0 < 350) this.click(g.targetEntity ? 0 : 2);
+        if (s.holding) g.mouseBtn[s.holdBtn] = false;
+        else if (!s.moved && !cancel && performance.now() - s.t0 < 350) this.click(g.targetEntity ? 0 : 2);
         break;
-      case 'dpad':
-        this.setDir(null);
-        break;
-      case 'jump':
-        th.jump = false;
-        break;
-      case 'descend':
-        th.down = false;
-        break;
-      case 'button':
-        if (!cancel && this.hitL(this.L[s.btn], s.x, s.y)) this.button(s.btn);
-        break;
+      case 'dpad': this.setDir(null); break;
+      case 'jump': th.jump = false; break;
+      case 'descend': th.down = false; break;
+      case 'button': if (!cancel && this.hitL(this.L[s.btn], s.x, s.y)) this.button(s.btn); break;
     }
   }
   // a tap: press the attack (0) or use (2) button for one game tick
   click(b) {
-    const g = this.g,
-      p = g.player;
-    if (b === 0) {
-      g.mouseBtn[0] = true;
-      g.mouseClicked0 = true;
-      g.attackCd = Math.min(g.attackCd, 0);
-      if (!g.targetEntity && !g.target) p.swing();
-    } else {
-      g.mouseBtn[2] = true;
-      g.useCd = 0;
-    }
-    this.pend.push({
-      b,
-      tick: g.tickCount
-    });
+    const g = this.g, p = g.player;
+    if (b === 0) { g.mouseBtn[0] = true; g.mouseClicked0 = true; g.attackCd = Math.min(g.attackCd, 0); if (!g.targetEntity && !g.target) p.swing(); }
+    else { g.mouseBtn[2] = true; g.useCd = 0; }
+    this.pend.push({ b, tick: g.tickCount });
   }
   button(id) {
     const g = this.g;
     switch (id) {
-      case 'pause':
-        g.ui.open(new PauseScreen(g));
-        break;
-      case 'chat':
-        pressAction(g, 'chat');
-        this.focusInput();
-        break;
-      case 'view':
-        pressAction(g, 'togglePerspective');
-        break;
-      case 'inv':
-        pressAction(g, 'inventory');
-        break;
-      case 'interact':
-        this.click(2);
-        break;
+      case 'pause': g.ui.open(new PauseScreen(g)); break;
+      case 'chat': pressAction(g, 'chat'); this.focusInput(); break;
+      case 'view': pressAction(g, 'togglePerspective'); break;
+      case 'hitbox': g.settings.showHitbox = !g.settings.showHitbox; if (g.saveSettings) g.saveSettings(); break;
+      case 'inv': pressAction(g, 'inventory'); break;
+      case 'offhand': if (g.mode !== 'spectator') { g.swapOffhand(); if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) { } } break;
+      case 'interact': this.click(2); break;
     }
   }
   // timers: long presses, one-tick taps
   update(now) {
-    const g = this.g,
-      p = g.player,
-      th = g.touchHeld;
+    const g = this.g, p = g.player, th = g.touchHeld;
     for (let i = this.pend.length - 1; i >= 0; i--) {
       const q = this.pend[i];
-      if (g.tickCount > q.tick) {
-        if (![...this.t.values()].some(s => s.holding && s.holdBtn === q.b)) g.mouseBtn[q.b] = false;
-        this.pend.splice(i, 1);
-      }
+      if (g.tickCount > q.tick) { if (![...this.t.values()].some(s => s.holding && s.holdBtn === q.b)) g.mouseBtn[q.b] = false; this.pend.splice(i, 1); }
     }
     if (!p) return;
     if (p.flying && th.sneak) th.sneak = false;
@@ -744,65 +468,36 @@ class TouchControls {
         s.holding = true;
         // (the other hand's - a shield - when the main hand has no use of its own and is no digging tool; a shield goes
         // up at a mob too: "手机长按不能举盾"). Not at a block: there a long press digs, as with nothing in the other hand
-        const hd = p.inv.held && ITEMS[p.inv.held.id],
-          off = p.inv.slots[40];
-        const offUse = (!g.target || !!g.targetEntity) && !touchHoldUse(p.inv.held) && touchHoldUse(off) && !(hd && (g.mainHandBusy(p.inv.held, hd) || hd.tool && hd.tool.type !== 'sword'));
+        const hd = p.inv.held && ITEMS[p.inv.held.id], off = p.inv.slots[40];
+        const offUse = (!g.target || !!g.targetEntity) && !touchHoldUse(p.inv.held) && touchHoldUse(off) && !(hd && (g.mainHandBusy(p.inv.held, hd) || (hd.tool && hd.tool.type !== 'sword')));
         const st = offUse ? off : p.inv.held;
         s.holdBtn = touchHoldUse(st) && (!g.targetEntity || ITEMS[st.id].key === 'shield') ? 2 : 0;
-        if (s.holdBtn === 2) {
-          g.mouseBtn[2] = true;
-          g.useCd = 0;
-        } else {
-          g.mouseBtn[0] = true;
-          g.mouseClicked0 = true;
-          g.attackCd = Math.min(g.attackCd, 0);
-          if (!g.target && !g.targetEntity) p.swing();
-        }
-        if (navigator.vibrate) try {
-          navigator.vibrate(10);
-        } catch (e) {}
+        if (s.holdBtn === 2) { g.mouseBtn[2] = true; g.useCd = 0; }
+        else { g.mouseBtn[0] = true; g.mouseClicked0 = true; g.attackCd = Math.min(g.attackCd, 0); if (!g.target && !g.targetEntity) p.swing(); }
+        if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) { }
       }
       if (s.kind === 'hotbar' && !s.dropped && now - s.t0 >= 600 && this.playing()) {
-        s.dropped = true;
-        pressAction(g, 'drop', {
-          ctrlKey: true
-        }); // hold a slot: drop the whole stack
-        if (navigator.vibrate) try {
-          navigator.vibrate(20);
-        } catch (e) {}
+        s.dropped = true; pressAction(g, 'drop', { ctrlKey: true }); // hold a slot: drop the whole stack
+        if (navigator.vibrate) try { navigator.vibrate(20); } catch (e) { }
       }
       if (s.kind === 'menu' && s.mode === 'pending' && now - s.t0 >= 350 && this.ui.screen instanceof ContainerScreen) {
-        s.mode = 'long';
-        this.synth('down', s, 2, true);
-        this.synth('move', s); // long press = right click
-        if (navigator.vibrate) try {
-          navigator.vibrate(10);
-        } catch (e) {}
+        s.mode = 'long'; this.synth('down', s, 2, true); this.synth('move', s); // long press = right click
+        if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) { }
       }
     }
   }
-  topInset() {
-    return this.on() && this.g.state === 'play' && !this.ui.screen && this.L ? Math.round(this.L.B * 0.7) + 6 : 0;
-  }
-  chatLift() {
-    return this.on() && this.g.state === 'play' && !this.ui.screen && this.L ? this.L.chatLift : 0;
-  }
+  topInset() { return this.on() && this.g.state === 'play' && !this.ui.screen && this.L ? Math.round(this.L.B * 0.7) + 6 : 0; }
+  chatLift() { return this.on() && this.g.state === 'play' && !this.ui.screen && this.L ? this.L.chatLift : 0; }
 
   // ---- drawing ---------------------------------------------------------------------------------------
   icon(c, name, r, color) {
     // (any size, square; '+' is drawn at half strength - a lighter face)
-    const a = TOUCH_ICONS[name],
-      n = a.length,
-      px = Math.max(1, Math.floor(Math.min(r.w, r.h) * (n > 9 ? 0.66 : 0.6) / n));
-    const ox = Math.round(r.x + (r.w - n * px) / 2),
-      oy = Math.round(r.y + (r.h - n * px) / 2),
-      a0 = c.globalAlpha;
+    const a = TOUCH_ICONS[name], n = a.length, px = Math.max(1, Math.floor(Math.min(r.w, r.h) * (n > 9 ? 0.66 : 0.6) / n));
+    const ox = Math.round(r.x + (r.w - n * px) / 2), oy = Math.round(r.y + (r.h - n * px) / 2), a0 = c.globalAlpha;
     c.fillStyle = color;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const ch = a[y][x];
-      if (ch !== '#' && ch !== '+') continue;
-      c.globalAlpha = ch === '+' ? a0 * 0.45 : a0;
-      c.fillRect(ox + x * px, oy + y * px, px, px);
+      const ch = a[y][x]; if (ch !== '#' && ch !== '+') continue;
+      c.globalAlpha = ch === '+' ? a0 * 0.45 : a0; c.fillRect(ox + x * px, oy + y * px, px, px);
     }
     c.globalAlpha = a0;
   }
@@ -816,99 +511,65 @@ class TouchControls {
   // bevel p follows w and h); let go when the screen, the scale, the opacity or the layout's sizes change
   btn(c, r, icon, on, text) {
     if (!r) return;
-    const x = Math.round(r.x),
-      y = Math.round(r.y),
-      w = Math.round(r.w),
-      h = Math.round(r.h),
-      s = this.ui.scale,
-      a = c.globalAlpha;
+    const x = Math.round(r.x), y = Math.round(r.y), w = Math.round(r.w), h = Math.round(r.h), s = this.ui.scale, a = c.globalAlpha;
     if (w <= 0 || h <= 0) return;
-    const S = this.spr || (this.spr = new Map()),
-      key = (text ? '"' + text : icon) + '|' + (on ? 1 : 0) + '|' + w + '|' + h + '|' + a + '|' + s;
+    const S = this.spr || (this.spr = new Map()), key = (text ? '"' + text : icon) + '|' + (on ? 1 : 0) + '|' + w + '|' + h + '|' + a + '|' + s;
     let cv = S.get(key);
-    if (cv) {
-      S.delete(key);
-      S.set(key, cv);
-    } else {
-      cv = document.createElement('canvas');
-      cv.width = w * s;
-      cv.height = h * s;
-      const k = cv.getContext('2d');
-      k.setTransform(s, 0, 0, s, 0, 0);
-      k.imageSmoothingEnabled = false;
-      k.globalAlpha = a;
+    if (cv) { S.delete(key); S.set(key, cv); }
+    else {
+      cv = document.createElement('canvas'); cv.width = w * s; cv.height = h * s;
+      const k = cv.getContext('2d'); k.setTransform(s, 0, 0, s, 0, 0); k.imageSmoothingEnabled = false; k.globalAlpha = a;
       this.btnRaw(k, 0, 0, w, h, icon, on, text);
-      S.set(key, cv);
-      if (S.size > 64) S.delete(S.keys().next().value);
+      S.set(key, cv); if (S.size > 64) S.delete(S.keys().next().value);
     }
-    c.globalAlpha = 1;
-    c.drawImage(cv, x, y, w, h);
-    c.globalAlpha = a;
+    c.globalAlpha = 1; c.drawImage(cv, x, y, w, h); c.globalAlpha = a;
   }
   btnRaw(c, x, y, w, h, icon, on, text) {
     const p = Math.max(1, Math.round(Math.min(w, h) / 22));
-    c.fillStyle = 'rgba(0,0,0,0.55)';
-    c.fillRect(x, y, w, p);
-    c.fillRect(x, y + h - p, w, p);
-    c.fillRect(x, y + p, p, h - 2 * p);
-    c.fillRect(x + w - p, y + p, p, h - 2 * p);
-    c.fillStyle = on ? 'rgba(150,150,150,0.6)' : 'rgba(40,40,40,0.5)';
-    c.fillRect(x + p, y + p, w - 2 * p, h - 2 * p);
-    const lit = on ? 'rgba(0,0,0,0.3)' : 'rgba(255,255,255,0.28)',
-      dark = on ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.35)';
-    c.fillStyle = lit;
-    c.fillRect(x + p, y + p, w - 2 * p, p);
-    c.fillRect(x + p, y + 2 * p, p, h - 3 * p);
-    c.fillStyle = dark;
-    c.fillRect(x + 2 * p, y + h - 2 * p, w - 3 * p, p);
-    c.fillRect(x + w - 2 * p, y + 2 * p, p, h - 4 * p);
-    const ir = {
-      x,
-      y: y + (on ? p : 0),
-      w,
-      h
-    };
-    if (text) Font.center(c, text, x + w / 2, Math.round(y + (h - 8) / 2) + (on ? p : 0), '#FFFFFF');else if (TOUCH_ICONS[icon]) {
-      this.icon(c, icon, {
-        ...ir,
-        x: ir.x + p,
-        y: ir.y + p
-      }, 'rgba(0,0,0,0.5)');
-      this.icon(c, icon, ir, on ? '#FFFFFF' : '#E6E6E6');
-    }
+    c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x, y, w, p); c.fillRect(x, y + h - p, w, p); c.fillRect(x, y + p, p, h - 2 * p); c.fillRect(x + w - p, y + p, p, h - 2 * p);
+    c.fillStyle = on ? 'rgba(150,150,150,0.6)' : 'rgba(40,40,40,0.5)'; c.fillRect(x + p, y + p, w - 2 * p, h - 2 * p);
+    const lit = on ? 'rgba(0,0,0,0.3)' : 'rgba(255,255,255,0.28)', dark = on ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.35)';
+    c.fillStyle = lit; c.fillRect(x + p, y + p, w - 2 * p, p); c.fillRect(x + p, y + 2 * p, p, h - 3 * p);
+    c.fillStyle = dark; c.fillRect(x + 2 * p, y + h - 2 * p, w - 3 * p, p); c.fillRect(x + w - 2 * p, y + 2 * p, p, h - 4 * p);
+    const ir = { x, y: y + (on ? p : 0), w, h };
+    if (text) Font.center(c, text, x + w / 2, Math.round(y + (h - 8) / 2) + (on ? p : 0), '#FFFFFF');
+    else if (TOUCH_ICONS[icon]) { this.icon(c, icon, { ...ir, x: ir.x + p, y: ir.y + p }, 'rgba(0,0,0,0.5)'); this.icon(c, icon, ir, on ? '#FFFFFF' : '#E6E6E6'); }
+  }
+  // 方向键的一个格子：贴玩家给的那张素材（按钮边框、按下变亮、倒角全在图里），按格子大小整倍数放大，保持像素边。
+  // 素材没加载好之前、以及中间那个潜行格子（不是方向）照旧用画出来的按钮。
+  btnDpad(c, r, dir, on) {
+    if (!r) return;
+    const art = DPAD_ART.get(dir, on);
+    if (!art) return this.btn(c, r, dir, on);
+    const x = Math.round(r.x), y = Math.round(r.y), w = Math.round(r.w), h = Math.round(r.h);
+    if (w <= 0 || h <= 0) return;
+    c.imageSmoothingEnabled = false;
+    c.drawImage(art, 0, 0, art.width, art.height, x, y, w, h);
+    c.imageSmoothingEnabled = true;
   }
   draw(ui) {
-    var _st$touchOpacity, _st$touchSize2, _g$settings$touchOpac;
-    const g = this.g,
-      c = ui.ctx,
-      st = g.settings;
+    const g = this.g, c = ui.ctx, st = g.settings;
     this.update(performance.now());
     if (!this.on()) return;
     // (the buttons' pictures: kept while nothing they depend on changed - the cap of 64 lets go of the rest meanwhile)
-    const sig = ui.canvas.width + 'x' + ui.canvas.height + 'x' + ui.scale + 'x' + ((_st$touchOpacity = st.touchOpacity) !== null && _st$touchOpacity !== void 0 ? _st$touchOpacity : 0.7) + 'x' + ((_st$touchSize2 = st.touchSize) !== null && _st$touchSize2 !== void 0 ? _st$touchSize2 : '');
+    const sig = ui.canvas.width + 'x' + ui.canvas.height + 'x' + ui.scale + 'x' + (st.touchOpacity ?? 0.7) + 'x' + (st.touchSize ?? '');
     if (this.spr && (this.sprSig !== sig || this.sprScale !== st.touchScale)) this.spr.clear();
-    this.sprSig = sig;
-    this.sprScale = st.touchScale;
+    this.sprSig = sig; this.sprScale = st.touchScale;
     if (ui.h > ui.w) {
-      const t = '横屏游玩体验更佳',
-        w = Font.width(t) + 8;
-      c.fillStyle = 'rgba(0,0,0,0.6)';
-      c.fillRect(Math.floor(ui.w / 2 - w / 2), 2, w, 12);
+      const t = '横屏游玩体验更佳', w = Font.width(t) + 8;
+      c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(Math.floor(ui.w / 2 - w / 2), 2, w, 12);
       Font.center(c, t, ui.w / 2, 4, '#FFFF55');
     }
     if (g.state !== 'play') return;
-    if (ui.screen) {
-      const r = this.closeRect();
-      if (r) this.btn(c, r, 'close', false);
-      return;
-    }
-    const L = this.layout(),
-      th = g.touchHeld,
-      p = g.player;
+    if (ui.screen) { const r = this.closeRect(); if (r) this.btn(c, r, 'close', false); return; }
+    const L = this.layout(), th = g.touchHeld, p = g.player;
     const active = new Set([...this.t.values()].map(s => s.kind === 'dpad' ? s.cell : s.kind === 'button' ? s.btn : s.kind));
     c.save();
-    c.globalAlpha = (_g$settings$touchOpac = g.settings.touchOpacity) !== null && _g$settings$touchOpac !== void 0 ? _g$settings$touchOpac : 0.7;
-    for (const id in L.cells) this.btn(c, L.cells[id], id === 'sneak' ? th.sneak ? 'sneakOn' : 'sneak' : id, id === 'sneak' ? !!th.sneak : active.has(id));
+    c.globalAlpha = g.settings.touchOpacity ?? 0.7;
+    for (const id in L.cells) {
+      if (id === 'sneak') { this.btn(c, L.cells[id], th.sneak ? 'sneakOn' : 'sneak', !!th.sneak); continue; }
+      this.btnDpad(c, L.cells[id], id, active.has(id));
+    }
     this.btn(c, L.jump, 'jump', !!th.jump);
     this.btn(c, L.descend, 'descend', !!th.down);
     this.btn(c, L.sprint, 'sprint', !!th.sprint || !!p.sprinting);
@@ -916,42 +577,31 @@ class TouchControls {
     this.btn(c, L.pause, 'pause', active.has('pause'));
     this.btn(c, L.chat, 'chat', active.has('chat'));
     this.btn(c, L.view, 'view', active.has('view'));
+    if (L.hitbox) this.btn(c, L.hitbox, null, !!g.settings.showHitbox, '碰撞箱');
     if (L.inv) {
       const r = L.inv;
-      this.btn(c, {
-        x: r.x,
-        y: r.y + 1,
-        w: r.w,
-        h: r.h - 2
-      }, 'inv', active.has('inv'));
-      c.fillStyle = '#FFFFFF';
-      for (let i = 0; i < 3; i++) c.fillRect(r.x + 4 + i * 5, r.y + 10, 2, 2);
+      this.btn(c, { x: r.x, y: r.y + 1, w: r.w, h: r.h - 2 }, 'inv', active.has('inv'));
+      c.fillStyle = '#FFFFFF'; for (let i = 0; i < 3; i++) c.fillRect(r.x + 4 + i * 5, r.y + 10, 2, 2);
     }
+    // 副手：按键样式跟着设置走（像素风画双向箭头，基岩版样式贴 offhand_off / offhand_on）
+    if (L.offhand) this.btn(c, L.offhand, 'offhand', active.has('offhand'));
     c.restore();
     // holding a hotbar slot: a bar fills up until the stack is dropped
     for (const s of this.t.values()) if (s.kind === 'hotbar' && !s.dropped && p.inv.held) {
       const f = clamp((performance.now() - s.t0 - 150) / 450, 0, 1);
-      if (f > 0) {
-        c.fillStyle = '#FFFFFF';
-        c.fillRect(L.hotbar.x + 3 + s.slot * 20, L.hotbar.y - 3, Math.round(16 * f), 2);
-      }
+      if (f > 0) { c.fillStyle = '#FFFFFF'; c.fillRect(L.hotbar.x + 3 + s.slot * 20, L.hotbar.y - 3, Math.round(16 * f), 2); }
     }
   }
 }
+
 function bindTouch(g) {
   // first start on a phone / tablet: lighter defaults and auto-jump, like Bedrock on touch
   const saved = g.loadSettings();
   // 「用电脑玩」on the first-run screen used to set touch off for good: on a phone no buttons, touching did nothing and
   // the pause screen kept coming back (feedback 2026-11-01, 262 devices picked it on a phone) - that off becomes the
   // choice it was, once
-  if (g.settings.touch === false && !g.settings.touchMig && g.settings.onboarded) {
-    delete g.settings.touch;
-    g.settings.touchPick = 'pc';
-  }
-  if (!g.settings.touchMig) {
-    g.settings.touchMig = 1;
-    g.saveSettings();
-  }
+  if (g.settings.touch === false && !g.settings.touchMig && g.settings.onboarded) { delete g.settings.touch; g.settings.touchPick = 'pc'; }
+  if (!g.settings.touchMig) { g.settings.touchMig = 1; g.saveSettings(); }
   if (TouchDevice.defaultOn) {
     if (saved.renderDist === undefined) g.settings.renderDist = 6;
     if (saved.autoJump === undefined) g.settings.autoJump = true;
@@ -972,26 +622,16 @@ function bindTouch(g) {
   // (before, only a touch PC switched back - on a tablet the pointer stayed out and could not be locked). Only where
   // the system says a fine pointer is there: a web view that called a finger a mouse would lose its buttons
   const fine = () => !!(window.matchMedia && matchMedia('(any-pointer: fine)').matches);
-  window.addEventListener('pointerdown', e => {
+  window.addEventListener('pointerdown', (e) => {
     if (g.settings.touch !== undefined || g.state !== 'play') return;
-    if ((e.pointerType === 'touch' || e.pointerType === 'pen') && !touchOn(g)) {
-      g.touchAuto = true;
-      g.releasePointer();
-    } else if (e.pointerType === 'mouse' && touchOn(g) && !g.ui.screen && (g.touchAuto || fine())) {
-      tc.reset();
-      g.touchAuto = false;
-    }
+    if ((e.pointerType === 'touch' || e.pointerType === 'pen') && !touchOn(g)) { g.touchAuto = true; g.releasePointer(); }
+    else if (e.pointerType === 'mouse' && touchOn(g) && !g.ui.screen && (g.touchAuto || fine())) { tc.reset(); g.touchAuto = false; }
   }, true);
   // touch mode plays without pointer lock
   const capture = Game.prototype.capturePointer;
-  Game.prototype.capturePointer = function () {
-    if (!touchOn(this)) capture.call(this);
-  };
+  Game.prototype.capturePointer = function () { if (!touchOn(this)) capture.call(this); };
 }
 {
   const bind = bindInput;
-  bindInput = function (g) {
-    bind(g);
-    bindTouch(g);
-  };
+  bindInput = function (g) { bind(g); bindTouch(g); };
 }

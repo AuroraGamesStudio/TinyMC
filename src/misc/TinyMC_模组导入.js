@@ -4872,6 +4872,10 @@
             x: 62, y: 6, w: 62, h: 18, __tmcSocialBtn: true, gold: true, label: '世界大厅',
             tip: ['世界大厅、房间邀请卡、玩家名片'],
             onClick: function () { u.hideInput(); u.open(new window.LobbyScreen(self.game, self)); }
+          }, {
+            x: 128, y: 6, w: 62, h: 18, __tmcSocialBtn: true, label: function () { return (typeof ScreenRec !== 'undefined' && ScreenRec.recording()) ? '录屏 ●' : '快捷录屏'; },
+            tip: ['录下游戏画面和声音，可暂停、保存或删除'],
+            onClick: function () { u.hideInput(); u.open(new RecordScreen(self.game, self)); }
           });
         }
       } catch (e) {}

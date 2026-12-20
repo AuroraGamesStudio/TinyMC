@@ -59,6 +59,19 @@ MISC_ORDER = [
 ]
 
 
+# 额外脚本：插到某个已有段之前单独作为一个 <script>（26.3/26.4 内容、基岩版按钮贴图皮肤、快捷录屏、新鲜动画）
+INJECT_BEFORE = {
+    "js/worldgen.js": ["blocktags.js"],
+    "js/mobitems.js": ["fa_data.js", "freshanim.js"],
+    "js/specials.js": ["icex.js", "stairsx.js"],
+    "js/onboard.js": ["bedrock.js", "screenrec.js"],
+}
+# 插到某个段之后（models_poplar 必须在 models.js 之后、vmodels.js 之前）
+INJECT_AFTER = {
+    "js/models.js": ["models_poplar.js"],
+}
+
+
 def in_base64(text, start, end, min_len=120):
     """start..end 处的串是否落在一大段 base64 数据里。"""
     a = start
@@ -687,8 +700,20 @@ def main():
         end = html.find("</script>", start)
         if end < 0:
             sys.exit(f"{m.group(1)}: 找不到段尾 </script>")
-        parts.append(("shell", html[pos:start]))
+        shell = html[pos:start]
         name = m.group(1)
+        if name in INJECT_BEFORE:
+            k = shell.rfind("<script>")
+            if k < 0:
+                sys.exit(f"{name}: 找不到 <script> 开头，无法注入额外脚本")
+            block = ""
+            for ef in INJECT_BEFORE[name]:
+                code = open(os.path.join(SRC, "js", ef), encoding="utf-8").read().rstrip("\n")
+                if "</script>" in code:
+                    sys.exit(f"{ef} 里含有 </script>，无法内联")
+                block += "<script>\n" + code + "\n</script>\n"
+            shell = shell[:k] + block + shell[k:]
+        parts.append(("shell", shell))
         # 音效包插到 audio.js 之前（audio.js 一启动就用 window.SOUNDS）
         if name == "js/audio.js" and "sound-injected" not in seen_sound:
             sfx_js = make_sound_pack()
@@ -708,6 +733,14 @@ def main():
         if "</script>" in body:
             sys.exit(f"{rel} 里含有 </script>，无法内联")
         parts.append(("seg", body))
+        if name in INJECT_AFTER:
+            block = ""
+            for ef in INJECT_AFTER[name]:
+                code = open(os.path.join(SRC, "js", ef), encoding="utf-8").read().rstrip("\n")
+                if "</script>" in code:
+                    sys.exit(f"{ef} 里含有 </script>，无法内联")
+                block += "</script>\n<script>\n" + code + "\n"
+            parts.append(("raw", block))
         pos = end
         if name == "js/audio.js" and pending_sfx[0]:
             parts.append(("sfx", "</script>\n<script>\n" + pending_sfx[0].replace("</script>", "<\\/script>") + "</script>\n<script>\n"))
@@ -721,7 +754,7 @@ def main():
     old_replaced = old_skipped = patched = 0
     chunks = []
     for kind, text in parts:
-        if kind in ("shell", "tail"):
+        if kind in ("shell", "tail", "raw"):
             text, n, k = rebrand(text)
             old_replaced += n
             old_skipped += k
@@ -735,7 +768,7 @@ def main():
     new_html = "".join(chunks)
     # 修复离线包 worldgen worker：__SRCS 的键带 js/ 前缀，__makeGenWorker 原来按裸文件名取导致一个模块都没取到
     _gw_old = '["worldgen_data.js", "blockdata.js", "modapi.js", "worldgen.js", "structures_data.js", "structgen.js", "structtypes.js", "mods/tconstruct/data.js"'
-    _gw_new = '["js/worldgen_data.js", "js/blockdata.js", "js/modapi.js", "js/worldgen.js", "js/structures_data.js", "js/structgen.js", "js/structtypes.js", "mods/tconstruct/data.js"'
+    _gw_new = '["js/worldgen_data.js", "js/blocktags.js", "js/blockdata.js", "js/modapi.js", "js/worldgen.js", "js/structures_data.js", "js/structgen.js", "js/structtypes.js", "mods/tconstruct/data.js"'
     if _gw_old in new_html:
         new_html = new_html.replace(_gw_old, _gw_new)
         print("修补 worldgen worker 的 __SRCS 键前缀（js/）")

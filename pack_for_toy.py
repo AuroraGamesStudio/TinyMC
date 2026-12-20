@@ -71,6 +71,14 @@ def main():
     for name, data in PLACEHOLDERS.items():
         with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
             f.write(data)
+    # 26.3/26.4：基岩版触控按钮贴图 + 冰系/唱片自定义音效
+    for sub in ("bedrock", "touch"):
+        bsrc = os.path.join(BASE, "assets", sub)
+        if os.path.isdir(bsrc):
+            shutil.copytree(bsrc, os.path.join(OUT, "assets", sub))
+    ssrc = os.path.join(BASE, "res_sounds", "custom")
+    if os.path.isdir(ssrc):
+        shutil.copytree(ssrc, os.path.join(OUT, "sounds", "custom"))
 
     files = []
     for root, _, fs in os.walk(OUT):

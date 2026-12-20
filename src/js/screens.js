@@ -1231,6 +1231,12 @@ class OptionsScreen extends MenuScreen {
       label: '完成',
       onClick: () => this.done()
     }];
+    // 26.4：实验性功能入口（新鲜动画等）
+    this.widgets.push({
+      x: 4, y: 6, w: 120, h: 18, label: '实验性功能…',
+      tip: ['新鲜动画（Fresh Animations v1.11.2）等实验开关'],
+      onClick: () => g.ui.open(new ExperimentalScreen(g, this))
+    });
   }
   done() {
     this.game.saveSettings();
@@ -1239,6 +1245,33 @@ class OptionsScreen extends MenuScreen {
   onEsc() {
     this.done();
   }
+}
+class ExperimentalScreen extends MenuScreen {
+  constructor(game, parent) {
+    super(game, '实验性功能');
+    this.parent = parent;
+    this.pauses = game.state === 'play';
+    this.titleY = 12;
+  }
+  layout() {
+    const g = this.game, u = g.ui, s = g.settings, cx = u.w / 2;
+    const onoff = (v) => (v ? '开' : '关');
+    this.widgets = [
+      { x: cx - 155, y: 40, w: 310, h: 20,
+        label: () => '飞行时不滑动：' + onoff(s.flyNoSlide === true),
+        tip: ['开：创造模式飞行时松开方向键立刻停住，不再滑一段', '关（默认）：保留原版的手感，松开后会滑一小段'],
+        onClick: () => { s.flyNoSlide = s.flyNoSlide !== true; g.saveSettings(); this.layout(); } },
+      { x: cx - 155, y: 64, w: 310, h: 20,
+        label: () => '新鲜动画（Fresh Animations）：' + onoff(s.freshAnim === true),
+        tip: ['开：猪、牛、羊、鸡用材质包 Fresh Animations v1.11.2（MC 26.4）里的动作',
+          '走路的摆腿、身体的起伏、抬脚刨地、鸡的啄食和扇翅膀、低头吃草都换成包里的那一套',
+          '关（默认）：原版的走法，最省性能'],
+        onClick: () => { s.freshAnim = s.freshAnim !== true; g.saveSettings(); this.layout(); } },
+      { x: cx - 100, y: u.h - 27, w: 200, h: 20, label: '完成', onClick: () => this.back() }
+    ];
+  }
+  back() { this.game.saveSettings(); this.game.ui.open(this.parent); }
+  onEsc() { this.back(); }
 }
 // 选项 → 制作人员名单与致谢: the credits roll (dims.js CreditsScreen) - the button opened 游戏说明 (players' feedback
 // 11-01 to 11-03, 4+). As vanilla's from the options: without the End poem; and a click or a tap goes back (a phone has
