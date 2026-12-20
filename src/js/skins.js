@@ -213,7 +213,7 @@ const Skins = (() => {
         } catch (e) {}
         if (!v || Date.now() - v.at > 86400e3) {
           // 正版皮肤查询：自建服务器的网络到不了 Mojang，这一步走 catmeowgo.top 的 Cloudflare Function 代查
-          const sr = await fetch('https://catmeowgo.top/api/skin?name=' + encodeURIComponent(id.slice(2)));
+          const sr = await fetch('https://api.catmeowgo.top/tinymc/api/skin?name=' + encodeURIComponent(id.slice(2)));
           const sj = await sr.json().catch(() => ({ error: '查询失败（HTTP ' + sr.status + '）' }));
           if (!sr.ok || sj.error) throw new Error(sj.error || ('HTTP ' + sr.status));
           v = sj;

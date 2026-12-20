@@ -23,6 +23,7 @@
 const http = require('node:http');
 const os = require('node:os');
 const fs = require('node:fs');
+const zlib = require('node:zlib');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const https = require('node:https');
@@ -918,26 +919,85 @@ function shareholdersAction(action, name, display) {
 
 // 正版玩家皮肤：和原来官方服务做的一样，去问 Mojang（内存里缓存 10 分钟）
 const skinCache = new Map();
+function pngSkinSlim(buf) {
+  try {
+    if (buf.readUInt32BE(16) !== 64 || buf.readUInt32BE(20) !== 64) return false;
+    let pos = 8, parts = [];
+    while (pos + 8 <= buf.length) {
+      const len = buf.readUInt32BE(pos), type = buf.toString('ascii', pos + 4, pos + 8);
+      if (type === 'IDAT') parts.push(buf.subarray(pos + 8, pos + 8 + len));
+      pos += 12 + len;
+      if (type === 'IEND') break;
+    }
+    const raw = zlib.inflateSync(Buffer.concat(parts));
+    const stride = 64 * 4;
+    let prev = Buffer.alloc(stride), p = 0, alpha = 255;
+    for (let y = 0; y < 64; y++) {
+      const f = raw[p++];
+      const row = Buffer.from(raw.subarray(p, p + stride));
+      p += stride;
+      for (let i = 0; i < stride; i++) {
+        const a = i >= 4 ? row[i - 4] : 0, b = prev[i], c = i >= 4 ? prev[i - 4] : 0;
+        let v = 0;
+        if (f === 1) v = a; else if (f === 2) v = b; else if (f === 3) v = (a + b) >> 1;
+        else if (f === 4) { const pp = a + b - c, pa = Math.abs(pp - a), pb = Math.abs(pp - b), pc = Math.abs(pp - c); v = pa <= pb && pa <= pc ? a : (pb <= pc ? b : c); }
+        if (v) row[i] = (row[i] + v) & 255;
+      }
+      if (y === 20) alpha = row[54 * 4 + 3];
+      prev = row;
+    }
+    return alpha === 0;
+  } catch (e) { return false; }
+}
 async function mojangSkin(name) {
   if (!/^[A-Za-z0-9_]{1,16}$/.test(name)) throw new Error('玩家名不对');
   const k = name.toLowerCase();
   const hit = skinCache.get(k);
   if (hit && Date.now() - hit.at < 600000) return hit.val;
-  const gr = await fetch('https://api.mojang.com/users/profiles/minecraft/' + encodeURIComponent(name), { signal: AbortSignal.timeout(8000) });
-  if (gr.status === 404 || gr.status === 204) throw new Error('没有找到这个正版玩家');
-  if (!gr.ok) throw new Error('Mojang 接口暂时不可用（' + gr.status + '）');
-  const prof = await gr.json();
-  const sr = await fetch('https://sessionserver.mojang.com/session/minecraft/profile/' + prof.id, { signal: AbortSignal.timeout(8000) });
-  if (!sr.ok) throw new Error('Mojang 接口暂时不可用（' + sr.status + '）');
-  const sj = await sr.json();
-  const tex = sj && sj.textures && sj.textures.SKIN;
-  if (!tex || !tex.url) throw new Error('这个玩家没有设置皮肤');
-  const pr = await fetch(tex.url, { signal: AbortSignal.timeout(8000) });
-  if (!pr.ok) throw new Error('皮肤图片下载失败');
-  const png = Buffer.from(await pr.arrayBuffer()).toString('base64');
-  const val = { png, slim: !!(tex.metadata && tex.metadata.model === 'slim') };
-  skinCache.set(k, { at: Date.now(), val });
-  return val;
+  let buf = null, lastErr = '';
+  // 国内可访问的正版皮肤代查（Mojang 在服务器网络下超时；星之阁接口返回官方皮肤 PNG）
+  try {
+    const xr = await fetch('https://api.xingzhige.com/API/get_Minecraft_skins/?type=skin&name=' + encodeURIComponent(name), { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'Mozilla/5.0 TinyMC' } });
+    if (xr.ok) {
+      const ab = Buffer.from(await xr.arrayBuffer());
+      if (ab.length > 100 && ab[0] === 0x89 && ab[1] === 0x50 && ab[2] === 0x4e && ab[3] === 0x47) {
+        const w = ab.readUInt32BE(16), h = ab.readUInt32BE(20);
+        if (w === 64 && (h === 32 || h === 64)) buf = ab;
+        else lastErr = '皮肤图片尺寸不对';
+      } else lastErr = '查询接口没有返回皮肤图片';
+    } else if (xr.status === 404) throw new Error('没有找到这个正版玩家');
+    else lastErr = '查询接口暂时不可用（HTTP ' + xr.status + '）';
+  } catch (e) {
+    if (e && /没有找到这个正版玩家/.test(e.message)) throw e;
+    lastErr = String(e && e.message || e);
+  }
+  if (buf) {
+    const val = { png: buf.toString('base64'), slim: pngSkinSlim(buf) };
+    skinCache.set(k, { at: Date.now(), val });
+    return val;
+  }
+  // 旧 Mojang 路径兜底（某些网络能通时）
+  try {
+    const gr = await fetch('https://api.mojang.com/users/profiles/minecraft/' + encodeURIComponent(name), { signal: AbortSignal.timeout(4000) });
+    if (gr.ok) {
+      const prof = await gr.json();
+      const sr = await fetch('https://sessionserver.mojang.com/session/minecraft/profile/' + prof.id, { signal: AbortSignal.timeout(4000) });
+      if (sr.ok) {
+        const sj = await sr.json();
+        const tex = sj && sj.textures && sj.textures.SKIN;
+        if (tex && tex.url) {
+          const pr = await fetch(tex.url, { signal: AbortSignal.timeout(4000) });
+          if (pr.ok) {
+            const pb = Buffer.from(await pr.arrayBuffer());
+            const val = { png: pb.toString('base64'), slim: !!(tex.metadata && tex.metadata.model === 'slim') };
+            skinCache.set(k, { at: Date.now(), val });
+            return val;
+          }
+        }
+      }
+    }
+  } catch (e) { if (!lastErr) lastErr = String(e && e.message || e); }
+  throw new Error('皮肤查询失败' + (lastErr ? '：' + lastErr : ''));
 }
 
 // ---- 模组商店：玩家上传的模组（dataJs / codeJs / textures）存在 clouddata/mods/<id>.json ----
