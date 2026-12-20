@@ -43,7 +43,7 @@ const Stage = {
       const run = () => {
         if (!this.pend) return;
         this.pend = false;
-        this.update();
+        this.sync(true);
       };
       requestAnimationFrame(run);
       setTimeout(run, 120);
@@ -51,31 +51,71 @@ const Stage = {
     // (the 3D canvas keeps its size while a field is typed in on an Apple device - Renderer.resize below: the size it
     // missed, once the keyboard is gone)
     const inp = document.getElementById('textinput');
-    if (inp) inp.addEventListener('blur', () => setTimeout(() => this.update(), 50));
-    addEventListener('orientationchange', () => setTimeout(() => this.update(), 200));
-    // 从视频页/后台返回、浏览器工具栏收起：尺寸可能变了，重新算一次（返回时控件错位的问题）
-    addEventListener('pageshow', () => setTimeout(() => this.update(), 50));
+    if (inp) inp.addEventListener('blur', () => setTimeout(() => this.sync(true), 50));
+    // 手机小窗/切后台再回来/退出横屏游戏重进：resize 可能晚到、尺寸也可能连续几步才稳定，多补几次重量
+    const kick = () => {
+      this.sync(true);
+      setTimeout(() => this.sync(true), 80);
+      setTimeout(() => this.sync(true), 250);
+      setTimeout(() => this.sync(true), 600);
+    };
+    addEventListener('orientationchange', kick);
+    addEventListener('pageshow', kick);
+    addEventListener('focus', kick);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', kick);
+      window.visualViewport.addEventListener('scroll', kick);
+    }
+    if (window.screen && screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', kick);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) setTimeout(() => this.update(), 120);
+      if (!document.hidden) kick();
     });
+    // 保底：每 250ms 对一次舞台的实际尺寸/方向，发现不一致就重新排版（小窗、分屏、弹回竖屏时某些浏览器不发 resize）
+    setInterval(() => { if (!document.hidden) this.sync(false); }, 250);
     this.update();
   },
-  want() {
+  // 当前真实视口（布局视口）的 CSS 尺寸：documentElement 比 window.innerWidth/innerHeight 更可靠，
+  // 小窗恢复、退出横屏游戏重进竖屏时 innerWidth/innerHeight 有时会慢半拍或停在旧方向
+  vp() {
+    let w = 0, h = 0;
+    try {
+      const de = document.documentElement;
+      w = de && de.clientWidth || 0;
+      h = de && de.clientHeight || 0;
+    } catch (e) {}
+    if (!(w > 1 && h > 1)) { w = window.innerWidth || 1; h = window.innerHeight || 1; }
+    return [Math.round(w), Math.round(h)];
+  },
+  want(vw, vh) {
     const g = typeof game !== 'undefined' && game;
-    return !!g && TouchDevice.kind === 'phone' && g.settings.rotatePortrait !== false && innerHeight > innerWidth * 1.05;
+    if (vw === undefined) { const v = this.vp(); vw = v[0]; vh = v[1]; }
+    return !!g && TouchDevice.kind === 'phone' && g.settings.rotatePortrait !== false && vh > vw * 1.05;
+  },
+  // 舞台的尺寸/方向是否和当前视口不一致（或强制）时重排；相同尺寸不重复动 canvas，避免闪烁
+  sync(force) {
+    if (!this.el) return;
+    const v = this.vp(), vw = v[0], vh = v[1], rot = this.want(vw, vh);
+    const key = vw + 'x' + vh + (rot ? 'r' : 'n');
+    // 旋转模式下舞台是显式像素尺寸，必须和视口完全一致；未旋转时宽高 100% 跟随布局，不再比对像素避免无谓重排
+    const cw = this.el.clientWidth, ch = this.el.clientHeight;
+    const bad = rot ? (Math.abs(cw - vh) > 2 || Math.abs(ch - vw) > 2) : false;
+    if (!force && this._vpKey === key && this.rot === rot && !bad) return;
+    this.update();
   },
   update() {
     if (!this.el) return;
-    const rot = this.want(),
+    const v = this.vp(), vw = v[0], vh = v[1];
+    const rot = this.want(vw, vh),
       s = this.el.style,
       I = this.inset;
+    this._vpKey = vw + 'x' + vh + (rot ? 'r' : 'n');
     if (rot) {
       s.left = '0px';
       s.top = '0px';
-      s.width = innerHeight + 'px';
-      s.height = innerWidth + 'px';
+      s.width = vh + 'px';
+      s.height = vw + 'px';
       s.transformOrigin = '0 0';
-      s.transform = `translateX(${innerWidth}px) rotate(90deg)`;
+      s.transform = `translateX(${vw}px) rotate(90deg)`;
     } else {
       // (the whole screen: the safe area - the Toy capsule, a notch - only keeps the controls and the HUD clear,
       // UI.safe; leaving it all black put a long black bar along the top)
@@ -99,10 +139,12 @@ const Stage = {
     void was;
   },
   w() {
-    return this.el ? this.el.clientWidth : innerWidth;
+    const w = this.el ? this.el.clientWidth : 0;
+    return w > 1 ? w : this.vp()[0];
   },
   h() {
-    return this.el ? this.el.clientHeight : innerHeight;
+    const h = this.el ? this.el.clientHeight : 0;
+    return h > 1 ? h : this.vp()[1];
   },
   // a point on the page -> the stage's own (unturned) pixels
   // 页面坐标 -> 舞台像素：用舞台的实际渲染框做逆变换（页面被缩放时 clientX 是缩放后的坐标，
@@ -120,13 +162,13 @@ const Stage = {
         const lx = (cx - r.left),
           ly = (cy - r.top);
         if (this.rot) {
-          // translateX(innerWidth) rotate(90deg)：页面上的 (lx, ly) 还原到舞台 (sx, sy)
-          return [(lx) / kx, (innerHeight - ly) / ky];
+          // translateX(vw) rotate(90deg)：页面上的 (lx, ly) 还原到舞台 (sx, sy)
+          return [(lx) / kx, (this.vp()[1] - ly) / ky];
         }
         return [lx / kx, ly / ky];
       }
     }
-    return this.rot ? [cy, innerWidth - cx] : [cx, cy];
+    return this.rot ? [cy, this.vp()[0] - cx] : [cx, cy];
   }
 };
 // the safe area in interface pixels (none while the page is turned by CSS: the turned stage is all safe)

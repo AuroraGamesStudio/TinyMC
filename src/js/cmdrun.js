@@ -239,7 +239,7 @@ function cmdType(e) {
   if (e.type) return String(e.type);
   return e.constructor.name.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
 }
-const cmdName = (g, e) => e === g.player ? g.playerName || '玩家' : e.customName || e.T && e.T.cn || (typeof ItemEntity !== 'undefined' && e instanceof ItemEntity && e.stack ? ITEMS[e.stack.id].cn : cmdType(e));
+const cmdName = (g, e) => e === g.player ? (g.p2pGuest ? g.p2pGuest.name : g.playerName || (typeof Account !== 'undefined' && Account.loggedIn && Account.name) || '玩家') : (e.type === 'player' && e.name) || e.customName || e.T && e.T.cn || (typeof ItemEntity !== 'undefined' && e instanceof ItemEntity && e.stack ? ITEMS[e.stack.id].cn : cmdType(e));
 // a selector's arguments: split at the commas outside {} [] and quotes
 function cmdSplitArgs(s) {
   const out = [];
@@ -290,11 +290,18 @@ function cmdTargets(ctx, w, opts = {}) {
     p = g.player;
   if (w === undefined) cmdFail('缺少目标');
   if (w[0] !== '@') {
-    // a name: the player's, or an entity with that custom name / UUID-less id
-    const byName = g.entities.filter(e => !e.dead && e.customName === w);
+    // a name: an online player (own name, the other side of a local room, a guest's avatar), or an entity with that custom name
+    const lw = w.toLowerCase();
+    const match = e => !e.dead && (e.customName === w || e.type === 'player' && ((e.name && String(e.name).toLowerCase() === lw) || (e.peer && e.peer.name && String(e.peer.name).toLowerCase() === lw)));
+    const byName = g.entities.filter(match);
     if (byName.length) return byName;
-    if (opts.entities === false || w === (g.playerName || '') || /^[A-Za-z0-9_]{1,16}$/.test(w)) return [p];
-    cmdFail('未找到实体');
+    const selfNames = [g.playerName, typeof Account !== 'undefined' && Account && Account.loggedIn ? Account.name : null, g.p2pGuest ? g.p2pGuest.name : null].filter(Boolean).map(String);
+    if (g.p2pHost) selfNames.push(typeof Account !== 'undefined' && Account && Account.loggedIn && Account.name || g.settings && g.settings.netName || 'Host');
+    if (selfNames.some(n => n.toLowerCase() === lw)) return [p];
+    if (g.p2pHost) for (const q of g.p2pHost.peers.values()) if (q && q.joined && String(q.name).toLowerCase() === lw) return [g.p2pHost.avatarOf(q)];
+    if (g.p2pGuest && g.p2pGuest.hostName && String(g.p2pGuest.hostName).toLowerCase() === lw) return [p];
+    if (opts.entities === false) return [p];
+    cmdFail('未找到玩家：' + w);
   }
   const m = /^@([parse])(?:\[(.*)\])?$/.exec(w);
   if (!m) cmdFail('无效的选择器：' + w);
@@ -582,6 +589,10 @@ const CMD_RUN = {
         if (rot[0] !== undefined) e.yaw = rot[0][0] === '~' ? e.yaw - (parseFloat(rot[0].slice(1)) || 0) * Math.PI / 180 : Math.PI - parseFloat(rot[0]) * Math.PI / 180;
         if (rot[1] !== undefined) e.pitch = -ry(rot[1], -e.pitch * 180 / Math.PI) * Math.PI / 180;
       }
+      if (typeof GuestAvatar !== 'undefined' && e instanceof GuestAvatar && e.peer) {
+        e.netPos = [...e.pos];
+        try { e.peer.link && e.peer.link.send({ t: 'admin', a: 'tp', pos: [...e.pos], yaw: e.yaw, pitch: e.pitch }); } catch (err) {}
+      }
     }
     const shown = to.map((v, i) => (v + (i === 1 ? vanillaY(this) : 0)).toFixed(2)).join(', ');
     ctx.say(ts.length === 1 ? `已将 ${cmdName(this, ts[0])} 传送至 ${Array.isArray(dest) ? shown : cmdName(this, dest)}` : `已将 ${ts.length} 个实体传送至 ${Array.isArray(dest) ? shown : cmdName(this, dest)}`);
@@ -636,6 +647,15 @@ const CMD_RUN = {
           e.health = 0;
           e.deathTime = 1;
           Sound.ev('entity.ender_dragon.death', e.pos, 10, 1);
+          n++;
+        }
+        continue;
+      }
+      if (typeof GuestAvatar !== 'undefined' && e instanceof GuestAvatar) {
+        // 房间里的客人是独立设备：把击杀消息发过去（由客人的客户端结算死亡与重生）
+        if (!e.dead) {
+          try { e.peer && e.peer.link && e.peer.link.send({ t: 'admin', a: 'kill' }); } catch (err) {}
+          e.dead = true;
           n++;
         }
         continue;

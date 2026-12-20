@@ -367,12 +367,19 @@ class GuestAvatar extends NetPlayer {
     return this.sneaking ? 1.27 : 1.62;
   }
   hurt(a, src) {
-    if (this.creative || this.spectator || this.deadGuest) return false;
-    const s = src || {},
-      from = s.attacker || s.entity || s.source;
+    const s = src || {};
+    if ((this.creative || this.spectator) && !s.bypass) return false;
+    if (this.deadGuest) return false;
+    if (s.bypass) {
+      try { this.peer.link.send({ t: 'admin', a: 'kill' }); } catch (e) {}
+      this.hurtTime = 10;
+      return true;
+    }
+    const from = s.attacker || s.entity || s.source;
+    const _dmg = Number.isFinite(a) ? Math.max(0, Math.min(a, 1e9)) : 1e9;
     this.peer.link.send({
       t: 'hurt',
-      dmg: a,
+      dmg: _dmg,
       kind: s.type || 'mob',
       from: from && from.pos ? from.pos.map(v => +v.toFixed(2)) : null,
       name: from && (from.name || from.type)
@@ -464,8 +471,17 @@ function guestAdminCommand(host, p, text) {
       return;
     }
   }
+  if (cmd === 'tpdim' || cmd === 'dimension') {
+    const d = { overworld: 'overworld', nether: 'nether', the_nether: 'nether', end: 'end', the_end: 'end' }[(args[0] || '').replace('minecraft:', '').toLowerCase()];
+    if (!d) return fail('用法：/tpdim overworld|nether|end');
+    if (d === g.dim) return fail('你已经在这个维度了');
+    if (g.state !== 'play') return fail('房主正在切换维度，请稍等');
+    reply(`房主正在带你前往${d === 'nether' ? '下界' : d === 'end' ? '末地' : '主世界'}…`);
+    host.hostSwitchDim(d);
+    return;
+  }
   if (cmd === 'help') {
-    reply('管理员命令：/gamemode /tp /give /clear /kill /time /weather /difficulty /gamerule /setblock /fill /summon /xp /effect /say 等');
+    reply('管理员命令：/gamemode /tp /tpdim /give /clear /kill /time /weather /difficulty /gamerule /setblock /fill /summon /xp /effect /say 等');
     return;
   }
   const src = {
@@ -501,6 +517,7 @@ class LocalHost {
     this.peers = new Map();
     this.nextEnt = 1;
     this.blocks = [];
+    this.recentBlocks = [];
     this.beSent = new Map();
     this.state = 'connecting';
     this.chunkLists = new Map();
@@ -662,22 +679,51 @@ class LocalHost {
   toAll(o, except) {
     for (const p of this.peers.values()) if (p.joined && p !== except) p.link.send(o);
   }
+  // 整个本地房间共享同一个维度：房主切换维度后，让所有客人跟着切到同一个维度
+  onHostDim(target) {
+    const g = this.g;
+    if (g.dim !== target) return;
+    this.blocks.length = 0;
+    this.recentBlocks.length = 0;
+    this.beSent.clear();
+    for (const p of this.peers.values()) {
+      if (p.avatar) {
+        p.avatar.dead = true;
+        for (const d of Object.values(g.dimData || {})) {
+          const list = d && d.entities;
+          if (Array.isArray(list)) {
+            const i = list.indexOf(p.avatar);
+            if (i >= 0) list.splice(i, 1);
+          }
+        }
+        p.avatar = null;
+      }
+      if (p.joined) try {
+        const hp = g.player;
+        p.link.send({ t: 'dim', dim: target, anchor: hp ? [hp.pos[0], hp.pos[1], hp.pos[2]] : null });
+      } catch (e) {}
+    }
+  }
+  hostSwitchDim(target) {
+    const g = this.g;
+    if (!['overworld', 'nether', 'end'].includes(target) || target === g.dim) return;
+    if (g.state !== 'play') return;
+    if (target === 'end') {
+      if (g.dim === 'overworld') g.enterEndPortal();
+      return;
+    }
+    if (target === 'nether') {
+      if (g.dim === 'overworld') g.useNetherPortal();
+      return;
+    }
+    if (g.dim === 'nether') g.useNetherPortal(); else if (g.dim === 'end') g.leaveEnd();
+  }
   // the first message: the world (seed, settings, the host's changed chunks and its block entities), the guest's own
   // last visit, where to appear
   welcome(p) {
     const g = this.g,
       w = g.world,
       m = g.worldMeta;
-    // (the host went to the Nether or the End while nobody was in: a guest would have appeared at its place there in the
-    // overworld, its stand-in among the other dimension's mobs - not let in until the host is back)
-    if (g.dim !== 'overworld') {
-      p.link.send({
-        t: 'kicked',
-        reason: '房主现在不在主世界：等房主回到主世界再进来'
-      });
-      setTimeout(() => this.dropPeer(p.id, '没能进入'), 300);
-      return;
-    }
     const keys = new Set(w.savedIndex || []);
     for (const ch of w.chunks.values()) if (ch.modified) keys.add(ckey(ch.cx, ch.cz));
     let saved = (m.guests || {})[p.name.toLowerCase()] || null;
@@ -690,6 +736,11 @@ class LocalHost {
       pos: [...(g.player.spawn || m.spawn || g.player.pos)]
     };
     const sp = g.player.pos;
+    if (saved && ((saved.dim && saved.dim !== g.dim) || (!saved.dim && g.dim !== 'overworld'))) saved = {
+      ...saved,
+      pos: [sp[0] + 1, sp[1] + 0.5, sp[2] + 1],
+      dim: g.dim
+    };
     const bes = [...g.blockEntities].filter(([k]) => beKey(k)).map(([k, be]) => [k, JSON.parse(beJson(be) || 'null')]),
       parts = [];
     // (in parts under the connection's message size, counted in bytes: see P2PLink.maxSize)
@@ -730,6 +781,7 @@ class LocalHost {
       time: g.worldTime,
       weather: g.weather,
       rain: g.rainTarget,
+      dim: g.dim,
       spawn: g.player.spawn || m.spawn,
       near: [sp[0], sp[1], sp[2]],
       host: Account.loggedIn && Account.name || 'Host',
@@ -778,6 +830,7 @@ class LocalHost {
         {
           p.state = m;
           if (!p.joined || !Array.isArray(m.pos) || !m.pos.slice(0, 3).every(Number.isFinite)) return;
+          if (m.dim && m.dim !== g.dim) return;
           const a = this.avatarOf(p);
           a.netPos = m.pos.slice(0, 3);
           a.lerpN = 2;
@@ -799,6 +852,11 @@ class LocalHost {
         }
       case 'chunk':
         {
+          // a chunk of the dimension the room is in now (a request from a dimension already left gets nothing)
+          if (m.dim && m.dim !== g.dim) {
+            for (const f of p2pFrames(m.id, new Uint8Array(0), p.link.maxSize())) if (!p.link.send(f)) break;
+            break;
+          }
           // a chunk the host's world changed: from memory (loaded) or the save
           const w = g.world,
             k = ckey(m.cx, m.cz),
@@ -811,7 +869,8 @@ class LocalHost {
           break;
         }
       case 'b':
-        for (const [x, y, z, id, meta, wl] of m.list || []) {
+        for (const [x, y, z, id, meta, wl, dm] of m.list || []) {
+          if (dm && dm !== g.dim) continue;
           if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z) || !BLOCKS[id]) continue;
           p2pBlocks.from = p;
           g.world.setBlock(x, y, z, id, meta | 0, 3);
@@ -820,6 +879,7 @@ class LocalHost {
         }
         break;
       case 'be':
+        if (m.dim && m.dim !== g.dim) break;
         if (beKey(m.k) && m.data && typeof m.data === 'object') {
           const be = g.blockEntities.get(m.k);
           if (be) Object.assign(be, m.data);else g.blockEntities.set(m.k, m.data);
@@ -827,11 +887,35 @@ class LocalHost {
           this.toAll({
             t: 'be',
             k: m.k,
-            data: m.data
+            data: m.data,
+            dim: g.dim
           }, p);
         }
         break;
+      case 'dimready':
+        if (m.dim === g.dim) {
+          this.beSent.clear();
+          if (this.recentBlocks.length) p2pSendList(p.link, 'B', this.recentBlocks);
+        }
+        break;
+      case 'dimreq':
+        {
+          if (!p.joined) break;
+          const target = ['overworld', 'nether', 'end'].includes(m.dim) ? m.dim : null;
+          if (!target) break;
+          if (target === g.dim) {
+            try { p.link.send({ t: 'dim', dim: g.dim }); } catch (e) {}
+            break;
+          }
+          if (g.state !== 'play') {
+            try { p.link.send({ t: 'chat', sys: true, text: '房主正在切换维度，请稍等…' }); } catch (e) {}
+            break;
+          }
+          this.hostSwitchDim(target);
+          break;
+        }
       case 'drop':
+        if (m.dim && m.dim !== g.dim) break;
         if (m.stack && ITEMS[m.stack.id] && Array.isArray(m.pos)) {
           const e = g.dropItem(m.pos[0], m.pos[1], m.pos[2], fixSavedStack({
             ...m.stack
@@ -916,6 +1000,8 @@ class LocalHost {
     }
     if (this.blocks.length) {
       const list = this.blocks.splice(0);
+      this.recentBlocks.push(...list);
+      if (this.recentBlocks.length > 4000) this.recentBlocks.splice(0, this.recentBlocks.length - 4000);
       for (const p of this.peers.values()) if (p.joined) p2pSendList(p.link, 'B', list);
     }
     // (a snapshot is the latest state: none while the guest's connection is still sending older data. They went into
@@ -932,7 +1018,8 @@ class LocalHost {
           this.toAll({
             t: 'be',
             k,
-            data: JSON.parse(j)
+            data: JSON.parse(j),
+            dim: g.dim
           });
         }
       }
@@ -1063,8 +1150,8 @@ class LocalHost {
     };
   }
   // a block changed in the host's world (game play, not generation): to the guests, and the chunk marked changed
-  onBlock(x, y, z, id, meta, wl) {
-    if (this.peers.size) this.blocks.push([x, y, z, id, meta, wl]);
+  onBlock(x, y, z, id, meta, wl, dim) {
+    if (this.peers.size) this.blocks.push([x, y, z, id, meta, wl, dim || this.g.dim]);
   }
   kick(id) {
     const p = this.peers.get(id);
@@ -1093,6 +1180,108 @@ class LocalHost {
 }
 
 // ================================== the guest ==================================
+// 本地房间里房间整体切换维度时，客人自己在新维度里的落点（和单人版 useNetherPortal / enterEndPortal 对应）
+function guestDimPlan(g, target, anchor) {
+  const p = g.player,
+    from = g.dim,
+    m = g.worldMeta || {};
+  if (!p) return null;
+  const hasAnchor = Array.isArray(anchor) && anchor.slice(0, 3).every(Number.isFinite);
+  // 在目的地附近找现成的下界传送门方块，找不到就在锚点造一座（和房主用同一个落点，房间的人不会走散）
+  const portalPlan = (listName, range, tx, tz, ay) => ({
+    pos: hasAnchor ? [anchor[0], anchor[1], anchor[2]] : [tx + 0.5, ay, tz + 0.5],
+    place: () => {
+      const w = g.world;
+      if (hasAnchor) {
+        const bx = Math.floor(anchor[0]), by = Math.floor(anchor[1]) + 1, bz = Math.floor(anchor[2]);
+        for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = -3; dy <= 3; dy++) {
+          if (w.getBlock(bx + dx, by + dy, bz + dz) === 170) {
+            const axis = w.getBlock(bx + dx - 1, by + dy, bz + dz) === 170 || w.getBlock(bx + dx + 1, by + dy, bz + dz) === 170 ? 0 : 1;
+            g.placeAtPortal([bx + dx, by + dy, bz + dz, axis]);
+            return;
+          }
+        }
+      }
+      const list = (m.portals && m.portals[listName]) || [];
+      let best = null, bd = 1e9;
+      for (const q of list) {
+        const d = Math.hypot(q[0] - tx, q[2] - tz);
+        if (d < range && d < bd) { bd = d; best = q; }
+      }
+      if (best && w.getBlock(best[0], best[1], best[2]) === 170) g.placeAtPortal(best);
+      else g.placeAtPortal(g.buildPortalNear(best ? best[0] : tx, best ? best[2] : tz));
+    }
+  });
+  if (hasAnchor && target === 'nether' && from === 'overworld') return portalPlan('nether', 16, Math.floor(anchor[0]), Math.floor(anchor[2]), 70);
+  if (hasAnchor && target === 'overworld' && from === 'nether') return portalPlan('overworld', 128, Math.floor(anchor[0]), Math.floor(anchor[2]), 80);
+  if (target === 'end') return {
+    pos: [100.5, 49, 0.5],
+    place: () => {
+      const w = g.world;
+      for (let x = 98; x <= 102; x++) for (let z = -2; z <= 2; z++) {
+        w.setBlock(x, 48, z, 28, 0, 0);
+        for (let y = 49; y <= 51; y++) w.setBlock(x, y, z, 0, 0, 0);
+      }
+      p.pos = [100.5, 49, 0.5];
+      p.prev = [...p.pos];
+      p.yaw = Math.PI / 2;
+    }
+  };
+  if (target === 'nether' && from === 'overworld') {
+    const tx = Math.floor(p.pos[0] / 8),
+      tz = Math.floor(p.pos[2] / 8);
+    return {
+      pos: [tx + 0.5, 70, tz + 0.5],
+      place: () => {
+        const w = g.world,
+          list = (m.portals && m.portals.nether) || [];
+        let best = null,
+          bd = 1e9;
+        for (const q of list) {
+          const d = Math.hypot(q[0] - tx, q[2] - tz);
+          if (d < 16 && d < bd) { bd = d; best = q; }
+        }
+        if (best && w.getBlock(best[0], best[1], best[2]) === 170) g.placeAtPortal(best);
+        else {
+          g.placeAtPortal(g.buildPortalNear(best ? best[0] : tx, best ? best[2] : tz));
+        }
+      }
+    };
+  }
+  if (target === 'overworld' && from === 'nether') {
+    const tx = Math.floor(p.pos[0] * 8),
+      tz = Math.floor(p.pos[2] * 8);
+    return {
+      pos: [tx + 0.5, 80, tz + 0.5],
+      place: () => {
+        const w = g.world,
+          list = (m.portals && m.portals.overworld) || [];
+        let best = null,
+          bd = 1e9;
+        for (const q of list) {
+          const d = Math.hypot(q[0] - tx, q[2] - tz);
+          if (d < 128 && d < bd) { bd = d; best = q; }
+        }
+        if (best && w.getBlock(best[0], best[1], best[2]) === 170) g.placeAtPortal(best);
+        else {
+          g.placeAtPortal(g.buildPortalNear(best ? best[0] : tx, best ? best[2] : tz));
+        }
+      }
+    };
+  }
+  if (target === 'overworld') {
+    const s = p.spawn || m.spawn || [0, 80, 0];
+    return {
+      pos: [s[0] + 0.5, s[1], s[2] + 0.5],
+      place: () => {
+        p.respawnGround = true;
+        try { if (g.respawnSettle) g.respawnSettle(); } catch (e) {}
+      }
+    };
+  }
+  return null;
+}
+
 class LocalGuest {
   constructor(g, code, name) {
     this.g = g;
@@ -1107,6 +1296,9 @@ class LocalGuest {
     this.outBlocks = [];
     this.admin = false;
     this.state = 'connecting';
+    this.dimPending = null;
+    this.pendingDim = null;
+    this.players = [];
   }
   join() {
     return new Promise((res, rej) => {
@@ -1216,7 +1408,7 @@ class LocalGuest {
       for (const [id, info] of this.reqInfo) {
         if (!this.reqs.has(id)) continue;
         if (this.pieces) this.pieces.delete(id);
-        this.send({ t: 'chunk', id, cx: info.cx, cz: info.cz });
+        this.send({ t: 'chunk', id, cx: info.cx, cz: info.cz, dim: info.dim || this.g.dim });
       }
     }
     if (this.state === 'connecting') {
@@ -1272,6 +1464,14 @@ class LocalGuest {
   async onWelcome(m) {
     const g = this.g,
       id = 'p2p~' + this.code;
+    this.players = Array.isArray(m.players) ? m.players.slice() : [];
+    const startDim = ['overworld', 'nether', 'end'].includes(m.dim) ? m.dim : 'overworld';
+    const dims = {
+      overworld: { blockEntities: {}, mobs: [] },
+      nether: { blockEntities: {}, mobs: [] },
+      end: { blockEntities: {}, mobs: [] }
+    };
+    dims[startDim].blockEntities = Object.fromEntries(this.wbes || []);
     this.meta = {
       id,
       name: m.name + '（本地房间）',
@@ -1279,9 +1479,7 @@ class LocalGuest {
       gen: m.gen || 2,
       mode: m.mode,
       flat: !!m.flat,
-      ...(m.flatClassic ? {
-        flatClassic: true
-      } : {}),
+      ...(m.flatClassic ? { flatClassic: true } : {}),
       structures: m.structures !== false,
       difficulty: m.difficulty,
       hardcore: m.hardcore,
@@ -1289,14 +1487,11 @@ class LocalGuest {
       time: m.time,
       weather: m.weather,
       rainTarget: m.rain,
+      dim: startDim,
       spawn: m.spawn,
       tutorial: -1,
-      dims: {
-        overworld: {
-          blockEntities: Object.fromEntries(this.wbes || []),
-          mobs: []
-        }
-      },
+      dims,
+      end: { dragonKilled: false, dragonSpawned: false, credits: false, podium2: true },
       player: m.saved || null,
       created: Date.now(),
       lastPlayed: Date.now()
@@ -1375,7 +1570,8 @@ class LocalGuest {
           if (!w || g.worldMeta !== this.meta) break;
           p2pBlocks.applying++;
           try {
-            for (const [x, y, z, id, meta, wl] of m.list) {
+            for (const [x, y, z, id, meta, wl, dm] of m.list) {
+              if (dm && dm !== g.dim) continue;
               const k = ckey(x >> 4, z >> 4);
               this.keys.add(k);
               if (w.savedIndex) w.savedIndex.add(k);
@@ -1390,6 +1586,7 @@ class LocalGuest {
           break;
         }
       case 'be':
+        if (m.dim && m.dim !== g.dim) break;
         if (beKey(m.k) && m.data) {
           const be = g.blockEntities.get(m.k);
           if (be) {
@@ -1490,7 +1687,10 @@ class LocalGuest {
             }
             g.ui.message('房主清除了你的部分背包物品', '#55FF55');
           } else if (m.a === 'kill') {
-            try { p.hurt(1e9, { type: 'outOfWorld' }); } catch (e) { try { p.hurt(20, { type: 'generic' }); } catch (e2) {} }
+            try {
+              if (g.mode === 'creative' || g.mode === 'spectator') { p.health = 0; p.die({ type: 'void' }); }
+              else p.hurt(1e9, { type: 'outOfWorld' });
+            } catch (e) { try { p.hurt(20, { type: 'generic' }); } catch (e2) {} }
           }
           break;
         }
@@ -1501,6 +1701,18 @@ class LocalGuest {
         Marks.add(String(m.name).slice(0, 16), (m.pos || []).map(v => v | 0));
         g.ui.message(`${m.name} 标记了一个位置`, '#FFD24A');
         break;
+      case 'dim':
+        {
+          const target = ['overworld', 'nether', 'end'].includes(m.dim) ? m.dim : null;
+          if (!target) break;
+          if (g.state !== 'play') {
+            this.pendingDim = target;
+            this.pendingAnchor = m.anchor;
+            break;
+          }
+          this.switchDim(target, m.anchor).catch(e => console.warn('p2p dim', e));
+          break;
+        }
       case 'kicked':
         this.lost(m.reason || '房主请你离开了房间');
         break;
@@ -1625,6 +1837,7 @@ class LocalGuest {
     if (!p) return;
     this.send({
       t: 'state',
+      dim: g.dim,
       pos: p.pos.map(v => +v.toFixed(2)),
       yaw: +p.yaw.toFixed(3),
       pitch: +p.pitch.toFixed(3),
@@ -1655,6 +1868,7 @@ class LocalGuest {
         inv: p.inv.slots,
         sel: p.inv.sel,
         flying: p.flying,
+        dim: g.dim,
         effects: []
       }
     });
@@ -1702,22 +1916,60 @@ class LocalGuest {
         this.send({
           t: 'be',
           k,
-          data: JSON.parse(j)
+          data: JSON.parse(j),
+          dim: g.dim
         });
       }
     }
+  }
+  // 房间整体切换维度：清掉旧维度的同步状态，再按原来的 changeDimension 切到目标维度
+  switchDim(target, anchor) {
+    const g = this.g,
+      cd = this._changeDimension;
+    if (anchor === undefined && this._nextAnchor !== undefined) { anchor = this._nextAnchor; this._nextAnchor = undefined; }
+    if (!cd || !['overworld', 'nether', 'end'].includes(target) || g.dim === target) {
+      if (g.dim === target && this.dimPending && this.dimPending.target === target) this.dimPending = null;
+      return Promise.resolve();
+    }
+    if (g.state !== 'play') {
+      this.pendingDim = target;
+      this.pendingAnchor = anchor;
+      return Promise.resolve();
+    }
+    const pending = this.dimPending && this.dimPending.target === target ? this.dimPending : null;
+    this.dimPending = null;
+    let plan;
+    if (Array.isArray(anchor) && anchor.slice(0, 3).every(Number.isFinite)) plan = guestDimPlan(g, target, anchor);
+    else plan = pending || guestDimPlan(g, target);
+    if (!plan) return Promise.resolve();
+    // 旧维度里还没回完的区块请求和方块改动都作废，免得落到新维度
+    for (const [id, res] of this.reqs) { try { res(null); } catch (e) {} }
+    this.reqs.clear();
+    this.reqInfo.clear();
+    if (this.pieces) this.pieces.clear();
+    this.eParts = null;
+    this.outBlocks.length = 0;
+    for (const [id, e] of this.mirrors) e.dead = true;
+    this.mirrors.clear();
+    this.picks.clear();
+    this.beSnap.clear();
+    if (Array.isArray(g.entities)) for (let i = g.entities.length - 1; i >= 0; i--) if (g.entities[i] && g.entities[i].p2pMirror) g.entities.splice(i, 1);
+    this.needDimReady = true;
+    return cd.call(g, target, plan.pos, plan.place);
   }
   // a chunk the host's world changed: read from the host
   requestChunk(cx, cz) {
     return new Promise(res => {
       const id = this.nextReq++;
       this.reqs.set(id, res);
-      this.reqInfo.set(id, { cx, cz });
+      const dim = this.g.dim;
+      this.reqInfo.set(id, { cx, cz, dim });
       if (!this.send({
         t: 'chunk',
         id,
         cx,
-        cz
+        cz,
+        dim
       })) {
         this.reqs.delete(id);
         this.reqInfo.delete(id);
@@ -1751,7 +2003,7 @@ class LocalGuest {
     if (!isP2P(id)) return ck(id);
     const G = game.p2pGuest,
       out = new Set();
-    if (G && !id.includes('~nether') && !/~end$/.test(id.replace(/^p2p~/, ''))) for (const k of G.keys) out.add(k);
+    if (G) for (const k of G.keys) out.add(k);
     return Promise.resolve(out);
   };
   DB.getChunk = (id, cx, cz) => isP2P(id) ? game.p2pGuest ? game.p2pGuest.requestChunk(cx, cz) : Promise.resolve(undefined) : gc(id, cx, cz);
@@ -1765,7 +2017,7 @@ class LocalGuest {
     const id = w.getBlock(x, y, z),
       meta = w.getMeta(x, y, z),
       wl = w.isWaterlogged(x, y, z) ? 1 : 0;
-    if (g.p2pHost) g.p2pHost.onBlock(x, y, z, id, meta, wl);else if (g.p2pGuest && !p2pBlocks.applying && g.p2pGuest.state === 'joined') g.p2pGuest.outBlocks.push([x, y, z, id, meta, wl]);
+    if (g.p2pHost) g.p2pHost.onBlock(x, y, z, id, meta, wl, g.dim);else if (g.p2pGuest && !p2pBlocks.applying && g.p2pGuest.state === 'joined') g.p2pGuest.outBlocks.push([x, y, z, id, meta, wl, g.dim]);
   };
   World.prototype.setBlock = function (x, y, z, ...a) {
     const r = sb.call(this, x, y, z, ...a);
@@ -1789,6 +2041,7 @@ class LocalGuest {
     if (this.p2pGuest && this.p2pGuest.state === 'joined' && stack && stack.count > 0) {
       this.p2pGuest.send({
         t: 'drop',
+        dim: this.dim,
         stack: {
           ...stack
         },
@@ -1836,6 +2089,16 @@ class LocalGuest {
     tick.call(this);
     // 本地房间：打开暂停菜单（pauses 为真）时房主世界真正暂停，不再后台 tick / 发状态
     if (this.p2pHost && this.state === 'play' && !(sc && sc.pauses && sc === this.ui.screen)) this.guard('p2p host', () => this.p2pHost.tick());
+    if (this.p2pGuest && this.state === 'play' && this.p2pGuest.pendingDim) {
+      const d = this.p2pGuest.pendingDim, an = this.p2pGuest.pendingAnchor;
+      this.p2pGuest.pendingDim = null;
+      this.p2pGuest.pendingAnchor = undefined;
+      this.guard('p2p guest dim', () => this.p2pGuest.switchDim(d, an));
+    }
+    if (this.p2pGuest && this.state === 'play' && this.p2pGuest.needDimReady) {
+      this.p2pGuest.needDimReady = false;
+      this.p2pGuest.send({ t: 'dimready', dim: this.dim });
+    }
   };
   // chat: a guest's goes to the host; the host's (not commands) to the guests
   const rc = runCommand;
@@ -1888,16 +2151,25 @@ class LocalGuest {
     }
     return mp.call(this, g);
   };
-  // other dimensions: guests stay in the overworld, and the host stays with them
+  // 本地房间的其他维度：整个房间一起走（房主是权威，切换完成后广播给所有客人一起切到同一维度）
   const cd = Game.prototype.changeDimension;
+  LocalGuest.prototype._changeDimension = cd;
   Game.prototype.changeDimension = function (...a) {
+    const target = a[0];
+    if (!['overworld', 'nether', 'end'].includes(target)) return cd.apply(this, a);
     if (this.p2pGuest) {
-      this.ui.pinMessage('本地房间里客人暂时不能去其他维度', 3000, '#FF8080');
-      return;
+      if (this.state !== 'play' || this.p2pGuest.state !== 'joined') return Promise.resolve();
+      this.p2pGuest.dimPending = { target, pos: Array.isArray(a[1]) ? [...a[1]] : a[1], place: a[2] };
+      this.p2pGuest.send({ t: 'dimreq', dim: target });
+      this.ui.pinMessage('正在请房主一起前往' + (target === 'nether' ? '下界' : target === 'end' ? '末地' : '主世界') + '…', 2500, '#55FF55');
+      return Promise.resolve();
     }
-    if (this.p2pHost && this.p2pHost.peers.size) {
-      this.ui.pinMessage('房间里有朋友时不能去其他维度（先关掉本地房间）', 3000, '#FF8080');
-      return;
+    if (this.p2pHost && this.p2pHost.peers.size && this.state === 'play') {
+      const res = cd.apply(this, a);
+      Promise.resolve(res).then(() => {
+        if (this.p2pHost) this.p2pHost.onHostDim(target);
+      });
+      return res;
     }
     return cd.apply(this, a);
   };
