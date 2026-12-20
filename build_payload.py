@@ -733,6 +733,14 @@ def main():
                     patched += 1
         chunks.append(text)
     new_html = "".join(chunks)
+    # 修复离线包 worldgen worker：__SRCS 的键带 js/ 前缀，__makeGenWorker 原来按裸文件名取导致一个模块都没取到
+    _gw_old = '["worldgen_data.js", "blockdata.js", "modapi.js", "worldgen.js", "structures_data.js", "structgen.js", "structtypes.js", "mods/tconstruct/data.js"'
+    _gw_new = '["js/worldgen_data.js", "js/blockdata.js", "js/modapi.js", "js/worldgen.js", "js/structures_data.js", "js/structgen.js", "js/structtypes.js", "mods/tconstruct/data.js"'
+    if _gw_old in new_html:
+        new_html = new_html.replace(_gw_old, _gw_new)
+        print("修补 worldgen worker 的 __SRCS 键前缀（js/）")
+    else:
+        print("警告：没找到 worldgen worker 的源列表")
 
     print(f"外壳品牌名替换: {old_replaced} 处（跳过 base64 内 {old_skipped} 处）")
     # 模板尾部「原版注入版」的小脚本把 RoomService.base 写死成旧官方服务器（xz.honghemc.cn:8443）：
