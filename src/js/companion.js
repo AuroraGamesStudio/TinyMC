@@ -146,35 +146,22 @@ const Companion = {
     if (!this.ready || g.settings.aiQuick === false || !this.on(g)) return false;
     return text === undefined || !(g.net && g.net.room) || String(text).includes(this.name);
   },
-  // 对话：走 B站 Toy SDK 内置 AI（toy.llmChat，作者在发布后台「AI 接口」托管；B站登录授权，无 API Key 下发）
+  // 对话：走自建服务器的 DeepSeek 官方 API（key 只存在服务器上，由管理员在「共用密钥…」界面修改）
   async chat(g, payload) {
-    let toySupported = false;
-    try { toySupported = typeof Toy !== 'undefined' && !!Toy.llmReady && typeof Toy.llmSupported === 'function' && await Toy.llmSupported(); } catch (e) { toySupported = false; }
-    if (!toySupported || typeof Toy.llmChat !== 'function') throw new ToyError('unsupported', '当前环境暂不支持 AI 对话');
-    const prep = await Account.api('/api/ai/prepare', payload || {});
-    if (prep && prep.limitReply) return { reply: prep.limitReply, left: 0, freeLeft: 0 };
-    if (!prep || !prep.ok || !Array.isArray(prep.messages)) throw new Error(prep && prep.error || '准备对话失败');
-    // Toy SDK 会审核传入的全部消息；不通过会抛 content_rejected（带 error.message，可直接展示）
-    const r = await Toy.llmChat({ messages: prep.messages, maxTokens: 260, temperature: 0.85 });
-    const reply = String(r && r.content || '').trim();
+    const r = await Account.api('/api/ai/chat', payload || {});
+    if (r && r.limitReply) return { reply: r.limitReply, left: 0, freeLeft: 0 };
+    const reply = String(r && r.reply || '').trim();
     if (!reply) throw new Error('大肥鱼没有说话');
-    let left = Math.max(0, (prep.left | 0) - 1);
-    try {
-      const u = await Account.api('/api/ai/used', {});
-      if (u && u.left !== undefined) left = u.left;
-    } catch (e) {}
-    return { reply: reply.slice(0, 400), left, freeLeft: left };
+    return {
+      reply: reply.slice(0, 400),
+      left: r && r.left,
+      freeLeft: r && r.freeLeft !== undefined ? r.freeLeft : r && r.left,
+      actions: r && r.actions
+    };
   },
   llmError(e) {
-    const code = String((e && (e.llmCode || e.type)) || '');
-    if (e && e.type === 'unsupported') return e.message || '当前环境暂不支持 AI 对话';
-    // Toy SDK 文档：LlmError.message 是可直接展示给玩家的提示
-    if (e && e.message) return e.message;
-    if (code === 'not_logged_in' || code === 'not_login') return '登录后才能和我聊天';
-    if (code === 'no_credential' || code === 'no_permission') return '作者还没有开放 AI 接口';
-    if (code === 'content_rejected') return '这句话没有通过内容审核，换个说法吧';
-    if (code === 'rate_limited' || code === 'vendor_rate_limited') return '说得太快啦，稍后再试';
-    if (code === 'up_quota_exceeded' || code === 'insufficient_quota') return '今天聊得够多啦，明天再来找' + this.name + '吧';
+    const msg = e && e.message ? String(e.message) : '';
+    if (msg) return msg;
     return '大肥鱼暂时联系不上，等会儿再试试';
   },
   // quiet: a reaction of its own (to a command) - a refusal (too fast, no money) isn't shown
@@ -800,7 +787,7 @@ class CompanionSharedScreen extends FormScreen {
       cx = u.w / 2,
       a = Companion.status && Companion.status.admin || {};
     this.fields = {};
-    this.addField('key', cx - 150, 94, 300, a.sharedTail ? `共用密钥（已设置：sk-…${a.sharedTail}，粘贴新的可以替换）` : '共用密钥（以 sk- 开头）', 140, v => v.trim());
+    this.addField('key', cx - 150, 94, 300, a.sharedTail ? `DeepSeek 密钥（已设置：sk-…${a.sharedTail}，粘贴新的可以替换）` : 'DeepSeek 官方密钥（以 sk- 开头）', 140, v => v.trim());
     this.widgets = [{
       x: cx - 150,
       y: 118,
@@ -881,7 +868,7 @@ class CompanionSharedScreen extends FormScreen {
       cx = ui.w / 2,
       a = Companion.status && Companion.status.admin || {};
     this.drawFields(ui);
-    Font.center(c, fitText('全服玩家都用这个密钥和' + Companion.name + '聊天（费用从这个账户扣，只存在服务器上）', ui.w - 8), cx, 36, '#A0A0A0');
+    Font.center(c, fitText('全服玩家都用这个密钥和' + Companion.name + '聊天（DeepSeek 官方 API，费用从这个账户扣，密钥只存在服务器上）', ui.w - 8), cx, 36, '#A0A0A0');
     Font.center(c, fitText(`今天已花 ${(_a$yuan = a.yuan) !== null && _a$yuan !== void 0 ? _a$yuan : 0} 元 / 每天上限 ${(_a$budget = a.budget) !== null && _a$budget !== void 0 ? _a$budget : '?'} 元，共 ${(_a$lines = a.lines) !== null && _a$lines !== void 0 ? _a$lines : 0} 句；这个小时 ${(_a$hourYuan = a.hourYuan) !== null && _a$hourYuan !== void 0 ? _a$hourYuan : 0} / ${(_a$hourBudget = a.hourBudget) !== null && _a$hourBudget !== void 0 ? _a$hourBudget : '?'} 元`, ui.w - 8), cx, 50, '#FFD24A');
     Font.center(c, fitText(`每天：每人 ${(_a$perDay = a.perDay) !== null && _a$perDay !== void 0 ? _a$perDay : 30} 句（每分钟 ${(_a$perMinute = a.perMinute) !== null && _a$perMinute !== void 0 ? _a$perMinute : 4} 句）、每个地址 ${(_a$perIp = a.perIp) !== null && _a$perIp !== void 0 ? _a$perIp : 60} 句、每个网段 ${(_a$perNet = a.perNet) !== null && _a$perNet !== void 0 ? _a$perNet : 300} 句`, ui.w - 8), cx, 64, '#A0A0A0');
     if (a.stopped) Font.center(c, fitText('今天有 ' + a.stopped + ' 个账号一直让' + Companion.name + '做别的事（写代码、翻译等），免费聊天已暂停', ui.w - 8), cx, 168, '#FF8080');
