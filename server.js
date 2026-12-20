@@ -670,26 +670,37 @@ function binary(res, code, buf) {
 }
 
 // ---- Toy 内嵌地址（给 catmeowgo.top/mc 页面用）----
-// 访问密码已删除后，B 站 Toy 外壳页（www.bilibili.com/toy/newtinymc/index.html）的 iframe
-// 直接指向 www.bilibilitoy.com/toy/newtinymc/<id>-v<ver>/index.html（不再带 _tk）。
-// 这里直接抓公开外壳页，解析其中的 iframe 地址；不再走 /toy/verify 密码校验。
-const TOY_EMBED = { slug: 'newtinymc', cache: { url: '', at: 0 } };
+// B 站的 Toy 外壳页（www.bilibili.com/toy/nowtinymc）被 iframe 嵌入时会强制跳回顶层；
+// 真正的游戏页在 www.bilibilitoy.com/toy/nowtinymc/index.html?_tk=...，只要求必须被 iframe 嵌入。
+// 这个 _tk 链接需要先用访问密码过 B 站的 /toy/verify，所以放在服务器上换（Cloudflare 的 IP 会被 412 风控）。
+const TOY_EMBED = { slug: 'nowtinymc', password: 'catmeowgo', cache: { url: '', at: 0 } };
 async function mintToyToken() {
   const now = Date.now();
-  if (TOY_EMBED.cache.url && now - TOY_EMBED.cache.at < 30000) return TOY_EMBED.cache.url;
+  if (TOY_EMBED.cache.url && now - TOY_EMBED.cache.at < 60000) return TOY_EMBED.cache.url;
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
-  const page = 'https://www.bilibili.com/toy/' + TOY_EMBED.slug + '/index.html';
+  const slug = TOY_EMBED.slug;
+  const page = 'https://www.bilibili.com/toy/' + slug + '/index.html';
   let lastErr = null;
   try {
-    const sr = await fetch(page, {
-      headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml', 'Referer': 'https://www.bilibili.com/toy/' },
+    const vr = await fetch('https://www.bilibili.com/toy/verify', {
+      method: 'POST',
+      headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Referer: page, Origin: 'https://www.bilibili.com' },
+      body: 'slug=' + encodeURIComponent(slug) + '&password=' + encodeURIComponent(TOY_EMBED.password),
       signal: AbortSignal.timeout(8000)
     });
+    const vt = await vr.text();
+    let vok = false;
+    try { const j = JSON.parse(vt); vok = !!(j && ((j.data && j.data.ok) || j.ok) && (j.code === 0 || j.code === undefined)); } catch (e) {}
+    if (!vok) throw new Error('verify failed ' + vr.status + ' ' + vt.slice(0, 120));
+    const setc = typeof vr.headers.getSetCookie === 'function' ? vr.headers.getSetCookie() : [];
+    const cookie = setc.map(c => c.split(';')[0]).join('; ');
+    const sr = await fetch(page, { headers: { 'User-Agent': UA, Referer: page, Cookie: cookie }, signal: AbortSignal.timeout(8000) });
     const html = await sr.text();
-    let m = html.match(/<iframe[^>]+src=["'](https:\/\/www\.bilibilitoy\.com\/toy\/newtinymc\/[^"']+)["']/i);
-    if (!m) m = html.match(/(https:\/\/www\.bilibilitoy\.com\/toy\/newtinymc\/[^\s"'<>\\]+)/i);
-    if (!m) throw new Error('iframe not found (status ' + sr.status + ', len ' + html.length + ')');
-    const u = m[1].replace(/&amp;/g, '&');
+    let m = html.match(/<iframe[^>]+src=["'](https:\/\/www\.bilibilitoy\.com\/toy\/[^"']+\?_tk=[^"']+)["']/i);
+    if (!m) m = html.match(new RegExp('https://www\\.bilibilitoy\\.com/toy/' + slug + '/[^"\\s\'<>]+\\?_tk=[^"\\s\'<>]+'));
+    if (!m) throw new Error('token not found (status ' + sr.status + ', len ' + html.length + ')');
+    const u = (m[1] || m[0]).replace(/&amp;/g, '&');
+    if (!u.startsWith('https://www.bilibilitoy.com/toy/' + slug + '/')) throw new Error('unexpected toy url');
     TOY_EMBED.cache = { url: u, at: now };
     return u;
   } catch (e) { lastErr = e; }
