@@ -34,13 +34,24 @@
 </script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<script>
+/* 横屏判定以实际宽高为准，平板 4:3 横屏不会被误判成竖屏 */
+(function () {
+  function fixOrient() {
+    try { document.documentElement.classList.toggle('is-portrait', window.innerHeight > window.innerWidth); } catch (e) {}
+  }
+  fixOrient();
+  window.addEventListener('resize', fixOrient);
+  window.addEventListener('orientationchange', function () { setTimeout(fixOrient, 120); });
+})();
+</script>
 <meta name="theme-color" content="#0b1220">
 <title>TinyMC</title>
 <!-- 这一版不再加载 B站 Toy SDK：游戏是纯网页版，不需要任何 B站 接口 -->
 <style>
   :root{
-    --bg:#0b1220; --fg:#e6edf3; --dim:#8fa6bb; --line:#1b2b40;
-    --accent:#4dd0e1; --accent2:#3aa6e0; --gold:#ffd24a;
+    --bg:#080f1c; --fg:#eaf6fb; --dim:#8fa6bb; --line:#1b2b40;
+    --accent:#4dd0e1; --accent2:#3aa6e0; --cyan:#a8f0f8; --gold:#ffd24a; --ink:#0c1828;
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%}
@@ -49,139 +60,157 @@
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
     -webkit-tap-highlight-color:transparent; -webkit-user-select:none; user-select:none;
   }
-  #bg{position:fixed;inset:0;background:
-    radial-gradient(120% 90% at 50% -15%, #16324d 0%, #0b1220 58%, #05080e 100%)}
-  #bg::before{content:"";position:absolute;inset:0;opacity:.55;
+  #bg{position:fixed;inset:0;overflow:hidden;background:
+    radial-gradient(120% 95% at 50% -18%, #1a4264 0%, #0b1729 48%, #05080e 100%)}
+  #bg .grid{position:absolute;inset:0;opacity:.55;
     background-image:
-      linear-gradient(rgba(77,208,225,.055) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(77,208,225,.055) 1px, transparent 1px);
-    background-size:34px 34px;
-    -webkit-mask-image:radial-gradient(75% 65% at 50% 45%, #000 25%, transparent 100%);
-    mask-image:radial-gradient(75% 65% at 50% 45%, #000 25%, transparent 100%)}
-  #bg::after{content:"";position:absolute;inset:auto 0 0 0;height:38vh;
-    background:linear-gradient(180deg, transparent, rgba(0,0,0,.45))}
+      linear-gradient(rgba(77,208,225,.065) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(77,208,225,.065) 1px, transparent 1px);
+    background-size:32px 32px;
+    -webkit-mask-image:radial-gradient(78% 72% at 50% 45%, #000 20%, transparent 100%);
+    mask-image:radial-gradient(78% 72% at 50% 45%, #000 20%, transparent 100%)}
+  #bg .orb{position:absolute;border-radius:50%;filter:blur(68px);pointer-events:none}
+  #bg .o1{width:42vw;height:42vw;left:-10vw;top:-16vw;background:rgba(58,166,224,.18);animation:drift1 12s ease-in-out infinite alternate}
+  #bg .o2{width:36vw;height:36vw;right:-8vw;bottom:-16vw;background:rgba(77,208,225,.13);animation:drift2 15s ease-in-out infinite alternate}
+  #bg .vig{position:absolute;inset:0;background:radial-gradient(90% 90% at 50% 50%, transparent 52%, rgba(0,0,0,.55) 100%),linear-gradient(180deg,transparent 55%,rgba(0,0,0,.45) 100%)}
   #app{
-    position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
-    justify-content:center;gap:16px;padding:28px 22px calc(28px + env(safe-area-inset-bottom));
-    text-align:center;z-index:1
+    position:fixed;inset:0;display:flex;flex-direction:row;align-items:center;justify-content:center;
+    gap:clamp(22px,5.5vw,72px);text-align:left;z-index:2;
+    padding:calc(18px + env(safe-area-inset-top)) calc(46px + env(safe-area-inset-right))
+            calc(18px + env(safe-area-inset-bottom)) calc(46px + env(safe-area-inset-left));
   }
+  #brand{max-width:46vw;flex:0 0 auto;animation:rise .7s cubic-bezier(.2,.7,.3,1) both}
+  .badge{display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border-radius:99px;
+    border:1px solid rgba(77,208,225,.28);background:rgba(77,208,225,.08);
+    font-size:10.5px;font-weight:700;letter-spacing:.2em;color:#9fe3ee;margin-bottom:12px}
+  .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 9px var(--accent);animation:pulse 1.5s ease-in-out infinite}
   .logo{
-    font:800 clamp(38px,12.5vw,68px)/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    letter-spacing:.06em;
-    background:linear-gradient(180deg,#ffffff 8%,#b9eef8 52%,#3fa8cf 100%);
+    font:800 clamp(40px,7.4vw,78px)/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    letter-spacing:.03em;
+    background:linear-gradient(180deg,#ffffff 6%,#d6f7ff 46%,#48b6dc 100%);
     -webkit-background-clip:text;background-clip:text;color:transparent;
-    filter:drop-shadow(0 8px 22px rgba(77,208,225,.28));
-    animation:rise .7s cubic-bezier(.2,.7,.3,1) both;
+    filter:drop-shadow(0 10px 26px rgba(77,208,225,.32));
+    padding-bottom:4px;
   }
-  .tagline{
-    margin-top:10px;font-size:12.5px;letter-spacing:.34em;text-indent:.34em;
-    color:var(--dim);text-transform:uppercase;
-    animation:rise .7s .06s cubic-bezier(.2,.7,.3,1) both;
+  .tagline{margin-top:8px;font-size:clamp(13px,2.2vw,18px);font-weight:700;color:var(--gold);
+    letter-spacing:.06em;text-shadow:0 2px 10px rgba(0,0,0,.55);transform:rotate(-2.4deg);transform-origin:left center;display:inline-block}
+  .accent{width:48px;height:3px;border-radius:99px;margin-top:14px;background:linear-gradient(90deg,var(--accent),rgba(77,208,225,0))}
+  .chips{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+  .chips span{font-size:11px;padding:4px 10px;border-radius:99px;color:#b9d8e6;
+    background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.08)}
+  #panel{width:min(46vw,430px);flex:0 1 auto;animation:rise .7s .07s cubic-bezier(.2,.7,.3,1) both}
+  .glass{
+    position:relative;padding:18px 20px 17px;border-radius:16px;
+    background:linear-gradient(180deg,rgba(14,30,50,.72),rgba(8,17,30,.62));
+    border:1px solid rgba(77,208,225,.18);
+    box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   }
+  .phaseRow{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .phaseRow .left{display:flex;align-items:center;gap:8px;min-width:0}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px rgba(77,208,225,.8);animation:pulse 1.5s ease-in-out infinite;flex:0 0 auto}
+  #phase{font-size:13px;font-weight:600;color:#d7f1f8;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #pct{font:800 25px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#a8f0f8;
+    font-variant-numeric:tabular-nums;text-shadow:0 0 18px rgba(77,208,225,.25)}
   .meter{
-    position:relative;margin-top:14px;width:min(380px,80vw);height:8px;border-radius:99px;
-    background:#101d2e;overflow:hidden;
-    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06), 0 10px 26px rgba(0,0,0,.35)
+    position:relative;margin-top:12px;width:100%;height:9px;border-radius:99px;
+    background:#091422;overflow:hidden;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),inset 0 2px 5px rgba(0,0,0,.65)
   }
   .meter>i{
     display:block;height:100%;width:0;border-radius:99px;
     background:linear-gradient(90deg,#2f8fd0,#4dd0e1 62%,#a8f0f8);
-    box-shadow:0 0 14px rgba(77,208,225,.55);
-    transition:width .25s ease
+    box-shadow:0 0 16px rgba(77,208,225,.55);
+    transition:width .22s ease;
   }
   .meter.busy>i{
-    background-image:linear-gradient(100deg,#2f8fd0 0%,#4dd0e1 40%,#d8fbff 50%,#4dd0e1 60%,#2f8fd0 100%);
-    background-size:220% 100%;
-    animation:flow .9s linear infinite
+    background-image:linear-gradient(100deg,#2f8fd0 0%,#4dd0e1 40%,#e4fdff 50%,#4dd0e1 60%,#2f8fd0 100%);
+    background-size:220% 100%;animation:flow .9s linear infinite
   }
-  .meta{
-    width:min(380px,80vw);display:flex;align-items:baseline;justify-content:space-between;
-    gap:12px;font-size:12.5px;color:var(--dim);letter-spacing:.02em
-  }
-  .meta b{font-weight:600;color:#cfe9f2;font-variant-numeric:tabular-nums}
-  #pct{font-variant-numeric:tabular-nums;color:#9fe3ee}
   .tip{
-    margin:6px 0 0;min-height:2.6em;max-width:min(420px,86vw);
-    font-size:12.5px;line-height:1.6;color:#7d93a8;
+    margin:12px 0 0;min-height:2.9em;font-size:12px;line-height:1.55;color:#8da6ba;
     transition:opacity .35s ease;opacity:1
   }
   .tip.fade{opacity:0}
   #slow{
-    font-size:12px;color:#c9a55e;background:rgba(255,210,74,.07);
-    border:1px solid rgba(255,210,74,.18);border-radius:99px;padding:5px 12px
+    margin-top:9px;display:inline-block;font-size:11px;color:#d9b96a;background:rgba(255,210,74,.07);
+    border:1px solid rgba(255,210,74,.18);border-radius:99px;padding:4px 11px
   }
-  .err{display:none;max-width:min(440px,88vw);padding:18px 20px;border-radius:14px;
-    background:rgba(60,20,24,.5);border:1px solid rgba(255,120,120,.28);backdrop-filter:blur(6px)}
-  .err h2{margin:0 0 8px;font-size:16px;color:#ff9e9e;font-weight:600}
-  .err p{margin:0;font-size:13px;line-height:1.7;color:#e7c9c9;word-break:break-word}
+  #slow[hidden]{display:none}
+  .err{display:none;margin-top:10px;padding:13px 15px;border-radius:12px;
+    background:rgba(60,20,24,.55);border:1px solid rgba(255,120,120,.28)}
+  .err h2{margin:0 0 6px;font-size:14px;color:#ff9e9e;font-weight:600}
+  .err p{margin:0;font-size:12px;line-height:1.6;color:#e7c9c9;word-break:break-word}
   .err button{
-    margin-top:14px;padding:9px 26px;border-radius:99px;border:1px solid rgba(77,208,225,.5);
-    background:rgba(77,208,225,.12);color:#bff4fb;font-size:13.5px;letter-spacing:.06em;
+    margin-top:11px;padding:7px 22px;border-radius:99px;border:1px solid rgba(77,208,225,.5);
+    background:rgba(77,208,225,.12);color:#bff4fb;font-size:12.5px;letter-spacing:.05em;
     font-family:inherit;cursor:pointer
   }
   .err button:active{transform:translateY(1px)}
   .foot{
-    position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));
-    text-align:center;font-size:11px;color:#5d7186;letter-spacing:.04em;z-index:1
+    position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));
+    text-align:right;font-size:10.5px;color:#5f7890;letter-spacing:.04em;z-index:2
   }
   noscript{display:block;padding:24px;text-align:center;color:#ffb4b4}
-  /* ---- 横屏：整个加载页在页面打开时就是横向的 ---- */
-  #rotate{display:none;position:fixed;inset:0;z-index:50;background:var(--bg);color:var(--fg);
-    flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px}
-  #rotate .phone{width:56px;height:96px;border:3px solid var(--accent);border-radius:12px;
-    animation:tilt 1.6s ease-in-out infinite}
-  #rotate p{margin:0;font-size:14px;color:var(--dim);letter-spacing:.04em}
-  @keyframes tilt{0%,40%{transform:rotate(0)}70%,100%{transform:rotate(90deg)}}
-  @media (orientation:portrait),(max-aspect-ratio:4/3){
-    #rotate{display:flex}
-    #app,#foot,#bg{display:none !important}
-  }
-  /* 横向布局：左标题 / 右进度，安全区一起让开 */
-  @media (orientation:landscape) and (min-aspect-ratio:4/3){
-    #app{flex-direction:row;justify-content:center;align-items:center;gap:clamp(22px,5vw,64px);
-      padding:calc(14px + env(safe-area-inset-top)) calc(44px + env(safe-area-inset-right))
-              calc(14px + env(safe-area-inset-bottom)) calc(44px + env(safe-area-inset-left));text-align:left}
-    #panel{display:flex;flex-direction:column;align-items:flex-start;gap:10px;
-      width:min(52vw,460px)}
-    #panel .meter,#panel .meta{width:100%}
-    .logo{font-size:clamp(34px,7.4vw,72px)}
-    .tagline{margin-top:6px;font-size:11.5px}
-    .tip{max-width:none;min-height:0;margin-top:2px;text-align:left}
-    .err{max-width:none}
-    .foot{text-align:right;right:calc(16px + env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom))}
-    /* Toy 视频容器左上角有胶囊按钮：标题往下让开一点 */
-    #brand{padding-top:8px}
+  /* 只有真正竖屏（高 > 宽）才提示横过来；平板横屏 safe */
+  #rotate{display:none;position:fixed;inset:0;z-index:50;background:
+    radial-gradient(120% 95% at 50% -18%, #1a4264 0%, #0b1729 48%, #05080e 100%);
+    color:var(--fg);flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
+  #rotate .phone{width:54px;height:92px;border:3px solid var(--accent);border-radius:13px;position:relative;
+    box-shadow:0 0 22px rgba(77,208,225,.25);animation:tilt 1.8s ease-in-out infinite}
+  #rotate .phone::after{content:"";position:absolute;left:50%;bottom:6px;width:14px;height:2px;border-radius:2px;background:var(--accent);transform:translateX(-50%)}
+  #rotate b{font-size:15px;color:#dff8ff;letter-spacing:.05em}
+  #rotate p{margin:0;font-size:12.5px;color:var(--dim);letter-spacing:.04em}
+  html.is-portrait #rotate{display:flex}
+  html.is-portrait #app,html.is-portrait #foot,html.is-portrait #bg{display:none !important}
+  @media (max-height:430px){
+    #app{gap:20px;padding-left:calc(30px + env(safe-area-inset-left));padding-right:calc(30px + env(safe-area-inset-right))}
+    .chips{display:none}
+    .glass{padding:13px 15px 12px}
+    #pct{font-size:21px}
+    .tip{min-height:0;margin-top:8px}
   }
   @keyframes flow{from{background-position:120% 0}to{background-position:-120% 0}}
   @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  @keyframes pulse{0%,100%{opacity:.45}50%{opacity:1}}
+  @keyframes tilt{0%,35%{transform:rotate(0)}65%,100%{transform:rotate(90deg)}}
+  @keyframes drift1{from{transform:translate(0,0)}to{transform:translate(5vw,4vw)}}
+  @keyframes drift2{from{transform:translate(0,0)}to{transform:translate(-4vw,-3vw)}}
   @media (prefers-reduced-motion:reduce){
-    .logo,.tagline{animation:none}
-    .meter.busy>i{animation:none}
-    .meter>i{transition:none}
+    #brand,#panel,#bg .orb,.badge::before,.dot,#rotate .phone{animation:none}
+    .meter.busy>i{animation:none}.meter>i{transition:none}
   }
 </style>
 </head>
 <body>
-<div id="bg"></div>
+<div id="bg"><div class="orb o1"></div><div class="orb o2"></div><div class="grid"></div><div class="vig"></div></div>
 <main id="app">
-  <div id="brand">
+  <section id="brand">
+    <div class="badge">TINYMC · WEB EDITION</div>
     <div class="logo">TinyMC</div>
     <div class="tagline">网页里的 Minecraft</div>
-  </div>
-  <div id="panel">
-  <div class="meter" id="meter" role="progressbar" aria-label="加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="fill"></i></div>
-  <div class="meta"><b id="phase">正在准备</b><span id="pct">0%</span></div>
-  <p class="tip" id="tip">小提示：第一次加载要解压约 50 MB 的页面，稍等一会儿是正常的。</p>
-  <div id="slow" hidden>网络有点慢，仍在继续加载…</div>
-  <div class="err" id="err" role="alert">
-    <h2>加载失败</h2>
-    <p id="errMsg"></p>
-    <button id="retry" type="button">重试</button>
-  </div>
-  </div>
+    <div class="accent"></div>
+    <div class="chips"><span>纯网页运行</span><span>无需安装</span><span>多人联机</span></div>
+  </section>
+  <section id="panel">
+    <div class="glass">
+      <div class="phaseRow">
+        <div class="left"><span class="dot"></span><b id="phase">正在准备</b></div>
+        <span id="pct">0%</span>
+      </div>
+      <div class="meter" id="meter" role="progressbar" aria-label="加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="fill"></i></div>
+      <p class="tip" id="tip">小提示：第一次加载需要解压约 50 MB 的页面，稍等一会儿是正常的。</p>
+      <div id="slow" hidden>网络有点慢，仍在继续加载…</div>
+      <div class="err" id="err" role="alert">
+        <h2>加载失败</h2>
+        <p id="errMsg"></p>
+        <button id="retry" type="button">重试</button>
+      </div>
+    </div>
+  </section>
 </main>
-<div id="rotate"><div class="phone"></div><p>请把手机横过来：TinyMC 是横屏游戏</p></div>
-<div class="foot">非官方 Minecraft 粉丝作品</div>
+<div id="rotate"><div class="phone"></div><b>请把设备横过来</b><p>TinyMC 是横屏游戏</p></div>
+<div class="foot">非官方 Minecraft 粉丝作品 · TinyMC</div>
 <noscript>需要启用 JavaScript 才能加载 TinyMC。</noscript>
 <script>
 (function () {
@@ -192,11 +221,11 @@
   var app = $('app');
 
   var TIPS = [
-    '小提示：第一次加载要解压约 50 MB 的页面，稍等一会儿是正常的。',
+    '小提示：第一次加载需要解压约 50 MB 的页面，稍等一会儿是正常的。',
     '小提示：卡住不动的话，刷新一次往往就好了。',
-    '小提示：手机横过来就好，游戏是横屏的。',
     '小提示：声音和画质都可以在游戏内的设置里调。',
-    '小提示：世界会自动保存在这台设备上。'
+    '小提示：世界会自动保存在这台设备上。',
+    '小提示：多人游戏可以创建本地房间，或用邀请码加入朋友。'
   ];
   var tipIndex = 0;
   setInterval(function () {
@@ -260,9 +289,9 @@
     try {
       setPhase('正在下载资源');
       // 可选分包清单（Cloudflare Pages 单文件 ≤25MB 时把 payload.bin 拆成多份）；没有清单就直接下 payload.bin
-      var partNames = ['payload.bin?v=20261220o'];
+      var partNames = ['payload.bin?v=20261220p'];
       try {
-        var mr = await fetch('payload-parts.json?v=20261220o', { cache: 'no-store' });
+        var mr = await fetch('payload-parts.json?v=20261220p', { cache: 'no-store' });
         if (mr.ok) {
           var mj = await mr.json();
           if (mj && Array.isArray(mj.parts) && mj.parts.length) partNames = mj.parts;

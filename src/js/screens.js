@@ -116,7 +116,8 @@ class LoadingScreen extends MenuScreen {
     super(game, null);
     this.text = text;
     this.blurBg = false;
-    this.bgDirt = true;
+    this.bgDirt = false;
+    this.bgDim = 0;
     this.pauses = false;
     this.queue = null;
   }
@@ -155,29 +156,173 @@ class LoadingScreen extends MenuScreen {
       }
     }];
   }
+  // ---- shared loading look (also used by the HTML boot loader in index.html) ----
+  drawBackdrop(c, W, H) {
+    const g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#1a4264');
+    g.addColorStop(0.48, '#0b1729');
+    g.addColorStop(1, '#05080e');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    try {
+      const r = c.createRadialGradient(W * 0.5, 0, 0, W * 0.5, 0, Math.max(W, H) * 0.8);
+      r.addColorStop(0, 'rgba(77,208,225,0.12)');
+      r.addColorStop(1, 'rgba(77,208,225,0)');
+      c.fillStyle = r;
+      c.fillRect(0, 0, W, H);
+    } catch (e) {}
+    const step = 26;
+    c.strokeStyle = 'rgba(77,208,225,0.055)';
+    c.lineWidth = 1;
+    c.beginPath();
+    for (let x = step; x < W; x += step) { c.moveTo(x + 0.5, 0); c.lineTo(x + 0.5, H); }
+    for (let y = step; y < H; y += step) { c.moveTo(0, y + 0.5); c.lineTo(W, y + 0.5); }
+    c.stroke();
+    const v = c.createLinearGradient(0, H * 0.55, 0, H);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(0,0,0,0.45)');
+    c.fillStyle = v;
+    c.fillRect(0, 0, W, H);
+  }
+  drawText(c, str, x, y, color, scale = 1, anchor = 'left') {
+    c.save();
+    c.translate(Math.round(x), Math.round(y));
+    if (scale !== 1) c.scale(scale, scale);
+    let dx = 0;
+    if (anchor === 'center') dx = -Font.width(str) / 2;else if (anchor === 'right') dx = -Font.width(str);
+    Font.draw(c, String(str), dx, 0, color, true);
+    c.restore();
+  }
+  fit(str, maxW) {
+    str = String(str);
+    if (Font.width(str) <= maxW) return str;
+    let out = '';
+    for (const ch of str) {
+      if (Font.width(out + ch + '…') > maxW) break;
+      out += ch;
+    }
+    return out + '…';
+  }
+  rr(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.lineTo(x + w - r, y);
+    c.arcTo(x + w, y, x + w, y + r, r);
+    c.lineTo(x + w, y + h - r);
+    c.arcTo(x + w, y + h, x + w - r, y + h, r);
+    c.lineTo(x + r, y + h);
+    c.arcTo(x, y + h, x, y + h - r, r);
+    c.lineTo(x, y + r);
+    c.arcTo(x, y, x + r, y, r);
+    c.closePath();
+  }
+  drawBar(c, x, y, w, h, p, now) {
+    c.fillStyle = '#091422';
+    this.rr(c, x, y, w, h, h / 2);
+    c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.08)';
+    c.lineWidth = 1;
+    this.rr(c, x + 0.5, y + 0.5, w - 1, h - 1, (h - 1) / 2);
+    c.stroke();
+    const fw = Math.max(p > 0 ? h : 0, Math.floor(w * p));
+    if (fw > 0) {
+      c.save();
+      this.rr(c, x, y, w, h, h / 2);
+      c.clip();
+      const g = c.createLinearGradient(x, 0, x + w, 0);
+      g.addColorStop(0, '#2f8fd0');
+      g.addColorStop(0.62, '#4dd0e1');
+      g.addColorStop(1, '#a8f0f8');
+      c.fillStyle = g;
+      c.fillRect(x, y, fw, h);
+      if (p < 1) {
+        const sx = x + ((now / 900) % 1) * (fw + 30) - 30;
+        const s = c.createLinearGradient(sx - 18, 0, sx + 18, 0);
+        s.addColorStop(0, 'rgba(255,255,255,0)');
+        s.addColorStop(0.5, 'rgba(255,255,255,0.55)');
+        s.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = s;
+        c.fillRect(sx - 18, y, 36, h);
+      }
+      c.restore();
+    }
+  }
   drawExtra(ui) {
     const c = ui.ctx,
       g = this.game,
-      q = this.queue;
+      q = this.queue,
+      W = ui.w,
+      H = ui.h,
+      cx = W / 2,
+      now = performance.now();
+    this.drawBackdrop(c, W, H);
+    const TIPS = ['小提示：第一次加载需要解压约 50 MB 的页面，稍等一会儿是正常的。', '小提示：卡住不动的话，刷新一次往往就好了。', '小提示：声音和画质都可以在游戏内的设置里调。', '小提示：世界会自动保存在这台设备上。', '小提示：多人游戏可以创建本地房间，或用邀请码加入朋友。'];
     if (q) {
-      Font.center(c, '服务器上的房间已经满了，正在排队', ui.w / 2, ui.h / 2 - 30, '#FFFFFF');
-      Font.center(c, `你的房间排在第 ${q.pos} 位（一共 ${q.of} 个在等），有位置时会自动启动`, ui.w / 2, ui.h / 2 - 14, '#A0A0A0');
-      const secs = Math.floor((performance.now() - q.since) / 1000);
-      Font.center(c, `已经等了 ${Math.floor(secs / 60)} 分 ${secs % 60} 秒`, ui.w / 2, ui.h / 2 + 2, '#A0A0A0');
-      if (secs >= 120) Font.center(c, '等太久的话，可以先加入正在玩的公开房间，或者在「联机」里开本地房间', ui.w / 2, ui.h / 2 + 30, '#FFFF55');
+      const secs = Math.floor((now - q.since) / 1000);
+      const bx = Math.round(cx - Math.min(125, W * 0.42)),
+        bw = Math.min(250, Math.round(W * 0.84)),
+        by = Math.round(H * 0.2),
+        bh = 104;
+      c.fillStyle = 'rgba(10,22,38,0.72)';
+      this.rr(c, bx, by, bw, bh, 12);
+      c.fill();
+      c.strokeStyle = 'rgba(77,208,225,0.2)';
+      c.stroke();
+      this.drawText(c, '服务器上的房间已经满了，正在排队', cx, by + 14, '#EAF6FB', 1.15, 'center');
+      this.drawText(c, this.fit(`你的房间排在第 ${q.pos} 位（一共 ${q.of} 个在等），有位置时会自动启动`, bw - 20), cx, by + 36, '#9fc2d2', 1, 'center');
+      this.drawText(c, `已经等了 ${Math.floor(secs / 60)} 分 ${secs % 60} 秒`, cx, by + 54, '#8fa6bb', 1, 'center');
+      if (secs >= 120) this.drawText(c, '等太久的话，可以先加入正在玩的公开房间，或者在「联机」里开本地房间', cx, by + 74, '#FFD24A', 1, 'center');
+      this.drawText(c, '非官方 Minecraft 粉丝作品 · TinyMC', W - 12, H - 14, '#5f7890', 0.85, 'right');
       return;
     }
     const msg = this.text || '正在生成地形…';
-    Font.center(c, msg, ui.w / 2, ui.h / 2 - 20, '#FFFFFF');
-    const p = g.loadProgress || 0,
-      bw = 182,
-      bx = Math.floor(ui.w / 2 - bw / 2),
-      by = Math.floor(ui.h / 2);
-    c.fillStyle = '#808080';
-    c.fillRect(bx, by, bw, 3);
-    c.fillStyle = '#80FF80';
-    c.fillRect(bx, by, Math.floor(bw * p), 3);
-    Font.center(c, `区块: ${g.world ? g.world.chunks.size : 0}`, ui.w / 2, by + 10, '#A0A0A0');
+    const p = Math.max(0, Math.min(1, Number(g.loadProgress) || 0));
+    const pct = Math.round(p * 100);
+    const land = W >= H * 1.15;
+    const tip = this.fit(TIPS[Math.floor(now / 3600) % TIPS.length], land ? Math.min(220, W * 0.4) : W * 0.8);
+    if (land) {
+      const lx = Math.round(W * 0.26),
+        ly = Math.round(H * 0.34);
+      this.drawText(c, 'TINYMC · WEB EDITION', lx, ly - 16, '#9fe3ee', 0.85, 'center');
+      c.save();
+      c.shadowColor = 'rgba(77,208,225,0.35)';
+      c.shadowBlur = 10;
+      this.drawText(c, 'TinyMC', lx, ly, '#EFFCFF', 2.45, 'center');
+      c.restore();
+      this.drawText(c, '网页里的 Minecraft', lx, ly + 23, '#FFD24A', 1, 'center');
+      c.fillStyle = '#4dd0e1';
+      c.fillRect(lx - 18, ly + 34, 36, 2);
+      const pw = Math.min(226, Math.round(W * 0.42)),
+        bx = Math.round(W * 0.52),
+        bh = 82,
+        by = Math.round(H * 0.5 - bh / 2);
+      c.fillStyle = 'rgba(10,22,38,0.72)';
+      this.rr(c, bx, by, pw, bh, 10);
+      c.fill();
+      c.strokeStyle = 'rgba(77,208,225,0.2)';
+      c.stroke();
+      const ix = bx + 14,
+        iy = by + 13;
+      c.fillStyle = '#4dd0e1';
+      c.beginPath();
+      c.arc(ix + 3, iy + 4, 2.2, 0, Math.PI * 2);
+      c.fill();
+      this.drawText(c, this.fit(msg, pw - 82), ix + 10, iy, '#D7F1F8', 1, 'left');
+      this.drawText(c, pct + '%', bx + pw - 14, iy - 5, '#A8F0F8', 1.85, 'right');
+      this.drawBar(c, ix, iy + 17, pw - 28, 6, p, now);
+      this.drawText(c, g.world ? `区块: ${g.world.chunks.size}` : '请稍候', ix, iy + 29, '#8fa6bb', 1, 'left');
+      this.drawText(c, tip, ix, iy + 45, '#8da6ba', 1, 'left');
+    } else {
+      this.drawText(c, 'TinyMC', cx, H * 0.22, '#EFFCFF', 2.2, 'center');
+      this.drawText(c, '网页里的 Minecraft', cx, H * 0.22 + 25, '#FFD24A', 1, 'center');
+      this.drawText(c, msg, cx, H * 0.42, '#D7F1F8', 1, 'center');
+      this.drawText(c, pct + '%', cx, H * 0.42 + 14, '#A8F0F8', 1.5, 'center');
+      const bw = Math.min(240, W * 0.72);
+      this.drawBar(c, cx - bw / 2, H * 0.42 + 34, bw, 6, p, now);
+      this.drawText(c, tip, cx, H * 0.42 + 52, '#8da6ba', 0.9, 'center');
+    }
+    this.drawText(c, '非官方 Minecraft 粉丝作品 · TinyMC', W - 12, H - 14, '#5f7890', 0.85, 'right');
   }
 }
 
