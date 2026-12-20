@@ -616,6 +616,49 @@ function json(res, code, obj) {
   res.end(body);
 }
 
+
+// ---- 网页版 /mc/ 静态站点（frp 直连对比测速用；文件在 /root/web/tinymc/web_mc） ----
+const MC_WEB_DIR = '/root/web/tinymc/web_mc';
+const _mcGzCache = new Map();
+function mcWebMime(ext) {
+  return ({
+    '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8',
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+    '.svg': 'image/svg+xml', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.wasm': 'application/wasm',
+    '.bin': 'application/octet-stream', '.txt': 'text/plain; charset=utf-8'
+  })[ext] || 'application/octet-stream';
+}
+function serveMcStatic(req, res, url) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { 'Content-Type': 'text/plain' }); res.end('method not allowed'); return; }
+  let rel = url.pathname;
+  try { rel = decodeURIComponent(rel); } catch (e) {}
+  if (rel === '/mc' || rel === '/mc/') rel = '/mc/index.html';
+  const sub = rel.startsWith('/mc/') ? rel.slice(4) : '';
+  if (!sub || sub.includes('..') || sub.includes('\0')) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('bad path'); return; }
+  const fp = path.resolve(MC_WEB_DIR, sub), root = path.resolve(MC_WEB_DIR) + path.sep;
+  if (!fp.startsWith(root)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden'); return; }
+  fs.stat(fp, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
+    const ext = path.extname(fp).toLowerCase(), isBin = ext === '.bin';
+    const headers = { 'Content-Type': mcWebMime(ext), 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
+    const ae = String(req.headers['accept-encoding'] || '');
+    if (!isBin && /\bgzip\b/.test(ae) && ['.js', '.html', '.json', '.css', '.svg', '.txt'].includes(ext)) {
+      const key = fp + ':' + st.mtimeMs;
+      let gz = _mcGzCache.get(key);
+      if (!gz) {
+        try { gz = zlib.gzipSync(fs.readFileSync(fp), { level: 6 }); } catch (e) { gz = null; }
+        if (gz && _mcGzCache.size < 40) _mcGzCache.set(key, gz);
+      }
+      if (gz) { headers['Content-Encoding'] = 'gzip'; headers['Vary'] = 'Accept-Encoding'; headers['Content-Length'] = gz.length; res.writeHead(200, headers); res.end(req.method === 'HEAD' ? undefined : gz); return; }
+    }
+    headers['Content-Length'] = st.size;
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD') { res.end(); return; }
+    fs.createReadStream(fp).on('error', () => { try { res.destroy(); } catch (e) {} }).pipe(res);
+  });
+}
+
 function binary(res, code, buf) {
   cors(res);
   res.writeHead(code, {
@@ -1686,6 +1729,8 @@ const server = http.createServer(async (req, res) => {
   // 直接经隧道访问时保留 /tinymc 前缀（Cloudflare 会剥掉；备用隧道 vip.zj.frp.one:31212 不剥）
   if (url.pathname === '/tinymc') url.pathname = '/';
   else if (url.pathname.startsWith('/tinymc/')) url.pathname = url.pathname.slice('/tinymc'.length);
+  // 网页版 /mc/ 静态站点（frp 直连链路）
+  if (url.pathname === '/mc' || url.pathname.startsWith('/mc/')) { serveMcStatic(req, res, url); return; }
   // 猫猫激战：静态页与后端代理
   // 猫猫激战已删除：不再提供内置猫猫激战页面与代理
   if (url.pathname === '/catfight' || url.pathname.startsWith('/catfight/')) return json(res, 404, { ok: false, error: '猫猫激战已删除' });
