@@ -303,7 +303,7 @@ class ModsScreen extends ModListScreen {
       this.layout();
       if (Mods.dl && !Mods.dl.background) this.follow((ix.mods || []).find(m => m.id === Mods.dl.id));
     }).catch(e => {
-      this.list = [];
+      this.list = Mods.listed({ mods: [] });
       this.note = e.message;
       this.noteColor = '#FF5555';
       this.layout();
@@ -544,6 +544,14 @@ class ModsScreen extends ModListScreen {
     if (this.game.ui.screen === this) this.layout();
   }
   remove(m) {
+    if (m.userMod || Mods.isUserMod(m.id)) {
+      Mods.removeUserMod(m.id);
+      this.note = '已卸载本地模组「' + m.name + '」——重新加载 / 再进世界后生效';
+      this.noteColor = '#FFD24A';
+      this.list = Mods.listed();
+      this.layout();
+      return;
+    }
     Mods.remove(m.id);
     this.note = '已删除 ' + m.name + ' 的资源';
     this.noteColor = '#A0A0A0';
@@ -696,7 +704,7 @@ class ModPickScreen extends ModListScreen {
       this.t0 = performance.now();
       this.layout();
     }).catch(() => {
-      this.list = [];
+      this.list = Mods.listed({ mods: [] });
       this.layout();
     });
   }

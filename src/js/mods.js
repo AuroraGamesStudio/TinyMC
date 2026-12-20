@@ -40,6 +40,22 @@ const Mods = {
       localStorage.setItem(this.KEY, JSON.stringify(s));
     } catch (e) {}
   },
+  // 从模组商店 / 导入安装的本地模组（tinymc-usermods）：它们也进入世界模组列表，按世界勾选启用
+  userModsList() {
+    try {
+      const a = JSON.parse(localStorage.getItem('tinymc-usermods') || '[]');
+      return Array.isArray(a) ? a.filter(m => m && m.id) : [];
+    } catch (e) { return []; }
+  },
+  isUserMod(id) { return this.userModsList().some(m => m.id === id); },
+  removeUserMod(id) {
+    try {
+      const a = this.userModsList().filter(m => m.id !== id);
+      localStorage.setItem('tinymc-usermods', JSON.stringify(a));
+      const off = (JSON.parse(localStorage.getItem('tinymc-usermods-off') || '[]') || []).filter(x => x !== id);
+      localStorage.setItem('tinymc-usermods-off', JSON.stringify(off));
+    } catch (e) {}
+  },
   init() {
     const s = this.state(),
       ok = id => /^[a-z0-9_]{1,32}$/.test(id);
@@ -72,9 +88,10 @@ const Mods = {
         difficulty: 2
       }]
     };
+    const userIds = new Set(this.userModsList().map(m => m.id));
     if (b && Array.isArray(b.mods)) {
       this.boot = b;
-      this.active = off ? [] : [...new Set(b.mods.filter(id => ok(id) && (this.always.includes(id) || this.testing.includes(id) || s.downloaded && s.downloaded[id])))];
+      this.active = off ? [] : [...new Set(b.mods.filter(id => ok(id) && (this.always.includes(id) || this.testing.includes(id) || userIds.has(id) || s.downloaded && s.downloaded[id])))];
     } else this.active = window.__OFFLINE_MODS ? window.__OFFLINE_MODS.slice() : [];
   },
   // the same set of mods (order aside)
@@ -104,7 +121,9 @@ const Mods = {
   },
   nameOf(id) {
     const m = this.index && (this.index.mods || []).find(x => x.id === id);
-    return m && m.name || id;
+    if (m && m.name) return m.name;
+    const u = this.userModsList().find(x => x.id === id);
+    return (u && u.name) || id;
   },
   dir(id) {
     return 'mods/' + id + '/';
@@ -139,6 +158,7 @@ const Mods = {
     return (this.index = window.__MODINDEX);
   },
   isDownloaded(id) {
+    if (this.isUserMod(id)) return true;
     const s = this.state();
     return this.always.includes(id) || (this.testing || []).includes(id) || !!(s.downloaded && s.downloaded[id]);
   },
@@ -290,7 +310,19 @@ const Mods = {
   // the mods the player chooses from (not the hidden ones: a mod's tutorial map)
   listed(ix) {
     const off = typeof Live !== 'undefined' ? Live.get('mods.hidden', []) : [];
-    return ((ix || this.index || {}).mods || []).filter(m => !m.hidden && !off.includes(m.id));
+    const base = ((ix || this.index || {}).mods || []).filter(m => !m.hidden && !off.includes(m.id));
+    const have = new Set(base.map(m => m.id));
+    const local = this.userModsList().map(m => ({
+      id: m.id,
+      name: m.name || m.id,
+      author: m.author || '本地安装',
+      version: m.version || '',
+      brief: m.desc || '从模组商店 / 导入安装的模组',
+      desc: m.desc || '',
+      size: m.size || 0,
+      userMod: true
+    })).filter(m => !have.has(m.id) && !off.includes(m.id));
+    return base.concat(local);
   },
   // (off: hidden from the admin panel - js/live.js)
   remove(id) {

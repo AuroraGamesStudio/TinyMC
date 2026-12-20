@@ -301,6 +301,15 @@ cloudInit();
 
 // 身份：客户端把 token 放在 JSON 的 _t 里，或者二进制体的开头 "OPMCT" + token
 // 离线账户的 token 是 "off:<玩家名>"，所以同一个名字在任何设备上都是同一份云存档
+// 旧 token 别名 → 原账号 token（换了 Toy 后 toyOpenId 变了，自动把本机旧 token 归到原数据/管理员）
+const TOKEN_ALIAS_FILE = () => path.join(CONFIG.cloudDir, 'token_aliases.json');
+let TOKEN_ALIASES = {};
+try { const _ta = readJson(TOKEN_ALIAS_FILE(), {}); if (_ta && typeof _ta === 'object' && !Array.isArray(_ta)) TOKEN_ALIASES = _ta; } catch (e) {}
+function tokenAliasCore(tok) {
+  const raw = String(tok || '').replace(/^off:/i, '').trim();
+  return TOKEN_ALIASES[raw] || raw;
+}
+function saveTokenAliases() { try { writeJson(TOKEN_ALIAS_FILE(), TOKEN_ALIASES); } catch (e) {} }
 function identityOf(token) {
   const t = String(token || '').trim();
   if (!t) return null;
@@ -308,8 +317,9 @@ function identityOf(token) {
   const m = /^off:([A-Za-z0-9_]{3,16})$/.exec(t);
   if (m) name = m[1];
   if (!name) return null;
+  const canon = TOKEN_ALIASES[name] || name;
   return {
-    id: crypto.createHash('sha1').update('tinymc:' + name.toLowerCase()).digest('hex').slice(0, 20),
+    id: crypto.createHash('sha1').update('tinymc:' + canon.toLowerCase()).digest('hex').slice(0, 20),
     name
   };
 }
@@ -321,7 +331,12 @@ const ADMIN_WHO_IDS = new Set([...ADMIN_TOKENS].map(t => {
   const n = String(t).replace(/^off:/i, '').toLowerCase();
   return crypto.createHash('sha1').update('tinymc:' + n).digest('hex').slice(0, 20);
 }));
-function isAdminToken(tok) { return ADMIN_TOKENS.has(String(tok || '').trim()); }
+function isAdminToken(tok) {
+  const raw = String(tok || '').trim();
+  if (ADMIN_TOKENS.has(raw)) return true;
+  const core = tokenAliasCore(raw);
+  return ADMIN_TOKENS.has(core) || ADMIN_TOKENS.has('off:' + core);
+}
 function isAdminWho(who) { return !!(who && ADMIN_WHO_IDS.has(who.id)); }
 
 function safeWid(w) {
@@ -806,6 +821,50 @@ function toyEnterRecord(rec) {
     const file = path.join(CONFIG.cloudDir, 'toy-enters.jsonl');
     fs.appendFileSync(file, JSON.stringify(rec) + '\n');
   } catch (e) {}
+}
+// 新的 TinyMC 通行证 Toy 的 toyOpenId 与老 Toy 不同（B站 Toy 每个 Toy 的 toyOpenId 不同）：
+// 这里把已知管理员 openId 固定映射到原管理员 token，其他老玩家按同名老识别码继承原 token，避免数据/管理员丢失。
+const TOY_OPENID_CANONICAL = {
+  'toid_v1_k01_YU8D36niGWVXLn02wVIE5gxE2buNS3HRVudDDdaLUzgT': 'Bili_6CHZKBVK6NO',
+  'toid_v1_k01_rPaCm33V1CNfykH9Olw1xcTKtI0xlQIrm4UyzClHarTU': 'Bili_6CHZKBVK6NO'
+};
+function playerDataScore(tok) {
+  try {
+    const t = String(tok || '').replace(/^off:/i, '');
+    if (!t) return 0;
+    let score = 0;
+    try {
+      const key = playerKeyOf(t);
+      const d = COMM && COMM.playerState && COMM.playerState[key];
+      if (d && d.data) score += Math.min(2000, JSON.stringify(d.data).length);
+    } catch (e) {}
+    try {
+      const who = identityOf('off:' + t);
+      if (who) {
+        const dir = path.join(CONFIG.cloudDir, who.id);
+        if (fs.existsSync(dir)) score += fs.readdirSync(dir).length * 80;
+      }
+    } catch (e) {}
+    return score;
+  } catch (e) { return 0; }
+}
+function toyCanonicalOldCode(cs, name, openId) {
+  const adminTok = TOY_OPENID_CANONICAL[openId];
+  if (adminTok) {
+    const c = idcodeFindToken(cs, adminTok);
+    if (c) return c;
+  }
+  let best = '', bestScore = -1, bestAt = Infinity;
+  for (const k of Object.keys(cs.codes || {})) {
+    const v = cs.codes[k];
+    if (!v || v.name !== name) continue;
+    if (v.openId || v.openIds || v.lastToyAt || v.aliasOf) continue;
+    if (!v.token || !/^Bili_/.test(v.token)) continue;
+    const sc = playerDataScore(v.token);
+    const at = v.at || 0;
+    if (sc > bestScore || (sc === bestScore && at < bestAt)) { best = k; bestScore = sc; bestAt = at; }
+  }
+  return best;
 }
 
 const SHARE_FILE = () => path.join(CONFIG.cloudDir, 'shareholders.json');
@@ -2094,20 +2153,53 @@ const server = http.createServer(async (req, res) => {
     const nameTE = String(bTE.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
     if (openIdTE.length < 6 || !nameTE) return json(res, 400, { ok: false, error: '缺少 B站 账号信息（请在 B站 Toy 内打开通行证）' });
     const csTE = idcodeLoad();
-    const tokenTE = biliTokenName(openIdTE);
-    let codeTE = idcodeFindToken(csTE, tokenTE);
-    if (!codeTE) {
-      codeTE = idcodeNew(csTE);
-      if (!codeTE) return json(res, 500, { ok: false, error: '识别码已满，稍后再试' });
-    }
     const likeTE = !!bTE.like, coinTE = !!bTE.coin, favTE = !!bTE.fav;
     const tripleTE = !!(bTE.triple || (likeTE && coinTE && favTE));
     const followTE = !!bTE.follow;
     const chargeTE = !!bTE.charge;
-    const prevTE = csTE.codes[codeTE] || {};
+    let codeTE = '';
+    let entTE = null;
+    // 先按 openId 找已有登记（包含 canonical 的 openIds 数组）
+    for (const k of Object.keys(csTE.codes || {})) {
+      const v = csTE.codes[k];
+      if (!v) continue;
+      if (v.openId === openIdTE || (Array.isArray(v.openIds) && v.openIds.includes(openIdTE))) { codeTE = k; entTE = v; break; }
+    }
+    if (entTE && entTE.aliasOf && csTE.codes[entTE.aliasOf]) { codeTE = entTE.aliasOf; entTE = csTE.codes[codeTE]; }
+    if (!codeTE) {
+      let tokenTE = TOY_OPENID_CANONICAL[openIdTE] || biliTokenName(openIdTE);
+      let existCode = idcodeFindToken(csTE, tokenTE);
+      if (!existCode && !TOY_OPENID_CANONICAL[openIdTE]) {
+        const oldCode = toyCanonicalOldCode(csTE, nameTE, openIdTE);
+        if (oldCode && csTE.codes[oldCode] && csTE.codes[oldCode].token) {
+          tokenTE = csTE.codes[oldCode].token;
+          existCode = oldCode;
+        }
+      }
+      if (existCode) { codeTE = existCode; entTE = csTE.codes[codeTE]; }
+      else {
+        codeTE = idcodeNew(csTE);
+        if (!codeTE) return json(res, 500, { ok: false, error: '识别码已满，稍后再试' });
+        csTE.codes[codeTE] = { name: nameTE, token: tokenTE, at: Date.now() };
+        entTE = csTE.codes[codeTE];
+      }
+    }
+    const aliasTok = TOY_OPENID_CANONICAL[openIdTE];
+    const tokenTE = aliasTok || (entTE && entTE.token) || biliTokenName(openIdTE);
+    try {
+      const toyTok = biliTokenName(openIdTE);
+      if (toyTok && tokenTE && toyTok !== tokenTE && TOKEN_ALIASES[toyTok] !== tokenTE) {
+        TOKEN_ALIASES[toyTok] = tokenTE;
+        saveTokenAliases();
+      }
+    } catch (e) {}
+    const prevTE = entTE || {};
+    const openIds = Array.isArray(prevTE.openIds) ? prevTE.openIds.slice() : [];
+    if (prevTE.openId && prevTE.openId !== openIdTE) openIds.push(prevTE.openId);
+    if (!openIds.includes(openIdTE)) openIds.push(openIdTE);
     csTE.codes[codeTE] = Object.assign({}, prevTE, {
       name: nameTE, token: tokenTE, at: prevTE.at || Date.now(),
-      openId: openIdTE, avatar: String(bTE.avatar || '').slice(0, 500),
+      openId: openIdTE, openIds: openIds, avatar: String(bTE.avatar || prevTE.avatar || '').slice(0, 500),
       unlocks: { follow: followTE, triple: tripleTE, like: likeTE, coin: coinTE, fav: favTE, video: TOY_VIDEO_ID },
       charge: chargeTE, lastToyAt: Date.now(), enterCount: (prevTE.enterCount | 0) + 1
     });

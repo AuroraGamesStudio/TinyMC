@@ -748,7 +748,8 @@ def main():
     # 那是同源猫猫激战写模组的地方。改成读当前键 tinymc-usermods（modapi / 模组导入 / 模组商店 用的），并跳过被禁用的模组
     old_get = "JSON.parse(localStorage.getItem('TinyMC-usermods') || '[]') || []"
     new_get = ("(JSON.parse(localStorage.getItem('tinymc-usermods') || '[]') || []).filter(function (m) { "
-               "try { return m && (JSON.parse(localStorage.getItem('tinymc-usermods-off') || '[]') || []).indexOf(m.id) < 0; } "
+               "try { if (!m || (JSON.parse(localStorage.getItem('tinymc-usermods-off') || '[]') || []).indexOf(m.id) >= 0) return false; "
+               "var act = (typeof Mods !== 'undefined' && Mods.active) || []; return act.indexOf(m.id) >= 0; } "
                "catch (e) { return !!m; } })")
     n_rep = new_html.count(old_get)
     if n_rep:

@@ -257,7 +257,7 @@
       try { localStorage.setItem('tmc-resume-mod-ls', JSON.stringify({ v: 'store', t: Date.now() })); } catch (e2) {}
       location.reload();
     }
-    back() { this.game.ui.open(this.parent); }
+    back() { this.game.ui.open(this.parent || new TitleScreen(this.game)); }
     onEsc() { this.back(); }
     action(r, y) {
       var m = r.m, a = this.area, got = hasMod(m.id), busy = this.busy === m.id;
@@ -362,7 +362,7 @@
         onClick: function () { self.back(); }
       }];
     }
-    back() { this.game.ui.open(this.parent); }
+    back() { this.game.ui.open(this.parent || new TitleScreen(this.game)); }
     onEsc() { this.back(); }
     btns(r, y) {
       var a = this.area, self = this, off = isOff(r.m.id), by = y + Math.floor((r.h - 18) / 2);
@@ -1483,8 +1483,8 @@
           if (!res && lr && lr.v && lr.t && Date.now() - lr.t < 90000) res = lr.v;
         } catch (e) {}
         if (res) {
-          if (res === 'store' && window.ModStoreScreen) { game.ui.open(new window.ModStoreScreen(game, null)); return; }
-          if (res === 'mine' && window.MyModsScreen) { game.ui.open(new window.MyModsScreen(game, null)); return; }
+          if (res === 'store' && window.ModStoreScreen) { game.ui.open(new window.ModStoreScreen(game, new TitleScreen(game))); return; }
+          if (res === 'mine' && window.MyModsScreen) { game.ui.open(new window.MyModsScreen(game, new TitleScreen(game))); return; }
         }
       } catch (e) {}
       if (!gateDone) {
