@@ -798,7 +798,7 @@ def main():
     # 离线包的区块生成 worker 也拿到当前世界的启用模组，数据脚本里的门控才会按世界生效
     old_w = "  var combined = '';\n"
     new_w = ("  var __act = (typeof Mods !== 'undefined' && Mods && Mods.active) ? Mods.active : [];\n"
-             "  var combined = 'self.Mods={active:' + JSON.stringify(__act) + '};\\n';\n")
+             "  var combined = 'self.Mods={active:' + JSON.stringify(__act) + ',register:function(id,d){(this.defs||(this.defs={}))[id]=d;}};\\n';\n")
     if old_w in new_html:
         new_html = new_html.replace(old_w, new_w, 1)
         print("离线 worker 传入当前世界的模组列表")
