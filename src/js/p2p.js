@@ -2137,6 +2137,162 @@ class LocalRoomStatusScreen extends MenuScreen {
     this.game.ui.open(this.parent);
   }
 }
+// 原来的 TinyMC 房间界面：邀请码加入 + 公开房间列表 + 创建房间 / 我的房间 / 刷新列表
+class TinyRoomsScreen extends FormScreen {
+  constructor(game, parent) {
+    super(game, '房间', parent);
+    this.parent = parent;
+    this.titleY = 10;
+    const s = game.settings;
+    this.name = typeof Account !== 'undefined' && Account.loggedIn && Account.name || s.netName || 'Steve' + Math.floor(Math.random() * 900 + 100);
+    this.code = '';
+    this.list = null;
+    this.page = 0;
+    this.loading = false;
+    this.field = null;
+    this.fields = {};
+    this.note = ''; this.noteColor = '#A0A0A0';
+    this.load();
+  }
+  async load() {
+    this.loading = true;
+    try {
+      const r = await RoomService.api('/api/public');
+      this.list = (typeof window.__tmcExtRooms === 'function' ? window.__tmcExtRooms() : []).concat(r.rooms || []);
+    } catch (e) {
+      this.list = typeof window.__tmcExtRooms === 'function' ? window.__tmcExtRooms() : [];
+      this.say(e.message || String(e), true);
+    }
+    this.loading = false;
+    if (this.game.ui.screen === this) this.layout();
+  }
+  reload() { this.list = null; this.loading = true; this.layout(); this.load(); }
+  rows() { return Math.max(2, Math.floor((this.game.ui.h - 82 - 62) / 24)); }
+  say(t, bad) { this.note = String(t || ''); this.noteColor = bad ? '#FF6060' : '#A0A0A0'; }
+  okName() {
+    const n = typeof Account !== 'undefined' && Account.loggedIn && Account.name ? Account.name : nameOnly(this.name);
+    if (!n || n.length < 1) { this.say('先输入名字', true); this.focus('name'); return null; }
+    this.game.settings.netName = n; this.game.saveSettings();
+    return n;
+  }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2, n = this.rows(), list = this.list || [];
+    this.fields = {};
+    if (!(typeof Account !== 'undefined' && Account.loggedIn)) this.addField('name', cx - 152, 42, 148, '你的名字（英文、数字、下划线）', 16, nameOnly);
+    else this.name = Account.name;
+    this.addField('code', cx + 4, 42, 98, '邀请码', 12, v => String(v || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12));
+    const pages = Math.max(1, Math.ceil(list.length / n));
+    this.page = clamp(this.page, 0, pages - 1);
+    this.widgets = [{
+      x: cx + 106, y: 42, w: 46, h: 20, label: '加入', onClick: () => this.submit()
+    }, {
+      x: cx + 106, y: 66, w: 22, h: 14, label: '<', enabled: this.page > 0,
+      onClick: () => { this.page--; this.layout(); }
+    }, {
+      x: cx + 130, y: 66, w: 22, h: 14, label: '>', enabled: this.page < pages - 1,
+      onClick: () => { this.page++; this.layout(); }
+    }];
+    list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
+      const full = r.max > 0 && r.players >= r.max;
+      const mine = typeof Account !== 'undefined' && !!Account.name && String(r.owner || '').toLowerCase() === Account.name.toLowerCase();
+      this.widgets.push({
+        x: cx + 106, y: 84 + i * 24, w: 46, h: 20,
+        label: full && !mine ? '已满' : '进入',
+        enabled: !full || mine,
+        blue: mine,
+        tip: [r.name || ((r.owner || '?') + ' 的世界'), '房主 ' + (r.owner || '?') + '，' + (r.players || 1) + '/' + (r.max || 4) + ' 人'],
+        onClick: () => this.joinRow(r)
+      });
+    });
+    this.widgets.push({
+      x: cx - 152, y: u.h - 52, w: 98, h: 20, label: '创建房间',
+      onClick: () => this.goCreate()
+    }, {
+      x: cx - 50, y: u.h - 52, w: 98, h: 20, label: '我的房间',
+      onClick: () => this.openMyRoom()
+    }, {
+      x: cx + 52, y: u.h - 52, w: 100, h: 20, label: this.loading ? '正在刷新…' : '刷新列表',
+      enabled: !this.loading, onClick: () => this.reload()
+    }, {
+      x: cx - 152, y: u.h - 28, w: 150, h: 20, label: '返回', onClick: () => this.back()
+    });
+  }
+  back() { this.game.ui.hideInput(); this.game.ui.open(this.parent || new MultiplayerScreen(this.game, null)); }
+  onEsc() { this.back(); }
+  submit() { return this.joinCode(this.code); }
+  joinCode(code) {
+    const n = this.okName();
+    if (!n) return;
+    const c = String(code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (c.length < 4) { this.say('输入朋友给你的邀请码，或者从下面的公开房间里选一个', true); this.focus('code'); return; }
+    this.game.ui.hideInput();
+    return joinLocalRoom(this.game, c, this);
+  }
+  joinRow(r) {
+    if (r.ext) { this.game.ui.hideInput(); return this.game.joinServer ? this.game.joinServer(r.ext, this.okName() || this.name) : null; }
+    return this.joinCode(r.code);
+  }
+  goCreate() {
+    const n = this.okName();
+    if (!n) return;
+    this.game.ui.hideInput();
+    openHostPicker(this.game, this);
+  }
+  openMyRoom() {
+    this.game.ui.hideInput();
+    if (this.game.p2pHost) this.game.ui.open(new LocalRoomStatusScreen(this.game, this));
+    else this.game.ui.open(new MyRoomEmptyScreen(this.game, this));
+  }
+  mouseDown(ui, mx, my, b) { super.mouseDown(ui, mx, my, b); }
+  drawExtra(ui) {
+    const c = ui.ctx, cx = ui.w / 2, n = this.rows(), list = this.list || [];
+    const nt = this.note; this.note = '';
+    this.drawFields(ui);
+    this.note = nt;
+    if (typeof Account !== 'undefined' && Account.loggedIn) {
+      Font.draw(c, '你的名字', cx - 152, 31, '#A0A0A0');
+      Font.draw(c, fitText(Account.name, 146), cx - 150, 48, '#FFFFFF');
+    }
+    Font.draw(c, '公开房间' + (list.length ? '（' + list.length + '）' : ''), cx - 152, 69, '#FFFFFF');
+    if (!this.list) Font.center(c, '正在读取公开房间…', cx, 100, '#A0A0A0');
+    else if (!list.length) Font.center(c, '现在还没有公开房间，创建一个吧', cx, 100, '#A0A0A0');
+    list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
+      const y = 84 + i * 24;
+      c.fillStyle = 'rgba(0,0,0,0.35)';
+      c.fillRect(cx - 152, y, 254, 20);
+      Font.draw(c, fitText(r.name || ((r.owner || '?') + ' 的世界'), 248), cx - 149, y + 2, '#FFFFFF');
+      Font.draw(c, fitText('房主 ' + (r.owner || '?') + ' · ' + (r.players || 1) + '/' + (r.max || 4) + ' 人', 248), cx - 149, y + 11, '#90C890');
+    });
+    if (this.note) Font.center(c, fitText(this.note, ui.w - 12), cx, ui.h - 74, this.noteColor);
+  }
+}
+window.TinyRoomsScreen = TinyRoomsScreen;
+// 没有开房间时的「我的房间」：给可用的创建房间 / 返回按钮，不再出现点了没反应的弹窗
+class MyRoomEmptyScreen extends MenuScreen {
+  constructor(game, parent) {
+    super(game, '我的房间');
+    this.parent = parent;
+    this.titleY = 20;
+  }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2;
+    this.widgets = [{
+      x: cx - 100, y: u.h - 54, w: 98, h: 20, label: '创建房间', gold: true,
+      onClick: () => { this.game.ui.hideInput(); openHostPicker(this.game, this.parent); }
+    }, {
+      x: cx + 2, y: u.h - 54, w: 98, h: 20, label: '返回',
+      onClick: () => this.back()
+    }];
+  }
+  back() { this.game.ui.open(this.parent || new TinyRoomsScreen(this.game, new MultiplayerScreen(this.game, null))); }
+  onEsc() { this.back(); }
+  drawExtra(ui) {
+    const c = ui.ctx, cx = ui.w / 2;
+    Font.center(c, '你还没有开本地房间', cx, 70, '#FFFFFF');
+    Font.center(c, fitText('点下面「创建房间」选一个单人存档，就能开房间请朋友进来（最多 4 人）', ui.w - 16), cx, 90, '#A0A0A0');
+  }
+}
+window.MyRoomEmptyScreen = MyRoomEmptyScreen;
 (() => {
   // the pause menu: open a local room (single player), or see it (hosting)
   const lay = PauseScreen.prototype.layout;
@@ -2160,42 +2316,13 @@ class LocalRoomStatusScreen extends MenuScreen {
       onClick: () => onlineGate(g, () => g.ui.open(g.p2pHost ? new LocalRoomStatusScreen(g, this) : new LocalRoomScreen(g, this)), this)
     });
   };
-  // 这一版联机全部走自建服务器的「本地房间」（WebRTC 信令 /p2p）；公开房间列表 = 现在开着的本地房间（服务器 /api/public）
-  MultiplayerScreen.prototype.submit = async function () {
-    const code = String(this.code || '').replace(/[^A-Za-z0-9]/g, '');
-    if (code.length < 4) {
-      this.say('输入朋友给你的邀请码，或者从下面的公开房间里选一个', true);
-      this.focus('code');
-      return;
-    }
-    return joinLocalRoom(this.game, code.toUpperCase(), this);
-  };
-  MultiplayerScreen.prototype.join = function (code) {
-    return joinLocalRoom(this.game, String(code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(), this);
-  };
-  // (local room codes may be longer than the service's)
+  // 多人游戏界面的「房间」按钮 → 原来的 TinyMC 房间界面（本地房间 / 公开房间 / 我的房间）
   const lay2 = MultiplayerScreen.prototype.layout;
   MultiplayerScreen.prototype.layout = function () {
-    lay2.call(this);
-    if (this.fields.code) this.fields.code.max = 12;
-    if (this.fields.code) this.fields.code.filter = v => v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
-    // 「创建房间」直接在多人游戏界面选存档开本地房间；「我的房间」还是看说明（在游戏内能看到完整状态）
-    const cw = (this.widgets || []).find(w => w.label === '创建房间');
-    if (cw) {
-      cw.onClick = () => openHostPicker(this.game, this);
-      cw.tip = ['从多人游戏界面直接选一个单人存档开本地房间（P2P 直连，最多 4 人）'];
-    }
-    const mw = (this.widgets || []).find(w => w.label === '我的房间');
-    if (mw) mw.onClick = () => {
-      if (this.game.p2pHost) return this.game.ui.open(new LocalRoomStatusScreen(this.game, this));
-      this.game.ui.open(new ConfirmScreen(this.game, '我的房间',
-        '本地房间开在你的世界里：开好后在游戏里按 Esc →「房间…」可以看到邀请码、在场的人，也能把人请出去或关掉房间。还没开的话，点「创建房间」选一个存档就能直接开。',
-        '知道了', () => {}));
-    };
-  };
-  const ld = MultiplayerScreen.prototype.load;
-  MultiplayerScreen.prototype.load = async function () {
-    return ld.call(this);
+    const r = lay2.call(this);
+    const rw = (this.widgets || []).find(w => w.label === '房间');
+    if (rw) rw.onClick = () => { this.game.ui.hideInput(); this.game.ui.open(new TinyRoomsScreen(this.game, this)); };
+    return r;
   };
 })();
 // 在多人游戏界面直接创建房间：先选一个单人存档（或新建世界），进入世界后自动弹出「开本地房间」邀请码界面

@@ -2674,47 +2674,34 @@ class MultiplayerScreen extends FormScreen {
     const W = Math.min(Math.max(250, u.w - 24), 340);
     this.W = W; this.x0 = Math.floor(cx - W / 2);
     this.listY = 34; this.rowH = 24;
-    const roomY = u.h - 80;
-    this.listBottom = u.h - 136;
+    this.listBottom = u.h - 92;
     this.maxRows = Math.max(3, Math.floor((this.listBottom - this.listY) / this.rowH));
     if (this.scroll > Math.max(0, this.list.length - this.maxRows)) this.scroll = Math.max(0, this.list.length - this.maxRows);
     this.fields = {};
-    const fw = Math.floor(W * 0.22);
-    this.addField('code', this.x0, roomY, fw, '本地邀请码', 12, v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12));
-    const joinX = this.x0 + fw + 4, joinW = Math.floor(W * 0.13);
-    const createX = joinX + joinW + 4, createW = Math.floor(W * 0.2);
-    const myX = createX + createW + 4, myW = Math.floor(W * 0.19);
-    const pubX = myX + myW + 4, pubW = this.x0 + W - pubX;
     const addW = Math.floor(W * 0.23), editW = Math.floor(W * 0.18), delW = Math.floor(W * 0.18);
     const addX = this.x0, editX = addX + addW + 4, delX = editX + editW + 4, refX = delX + delW + 4, refW = this.x0 + W - refX;
     this.widgets = [{
-      x: this.x0, y: u.h - 110, w: W, h: 20, gold: this.sel >= 0,
+      x: this.x0, y: u.h - 84, w: W, h: 20, gold: this.sel >= 0,
       label: this.sel >= 0 ? '进入选中的服务器' : '进入选中的服务器（先选一个）',
       enabled: this.sel >= 0,
       onClick: () => this.joinSelected()
     }, {
-      x: addX, y: u.h - 54, w: addW, h: 18, label: '添加服务器', onClick: () => this.openAdd()
+      x: addX, y: u.h - 58, w: addW, h: 18, label: '添加服务器', onClick: () => this.openAdd()
     }, {
-      x: editX, y: u.h - 54, w: editW, h: 18, label: '编辑', enabled: this.sel >= 0, onClick: () => this.openEdit()
+      x: editX, y: u.h - 58, w: editW, h: 18, label: '编辑', enabled: this.sel >= 0, onClick: () => this.openEdit()
     }, {
-      x: delX, y: u.h - 54, w: delW, h: 18,
+      x: delX, y: u.h - 58, w: delW, h: 18,
       label: () => (this.delSel === this.sel && this.sel >= 0) ? '确认删除?' : '删除',
       enabled: this.sel >= 0, onClick: () => this.deleteSelected()
     }, {
-      x: refX, y: u.h - 54, w: refW, h: 18, label: '刷新', onClick: () => this.refresh()
+      x: refX, y: u.h - 58, w: refW, h: 18, label: '刷新', onClick: () => this.refresh()
     }, {
-      x: joinX, y: roomY, w: joinW, h: 18, label: '加入', onClick: () => this.submit()
+      x: this.x0, y: u.h - 28, w: 80, h: 18, label: '返回', onClick: () => this.back()
     }, {
-      x: createX, y: roomY, w: createW, h: 18, label: '创建房间', onClick: () => this.go(CreateRoomScreen)
-    }, {
-      x: myX, y: roomY, w: myW, h: 18, label: '我的房间', onClick: () => this.go(MyRoomsScreen)
-    }, {
-      x: pubX, y: roomY, w: pubW, h: 18, label: '公开房间',
-      onClick: () => { this.game.ui.hideInput(); this.game.ui.open(new PublicRoomsScreen(this.game, this)); }
-    }, {
-      x: this.x0, y: u.h - 30, w: 84, h: 18, label: '返回', onClick: () => this.back()
+      x: this.x0 + 84, y: u.h - 28, w: 82, h: 18, label: '房间', gold: true,
+      tip: ['本地房间：创建 / 加入、公开房间、我的房间（原 TinyMC 房间界面）'],
+      onClick: () => { this.game.ui.hideInput(); this.game.ui.open(new TinyRoomsScreen(this.game, this)); }
     }];
-    if (this.field === 'code' && this.fields.code) this.focus('code');
   }
   go(Cls) {
     const n = this.okName();
@@ -3078,7 +3065,8 @@ class MyRoomsScreen extends FormScreen {
   }
   async load() {
     try {
-      this.rooms = await RoomService.api('/api/rooms?key=' + RoomService.key());
+      const rr = await RoomService.api('/api/rooms?key=' + RoomService.key());
+      this.rooms = Array.isArray(rr) ? rr : (rr && Array.isArray(rr.rooms) ? rr.rooms : []);
       this.say(this.rooms.length ? '' : '你还没有建过房间');
     } catch (e) {
       this.rooms = [];
