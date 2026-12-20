@@ -119,7 +119,8 @@ const Cosmetics = (() => {
     const m = mode(g);
     return m === 'all' || m === 'mine' && !!g && e === g.player;
   }
-  const othersPets = g => mode(g) === 'all' && !(g.settings.cosShow === undefined && g.settings.graphics === 'fast');
+  // 别人的宠物默认也画出来（以前流畅画质 + 没改过设置时会偷偷隐藏别人的宠物，看起来就像宠物没同步）
+  const othersPets = g => mode(g) === 'all';
 
   // ---- what a player wears ----
   // this player: the wardrobe's preview while choosing, else the account's - only what it owns (the room service

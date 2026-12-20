@@ -782,6 +782,29 @@ def main():
     else:
         print("警告：没找到模板里的用户模组加载器旧键引用")
 
+    # 内置（随模板打进 boot 脚本的）模组（armor / luckyblock）也按当前世界的 Mods.active 过滤：
+    # 以前不管世界有没有启用都静态加载，世界存档里禁用了幸运方块它照样生效
+    old_b = "var list = (window.__BUILTIN_MODS || []).slice();"
+    new_b = ("var list = (window.__BUILTIN_MODS || []).filter(function (m) { try { if (!m) return false; "
+             "if (m.id === 'armor') return true; var act = (typeof Mods !== 'undefined' && Mods.active) || []; "
+             "return act.indexOf(m.id) >= 0; } catch (e) { return true; } });")
+    nb = new_html.count(old_b)
+    if nb:
+        new_html = new_html.replace(old_b, new_b)
+        print(f"内置用户模组按世界启用过滤（{nb} 处）")
+    else:
+        print("警告：没找到 __BUILTIN_MODS 默认加载行")
+
+    # 离线包的区块生成 worker 也拿到当前世界的启用模组，数据脚本里的门控才会按世界生效
+    old_w = "  var combined = '';\n"
+    new_w = ("  var __act = (typeof Mods !== 'undefined' && Mods && Mods.active) ? Mods.active : [];\n"
+             "  var combined = 'self.Mods={active:' + JSON.stringify(__act) + '};\\n';\n")
+    if old_w in new_html:
+        new_html = new_html.replace(old_w, new_w, 1)
+        print("离线 worker 传入当前世界的模组列表")
+    else:
+        print("警告：没找到离线 worker 的 combined 初始化行")
+
     bad = 'window.__GENWORKER_TAIL = "\''
     if bad in new_html:
         new_html = new_html.replace(bad, 'window.__GENWORKER_TAIL = "\\\'', 1)

@@ -113,7 +113,7 @@ const p2pBytes = d => typeof d !== 'string' ? d.length : d.length * 3 <= 65536 ?
 // a look from the other side as skins.js takes a room's (NetClient 'look'): a skin id that isn't one, or a cape this
 // version doesn't have, is left out - an older (cached) or newer game sends what this one can't draw, and a player whose
 // drawing throws is skipped: not seen at all (hats, pets and prefixes are looked up safely, cosmetics.js hasKey)
-const p2pWord = v => typeof v === 'string' && /^[a-z]{3,16}$/.test(v) ? v : null;
+const p2pWord = v => typeof v === 'string' && /^[a-z0-9_]{2,20}$/.test(v) ? v : null;
 const p2pLook = l => {
   if (!l || typeof l !== 'object') return null;
   const skin = typeof l.skin === 'string' && /^(p:[a-z_]{3,20}|m:[A-Za-z0-9_]{3,16}|u:[a-z0-9]{4,16})$/.test(l.skin) ? l.skin : null;
@@ -555,6 +555,8 @@ class LocalHost {
     this.beSent = new Map();
     this.dimPromises = new Map();
     this.blockQueue = Promise.resolve();
+    this._hostLookCache = null;
+    this._hostLookAt = 0;
     this.state = 'connecting';
     this.chunkLists = new Map();
   }
@@ -856,6 +858,15 @@ class LocalHost {
     };
     this.blockQueue = this.blockQueue.then(job, job).catch(e => console.warn('p2p be', e));
     return this.blockQueue;
+  }
+  // 房主外观缓存（皮肤/披风/宠物/前缀）：不必每 100ms 重新取一次，也避免上传皮肤的 base64 重复发给每个快照
+  hostLook(g) {
+    const now = performance.now();
+    if (!this._hostLookCache || now - this._hostLookAt > 1000) {
+      try { this._hostLookCache = Skins.mine(g); } catch (e) { this._hostLookCache = this._hostLookCache || null; }
+      this._hostLookAt = now;
+    }
+    return this._hostLookCache;
   }
   hostSwitchDim(target) {
     const g = this.g;
@@ -1336,9 +1347,14 @@ class LocalHost {
     if (active) {
       // the host itself, as a player
       const hp = g.player;
+      let hlook = this.hostLook(g);
+      if (hlook && hlook.png) {
+        if (p._hostLookPngSent) { hlook = Object.assign({}, hlook); delete hlook.png; }
+        else p._hostLookPngSent = true;
+      }
       ents.push([-1, 'player', +hp.pos[0].toFixed(2), +hp.pos[1].toFixed(2), +hp.pos[2].toFixed(2), +hp.yaw.toFixed(2), {
         name: Account.loggedIn && Account.name || 'Host',
-        look: Skins.mine(g),
+        look: hlook,
         held: hp.inv.held ? hp.inv.held.id : null,
         heldx: p2pLooks(hp.inv.held),
         off: hp.inv.slots[40] ? hp.inv.slots[40].id : null,
@@ -1516,6 +1532,11 @@ class LocalGuest {
     this.pendingDim = null;
     this.players = [];
     this.dimBes = {};
+    this.lookKey = '';
+    this.lookCache = null;
+    this.lookDirty = true;
+    this.lookSentPng = '';
+    this.stateN = 0;
   }
   join() {
     return new Promise((res, rej) => {
@@ -2062,6 +2083,22 @@ class LocalGuest {
     const g = this.g,
       p = g.player;
     if (!p) return;
+    this.stateN = (this.stateN || 0) + 1;
+    // 外观（含自己上传的皮肤 base64）不用每 100ms 重新拼一遍：0.5s 核对一次，换装会立刻发现
+    if (this.lookDirty || this.stateN === 1 || this.stateN % 10 === 1) {
+      let lookNow = null;
+      try { lookNow = Skins.mine(g); } catch (e) { lookNow = null; }
+      let lookKey = '';
+      try { lookKey = JSON.stringify(lookNow); } catch (e) { lookKey = String(Date.now()); }
+      if (lookKey !== this.lookKey) { this.lookKey = lookKey; this.lookCache = lookNow; this.lookDirty = true; }
+    }
+    const includeLook = this.lookDirty || this.stateN === 1 || this.stateN % 20 === 0;
+    let sendLook = this.lookCache;
+    if (includeLook && sendLook && sendLook.png) {
+      if (this.lookSentPng === sendLook.png) { sendLook = Object.assign({}, sendLook); delete sendLook.png; }
+      else this.lookSentPng = sendLook.png;
+    }
+    if (includeLook) this.lookDirty = false;
     this.send({
       t: 'state',
       dim: g.dim,
@@ -2080,7 +2117,7 @@ class LocalGuest {
       dead: p.deathTime > 0,
       flying: !!p.flying,
       swim: !!p.swimming,
-      look: Skins.mine(g)
+      ...(includeLook && sendLook ? { look: sendLook } : {})
     });
     if (final || g.tickCount % 200 === 0) this.send({
       t: 'pstate',
@@ -2200,6 +2237,7 @@ class LocalGuest {
     this.beSnap.clear();
     if (Array.isArray(g.entities)) for (let i = g.entities.length - 1; i >= 0; i--) if (g.entities[i] && g.entities[i].p2pMirror) g.entities.splice(i, 1);
     this.needDimReady = true;
+    this.lookDirty = true; // 换维度后房主会重建玩家替身，把外观（含宠物）重新发一次
     g.__p2pSkipDragon = !!this._hostInTarget; // 房主已经在这个维度时由房主同步末影龙，客人不再本地生成一条
     return cd.call(g, target, plan.pos, plan.place);
   }
@@ -2341,8 +2379,8 @@ class P2PChunkIndex {
   Game.prototype.tick = function () {
     const sc = this.ui && this.ui.screen;
     tick.call(this);
-    // 本地房间：打开暂停菜单（pauses 为真）时房主世界真正暂停，不再后台 tick / 发状态
-    if (this.p2pHost && this.state === 'play' && !(sc && sc.pauses && sc === this.ui.screen)) this.guard('p2p host', () => this.p2pHost.tick());
+    // 多人房间（本地房间 / 联机服务器）：打开暂停菜单时后面的世界继续运行，不能像单人那样停住
+    if (this.p2pHost && this.state === 'play') this.guard('p2p host', () => this.p2pHost.tick());
     if (this.p2pGuest && this.state === 'play' && this.p2pGuest.pendingDim) {
       const d = this.p2pGuest.pendingDim, an = this.p2pGuest.pendingAnchor;
       this.p2pGuest.pendingDim = null;

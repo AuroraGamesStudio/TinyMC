@@ -1,4 +1,5 @@
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('tconstruct') >= 0) {
 // 离线包补回：SDK 在模组 code 之前收尾（注册方块/物品编号与贴图）
 if (self.TinyMC) TinyMC._finish();
 
@@ -159,7 +160,9 @@ if (!self.TCON) {
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/tconstruct/code.js"]=document.currentScript.textContent;}catch(e){}
 ;
+}
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('farmersdelight') >= 0) {
 
 // 农夫乐事 Farmer's Delight (vectorwing, MIT licence) - how it plays: bundle.js (made by tools/mods/farmersdelight_build.py)
 // is its rules (rules.js) and scripts (core, food, crops, kitchen, storage) in one request, asked for here before main.js -
@@ -167,8 +170,10 @@ if (!self.TCON) {
 if (!self.FDEL) document.write('<script src="mods/farmersdelight/bundle.js"><\/script>');
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/farmersdelight/code.js"]=document.currentScript.textContent;}catch(e){}
+}
 ;
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('veinminer') >= 0) {
 
 // 连锁挖矿 (vein mining; our own, no one else's code or art): a switch - the 连锁挖矿 key (` by default, set in 按键设置)
 // or a phone's 连 button turns it on and off (the user 11-13: it was held, and on phones it did nothing for players), kept
@@ -479,7 +484,9 @@ if (!self.FDEL) document.write('<script src="mods/farmersdelight/bundle.js"><\/s
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/veinminer/code.js"]=document.currentScript.textContent;}catch(e){}
 ;
+}
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('nightvision') >= 0) {
 
 // 夜视 (our own, no one else's code or art): a world with it on is lit as under a night vision potion that never ends -
 // caves, the night, the nether as bright as their brightest light allows. The sky, the stars and the fog keep their
@@ -511,7 +518,9 @@ if (!self.FDEL) document.write('<script src="mods/farmersdelight/bundle.js"><\/s
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/nightvision/code.js"]=document.currentScript.textContent;}catch(e){}
 ;
+}
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('dynlights') >= 0) {
 
 // 移动光源 (dynamic lights; our own, no one else's code or art): things that give light light up what is around them as
 // they move, with and without 光影, and the light spreads the way a placed one does - one level a block, around corners,
@@ -1303,7 +1312,9 @@ void dynInit(){
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/dynlights/code.js"]=document.currentScript.textContent;}catch(e){}
 ;
+}
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('tcdemo') >= 0) {
 
 // 匠魂教程地图 (tutorial map: the 模组 screen's 教程地图 on 匠魂's card; first made for the recording build #V1): a superflat world with 匠魂's play laid out along a route, ① to ⑧ - the
 // first tools (part builder, tinker station), the melter, the smeltery (melting, alloys, casting), modifiers, a test
@@ -1818,7 +1829,9 @@ void dynInit(){
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/tcdemo/code.js"]=document.currentScript.textContent;}catch(e){}
 ;
+}
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('fddemo') >= 0) {
 
 // 农夫乐事教程地图 (tutorial map: the 模组 screen's 教程地图 on 农夫乐事's card; first made for the recording build #V2): a superflat world with 农夫乐事's play laid out along a route, ① to ⑥ -
 // the kitchen (a stew already cooking in the pot on a lit stove, meat roasting on another, the skillet, the cutting
@@ -2354,4 +2367,5 @@ void dynInit(){
   }
 })();
 
+}
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/fddemo/code.js"]=document.currentScript.textContent;}catch(e){}

@@ -387,16 +387,32 @@ const Skins = (() => {
     }
     const r = om.call(this, m);
     if (m && m.t === 'room') this.sendLook();
+    if (m && m.t === 'spawn' && m.type === 'player') this.sendLook();
     return r;
   };
   NetClient.prototype.sendLook = function () {
     try {
+      if (!this.g || !this.g.player) return;
+      let look = Skins.mine(this.g);
+      this._lookN = (this._lookN || 0) + 1;
+      // 自己上传的皮肤 PNG 只在第一次（以及每 8 次补发一次给后来进房间的人）带上，避免每几秒几万字节
+      if (look && look.png) {
+        if (this._lookSentOnce && this._lookN % 8 !== 0) { look = Object.assign({}, look); delete look.png; }
+        this._lookSentOnce = true;
+      }
       this.send({
         t: 'look',
-        look: Skins.mine(this.g)
+        look
       });
     } catch (e) {}
   };
+  // 联机服务器不会替后来的人保存别人的外观：每隔几秒补发一次（很小，不含上传皮肤大图时约几十字节）
+  setInterval(() => {
+    try {
+      const g = window.game;
+      if (g && g.net && g.state === 'play' && g.net.sendLook) g.net.sendLook();
+    } catch (e) {}
+  }, 5000);
   // a player who appears gets the look already known for its name
   const dm = Game.prototype.drawMob;
   Game.prototype.drawMob = function (e, ip, a, env, l) {

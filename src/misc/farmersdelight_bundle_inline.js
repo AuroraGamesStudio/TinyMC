@@ -1,3 +1,5 @@
+// GATE: 只有这个世界启用了该模组才执行
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('farmersdelight') >= 0) {
 // 农夫乐事 Farmer's Delight (vectorwing, MIT) - its scripts in one, made by its build script; do not edit
 // ---- rules.js ----
 (function () {
@@ -8921,3 +8923,5 @@
     };
   })();
 })();
+}
+// ENDGATE

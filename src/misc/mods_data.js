@@ -1,4 +1,5 @@
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('tconstruct') >= 0) {
 
 // 匠魂 Tinkers' Construct (SlimeKnights, MIT licence) - its data, made by tools/mods/tconstruct_build.py; do not edit
 (function () {
@@ -300379,8 +300380,10 @@
 })();
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/tconstruct/data.js"]=document.currentScript.textContent;}catch(e){}
+}
 ;
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('farmersdelight') >= 0) {
 
 // 农夫乐事 - its data, made by tools/mods/farmersdelight_build.py (tools/mods/modport.py); do not edit
 (function () {
@@ -388222,8 +388225,10 @@
 })();
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/farmersdelight/data.js"]=document.currentScript.textContent;}catch(e){}
+}
 ;
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('veinminer') >= 0) {
 
 // 连锁挖矿 - no blocks, items or tiles of its own: it only says what it is (its play: code.js)
 (function () {
@@ -388237,8 +388242,10 @@
 })();
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/veinminer/data.js"]=document.currentScript.textContent;}catch(e){}
+}
 ;
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('nightvision') >= 0) {
 
 // 夜视 - no blocks, items or tiles of its own: it only says what it is (its play: code.js)
 (function () {
@@ -388252,8 +388259,10 @@
 })();
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/nightvision/data.js"]=document.currentScript.textContent;}catch(e){}
+}
 ;
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('dynlights') >= 0) {
 
 // 移动光源 - no blocks, items or tiles of its own: it only says what it is (its play: code.js)
 (function () {
@@ -388267,8 +388276,10 @@
 })();
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/dynlights/data.js"]=document.currentScript.textContent;}catch(e){}
+}
 ;
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('tcdemo') >= 0) {
 
 // 匠魂教程地图 (hidden in mods/index.json: downloaded with 匠魂, opened from its card on the 模组 screen): no blocks, items or tiles of its own; its play
 // (code.js) builds the map in the world it is on and gives /demo
@@ -388283,8 +388294,10 @@
 })();
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/tcdemo/data.js"]=document.currentScript.textContent;}catch(e){}
+}
 ;
 'use strict';
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('fddemo') >= 0) {
 
 // 农夫乐事教程地图 (hidden in mods/index.json: downloaded with 农夫乐事, opened from its card on the 模组 screen): no blocks, items or tiles of its own; its
 // play (code.js) builds the map in the world it is on and gives /demo
@@ -388299,3 +388312,4 @@
 })();
 
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["mods/fddemo/data.js"]=document.currentScript.textContent;}catch(e){}
+}

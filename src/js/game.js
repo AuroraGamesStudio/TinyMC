@@ -247,7 +247,7 @@ class Game {
       // while a pausing screen is open nothing ticks: freeze the interpolation too, or the view
       // keeps sliding between the last two tick positions. (In a room - a server's or a local one - the world goes on
       // ticking under such a screen, net.js / p2p.js: the interpolation goes on with it)
-      const paused = this.state === 'play' && this.ui.screen && this.ui.screen.pauses && !(this.net || (window.__tmcExternal && window.__tmcExternal.active && window.__tmcExternal.game === this));
+      const paused = this.state === 'play' && this.ui.screen && this.ui.screen.pauses && !(this.net || this.p2pHost || this.p2pGuest || (window.__tmcExternal && window.__tmcExternal.active && window.__tmcExternal.game === this));
       if (paused) {
         if (this.pauseA == null) this.pauseA = acc / 50;
       } else this.pauseA = null;
@@ -1253,7 +1253,7 @@ class Game {
       return;
     } // (the sun stays where it is behind the title screen)
     if (this.state !== 'play') return;
-    if (this.ui.screen && this.ui.screen.pauses && !this.net && !(window.__tmcExternal && window.__tmcExternal.active && window.__tmcExternal.game === this)) return;
+    if (this.ui.screen && this.ui.screen.pauses && !this.net && !this.p2pHost && !this.p2pGuest && !(window.__tmcExternal && window.__tmcExternal.active && window.__tmcExternal.game === this)) return;
     this.tickCount++;
     this.frameA = 0;
     this.tickFov();

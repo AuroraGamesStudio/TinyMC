@@ -1,3 +1,5 @@
+// GATE: 只有这个世界启用了该模组才执行
+if (typeof Mods === 'undefined' || !Mods.active || Mods.active.indexOf('tconstruct') >= 0) {
 // 匠魂 Tinkers' Construct (SlimeKnights, MIT licence) - its scripts in one, made by tools/mods/tconstruct_build.py; do not edit
 // ---- tools.js ----
 (function(){'use strict';// 匠魂 Tinkers' Construct (SlimeKnights, MIT licence) - its tool system data, made by tools/mods/tconstruct_build.py; do not edit
@@ -816,3 +818,5 @@ return[...fl.map(f=>({key:'copper_can',can:f})),...fl.flatMap(f=>{const ingot=ME
 const expand=list=>{const out=[];for(const x of list){if(typeof x==='function'){for(const k of x()){if(typeof k==='object'){if(has(k.key))out.push(k);}else out.push(...entries(k));}continue;}if(typeof x==='object'){if(has(x.key))out.push(x);continue;}out.push(...entries(x));}return out;};const cache={};const tab=(id,name,list,icon)=>({id:'tconstruct_'+id,name,side:true,get items(){return cache[id]||(cache[id]=expand(typeof list==='function'?list():list));},get icon(){var _icon;return typeof icon==='string'?icon:((_icon=icon())===null||_icon===void 0?void 0:_icon.key)||'seared_bricks';},// (the tab's icon as a stack: a tool or part drawn in a material, a filled gauge)
 get iconStack(){const e=typeof icon==='string'?null:icon();if(!e)return null;const{key,...data}=e;return{id:ITEM_KEY[key],count:1,...data};}});const firstIn=(list,key,mat)=>()=>{const es=entries(key).filter(e=>typeof e==='object');return es.find(e=>e.tc&&[].concat(e.tc.m).includes(mat))||es[0]||null;};const TABS=[tab('general','匠魂丨常规',general,'materials_and_you'),tab('tools','匠魂丨工具',tools,firstIn(tools,'pickaxe','cobalt')),tab('tool_parts','匠魂丨部件',parts,firstIn(parts,'pick_head','cobalt')),tab('smeltery','匠魂丨冶炼',smeltery,'smeltery_controller'),tab('world','匠魂丨世界',world,'cobalt_ore'),tab('tables','匠魂丨装饰',deco,'tinkers_anvil'),tab('fluids','匠魂丨储罐',filled,()=>tankOf('seared','fuel_gauge','molten_cobalt'))];// (in place of the one tab code.js adds; its entries are still made from it, through creativeTabItems)
 const i=CREATIVE_TABS.findIndex(t=>t.id==='tconstruct');if(i>=0)CREATIVE_TABS.splice(i,1);if(!CREATIVE_TABS.some(t=>t.id==='tconstruct_general'))CREATIVE_TABS.push(...TABS);self.tcCreativeTabs=TABS;})();})();
+}
+// ENDGATE
