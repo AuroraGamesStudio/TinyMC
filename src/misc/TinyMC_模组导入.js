@@ -1232,6 +1232,9 @@
       this.loading = true;
       this.online = 0;
       this._rows = [];
+      this.scroll = 0;
+      this.maxRows = 10;
+      this._drag = null;
       var self = this;
       this.pollNow();
       this.beat = setInterval(function () { self.pollNow(); }, 1800);
@@ -1254,6 +1257,8 @@
       if (!m || !m.id) return false;
       for (var i = 0; i < this.msgs.length; i++) if (this.msgs[i].id === m.id) return false;
       this.msgs.push(m);
+      // 用户正在往上翻历史消息时来了新消息：保持当前看到的位置不跳动
+      if (this.scroll > 0) this.scroll++;
       if (this.msgs.length > 80) this.msgs = this.msgs.slice(-60);
       if (m.at && m.at > this.after) this.after = m.at;
       return true;
@@ -1270,7 +1275,22 @@
       }, {
         x: x + W - 54, y: 6, w: 54, h: 16, label: '返回',
         onClick: function () { self.back(); }
+      }, {
+        x: x + W - 84, y: 6, w: 26, h: 16, label: '↑', tip: ['往上看更早的消息（滚轮 / 按住拖动消息也可以）'],
+        onClick: function () { self.scrollPages(1); }
+      }, {
+        x: x + W - 114, y: 6, w: 26, h: 16, label: '↓', tip: ['回到最新的消息'],
+        onClick: function () { self.scrollPages(-1); }
       }];
+    }
+    scrollPages(dir) {
+      var max = Math.max(0, this.msgs.length - this.maxRows);
+      this.scroll = Math.max(0, Math.min(max, this.scroll + dir * Math.max(1, this.maxRows - 1)));
+    }
+    wheel(ui, dy) {
+      var max = Math.max(0, this.msgs.length - this.maxRows);
+      this.scroll = Math.max(0, Math.min(max, this.scroll + (dy > 0 ? 1 : -1) * (ui.wheelShift ? 1 : 3)));
+      ui.wheelShift = false;
     }
     submit() { this.send(); }
     send() {
@@ -1292,13 +1312,37 @@
       });
     }
     mouseDown(ui, mx, my, b) {
-      if (b === 0) {
-        for (var i = 0; i < (this._rows || []).length; i++) {
-          var r = this._rows[i];
-          if (mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) { ui.open(new PersonCardScreen(this.game, this, r.m)); return; }
-        }
+      if (b === 0 && my >= 30 && my <= ui.h - 48 && mx >= this.x && mx <= this.x + this.W) {
+        this._drag = { y: my, scroll: this.scroll, moved: false };
+        return;
       }
       super.mouseDown(ui, mx, my, b);
+    }
+    mouseMove(ui, mx, my) {
+      if (this._drag) {
+        var d = my - this._drag.y;
+        if (Math.abs(d) > 5) this._drag.moved = true;
+        if (this._drag.moved) {
+          var max = Math.max(0, this.msgs.length - this.maxRows);
+          this.scroll = Math.max(0, Math.min(max, this._drag.scroll + Math.round(d / 22)));
+          return;
+        }
+      }
+      super.mouseMove && super.mouseMove.call(this, ui, mx, my);
+    }
+    mouseUp(ui, mx, my, b) {
+      if (this._drag) {
+        var d = this._drag;
+        this._drag = null;
+        if (!d.moved) {
+          for (var i = 0; i < (this._rows || []).length; i++) {
+            var r = this._rows[i];
+            if (mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) { ui.open(new PersonCardScreen(this.game, this, r.m)); return; }
+          }
+        }
+        return;
+      }
+      super.mouseUp && super.mouseUp.call(this, ui, mx, my, b);
     }
     drawExtra(ui) {
       var c = ui.ctx, x = this.x, W = this.W, self = this;
@@ -1307,10 +1351,21 @@
       Font.center(c, '在线 ' + (this.online | 0) + ' 人 · 所有玩家都能看到这里的话', ui.w / 2, 22, '#A0A0A0');
       var top = 34, bottom = ui.h - 48, rowH = 22;
       var maxRows = Math.max(1, Math.floor((bottom - top) / rowH));
-      var list = this.msgs.slice(-maxRows);
+      this.maxRows = maxRows;
+      var maxScroll = Math.max(0, this.msgs.length - maxRows);
+      if (this.scroll > maxScroll) this.scroll = maxScroll;
+      if (this.scroll < 0) this.scroll = 0;
+      // scroll = 0 看最新消息；往上翻时窗口往前挪
+      var end = Math.max(0, this.msgs.length - this.scroll);
+      var start = Math.max(0, end - maxRows);
+      var list = this.msgs.slice(start, end);
       this._rows = [];
       if (this.loading) { Font.center(c, '正在进入世界大厅…', ui.w / 2, ui.h / 2, '#A0A0A0'); return; }
       if (!list.length) Font.center(c, '还没有人说话，来打个招呼吧！', ui.w / 2, ui.h / 2, '#A0A0A0');
+      if (maxScroll > 0) {
+        var hint = this.scroll > 0 ? ('↑ 正在看历史消息（还有 ' + (this.scroll) + ' 条更新）') : ('共 ' + this.msgs.length + ' 条 · 滚轮 / 拖动 / 点 ↑ 看更早');
+        Font.center(c, fitText(hint, W - 8), ui.w / 2, 28, this.scroll > 0 ? '#FFD24A' : '#707070');
+      }
       for (var i = 0; i < list.length; i++) {
         var m = list[i], ry = top + i * rowH;
         drawHead(c, m.head || '', m.name, x, ry, 16);
