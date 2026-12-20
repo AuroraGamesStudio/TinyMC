@@ -1202,7 +1202,7 @@ class Renderer {
       } catch (e) {}
       // (not 'play' any more: the page's "leave?" prompt asks only then - the world is already saved)
       if (g) g.state = 'boot';
-      location.reload();
+      (typeof tmcReloadPage === 'function' ? tmcReloadPage() : location.reload());
     };
     const go = e => {
       e.preventDefault();

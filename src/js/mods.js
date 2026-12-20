@@ -113,7 +113,7 @@ const Mods = {
         req
       }));
     } catch (e) {}
-    location.reload();
+    (typeof tmcReloadPage === 'function' ? tmcReloadPage() : location.reload());
   },
   // the mods downloaded (index order), for the pickers
   downloaded() {

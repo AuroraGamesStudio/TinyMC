@@ -740,7 +740,7 @@ const Instances = {
       try {
         this.g.state = 'boot';
       } catch (x) {}
-      location.reload();
+      (typeof tmcReloadPage === 'function' ? tmcReloadPage() : location.reload());
     });
     for (const k of ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'mousedown', 'wheel', 'keydown']) d.addEventListener(k, e => e.stopPropagation(), {
       passive: true

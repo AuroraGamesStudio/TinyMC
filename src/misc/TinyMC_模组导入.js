@@ -255,7 +255,7 @@
     reload() {
       try { sessionStorage.setItem('tmc-resume-mod', 'store'); } catch (e2) {}
       try { localStorage.setItem('tmc-resume-mod-ls', JSON.stringify({ v: 'store', t: Date.now() })); } catch (e2) {}
-      location.reload();
+      (typeof tmcReloadPage === 'function' ? tmcReloadPage() : location.reload());
     }
     back() { this.game.ui.open(this.parent || new TitleScreen(this.game)); }
     onEsc() { this.back(); }
@@ -352,7 +352,7 @@
         onClick: function () {
           try { sessionStorage.setItem('tmc-resume-mod', 'mine'); } catch (e2) {}
           try { localStorage.setItem('tmc-resume-mod-ls', JSON.stringify({ v: 'mine', t: Date.now() })); } catch (e2) {}
-          location.reload();
+          (typeof tmcReloadPage === 'function' ? tmcReloadPage() : location.reload());
         }
       }, {
         x: x0 + bw + 4, y: u.h - 30, w: bw, h: 20, label: '模组商店',

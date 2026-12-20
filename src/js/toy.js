@@ -15,6 +15,18 @@ class ToyError extends Error {
     this.code = code;
   }
 }
+// 被 catmeowgo.top/mc 外壳内嵌时：刷新页面不能直接 location.reload()（会复用已过期的 _tk 被 B站 跳去验证页），
+// 交给外壳去换一个新的 _tk 再重新加载 iframe；普通方式打开（B站 Toy 页/独立网页）仍然直接 reload
+window.__tmcShellHosted = false;
+window.addEventListener('message', function (e) {
+  try { if (e && e.data && e.data.ns === 'tmc-shell' && e.data.type === 'host') window.__tmcShellHosted = true; } catch (x) {}
+});
+function tmcReloadPage() {
+  if (window.__tmcShellHosted) {
+    try { window.parent.postMessage({ ns: 'tmc-shell', type: 'reload' }, '*'); return; } catch (e) {}
+  }
+  try { location.reload(); } catch (e) {}
+}
 const Toy = (() => {
   const VIDEO = 'BV1wtU7zZEGF';
   const AUTHOR_MID = 3461582916946644;

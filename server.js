@@ -694,7 +694,8 @@ function binary(res, code, buf) {
 const TOY_EMBED = { slug: 'nowtinymc', password: 'catmeowgo', cache: { url: '', at: 0 } };
 async function mintToyToken() {
   const now = Date.now();
-  if (TOY_EMBED.cache.url && now - TOY_EMBED.cache.at < 60000) return TOY_EMBED.cache.url;
+  // 每次都要现换一个 _tk：B站的 _tk 会过期/重放后变成验证页并尝试跳回 bilibili.com，
+  // 不能再把旧地址缓存 60 秒发给玩家（页面重载、打开模组世界时最容易中招）
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
   const slug = TOY_EMBED.slug;
   const page = 'https://www.bilibili.com/toy/' + slug + '/index.html';
@@ -2077,6 +2078,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/toytoken') {
     try {
       const u = await mintToyToken();
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
       return json(res, 200, { ok: true, url: u });
     } catch (e) {
       return json(res, 200, { ok: false, error: String(e && e.message || e) });
