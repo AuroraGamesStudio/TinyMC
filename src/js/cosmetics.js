@@ -773,45 +773,116 @@ const Cosmetics = (() => {
     name: 'larm', parent: 'body', pivot: [-6, 5, 0],
     boxes: [[-2, -1, -1, 2, 2, 2, 0, () => '#FFE45A']]
   }];
-  // 11) 大肥鱼（DeepSeek）：圆滚滚的蓝色鲸鱼，白肚皮、大眼睛、腮红、背鳍、侧鳍和尾鳍
-  const bfBody = (f, i, j, fw, fh) => {
-    if (f === 'front') {
-      if ((i === 1 || i === 2 || i === 9 || i === 10) && (j === 1 || j === 2)) {
-        if ((i === 1 || i === 9) && j === 1) return '#FFFFFF';
-        return '#15243E';
-      }
-      if (j === 3 && (i === 1 || i === 10)) return '#FF9FC2';
-      if (j === 4 && (i === 5 || i === 6)) return '#1E4B8F';
-      if (j >= 4 && i >= 2 && i <= 9) return '#D6F3FF';
-      if (j === 0) return '#2E72C8';
-      return (i + j) % 5 === 0 ? '#63B8FF' : '#4798EE';
-    }
-    if (f === 'top') return (i + j) % 4 === 0 ? '#7CC6FF' : '#5AAEF7';
-    if (f === 'bottom') return '#2C6BBE';
-    if (f === 'back') return i % 3 === 0 ? '#3A84D8' : '#4798EE';
-    return j === fh - 1 ? '#2E72C8' : (hash(i, j, 31) > 0.8 ? '#63B8FF' : '#4593E8');
+  // 11) 大肥鱼（DeepSeek 鲸鱼娘）：网上流传的蓝发女仆鲸鱼娘造型——蓝色长发、呆毛、白女仆头饰、
+  // 鲸鱼耳鳍、深蓝女仆裙 + 白围裙、背后的鲸鱼尾；走路/挥手/摇尾巴
+  const bfHair = (f, i, j, fw, fh) => j === 0 ? ((i % 3 === 0) ? '#6FA8EE' : '#4B82D4') : (j === fh - 1 ? '#2F5CAE' : (hash(i, j, 77) > 0.86 ? '#6BA4EC' : '#4578CC'));
+  const bfHairLong = (f, i, j, fw, fh) => {
+    if (j >= fh - 3) return (i + j) % 2 ? '#7FB8F2' : '#6AA4E8';
+    if (j >= fh - 6) return '#4E86D8';
+    return hash(i, j, 88) > 0.8 ? '#5B94E0' : '#3F70C4';
   };
-  const bfFin = (f, i, j, fw, fh) => j === fh - 1 ? '#2E72C8' : (f === 'front' || f === 'back' ? '#63B8FF' : '#3A84D8');
+  const bfHead = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j === 0) return (i % 2 === 0) ? '#5B94E0' : '#4477CC';
+      if (j === 1) return (i === 3 || i === 4) ? '#FFE3CA' : '#4B82D4';
+      if ((i === 0 || i === 7) && j >= 2 && j <= 4) return '#4477CC';
+      if (j >= 2 && j <= 4 && (i === 1 || i === 2 || i === 5 || i === 6)) {
+        if (j === 2) return '#1B356E';
+        if (j === 4) return '#4A8CE0';
+        if ((i === 2 || i === 6) && j === 3) return '#C6ECFF';
+        return '#2550A0';
+      }
+      if (j === 5 && (i === 0 || i === 7)) return '#FFA6BD';
+      if (j === 5 && (i === 3 || i === 4)) return '#D47A86';
+      return '#FFE3CA';
+    }
+    if (f === 'bottom') return '#FFE3CA';
+    return bfHair(f, i, j, fw, fh);
+  };
+  const bfHairCap = (f, i, j, fw, fh) => f === 'bottom' ? '#2F5CAE' : (hash(i, j, 55) > 0.75 ? '#6BA4EC' : '#4B82D4');
+  const bfFrill = (f, i, j, fw, fh) => f === 'bottom' ? '#DCE9FF' : (j === 0 ? '#FFFFFF' : '#F4F8FF');
+  const bfTorso = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j === 0) return (i === 1 || i === 4) ? '#F8FBFF' : '#1D2B56';
+      if (i >= 1 && i <= fw - 2) {
+        if (j === 1 && (i === 2 || i === 3)) return '#3B76D0';
+        if (j === 2 && i >= 2 && i <= 3) return '#7FB8F2';
+        return '#F8FBFF';
+      }
+      return '#22325F';
+    }
+    if (f === 'top') return '#DCE9FF';
+    if (f === 'bottom') return '#1A254B';
+    return j === 0 ? '#1D2B56' : (j === fh - 1 ? '#2F4A82' : '#22325F');
+  };
+  const bfSkirt = (f, i, j, fw, fh) => {
+    if (f === 'top') return '#1D2B56';
+    if (f === 'bottom') return '#E9F2FF';
+    if (j === fh - 1) return '#F8FBFF';
+    if (j === fh - 2) return '#37579A';
+    return hash(i, j, 44) > 0.86 ? '#2B4078' : '#22325F';
+  };
+  const bfApron = (f, i, j, fw, fh) => {
+    if (f === 'front') {
+      if (j === fh - 1) return '#D6ECFF';
+      if (j === 1 && i === 4) return '#3B6BC4';
+      if (j === 1 && i >= 1 && i <= 3) return '#4A86DC';
+      if (j === 2 && i >= 1 && i <= 4) return '#3B6BC4';
+      if (j === 2 && i === 1) return '#D6F2FF';
+      return '#F8FBFF';
+    }
+    return '#EDF5FF';
+  };
+  const bfTail = (f, i, j, fw, fh) => f === 'bottom' ? '#D6ECFF' : (f === 'top' ? '#7FB8F2' : (hash(i, j, 64) > 0.75 ? '#5B94E0' : '#3E73C8'));
+  const bfFluke = (f, i, j, fw, fh) => f === 'bottom' ? '#BFDFFF' : (i === 0 || i === fw - 1 || j === 0 ? '#7FB8F2' : '#3E73C8');
+  const bfEar = (f, i, j, fw, fh) => f === 'bottom' ? '#BFDFFF' : (f === 'front' && i === 0 ? '#9FD0FF' : (j === 0 ? '#5B94E0' : (f === 'back' ? '#2F5CAE' : '#3E73C8')));
+  const bfSleeve = (f, i, j, fw, fh) => j === fh - 1 ? '#F8FBFF' : (j === 0 ? '#1D2B56' : '#22325F');
+  const bfHand = (f, i, j) => f === 'bottom' ? '#F5CDB2' : '#FFE3CA';
+  const bfLeg = (f, i, j, fw, fh) => j >= fh - 2 ? '#1A2142' : '#F8FBFF';
+  const bfBow = (f, i, j, fw, fh) => (i === 0 || i === fw - 1) ? '#4A86DC' : (j === 0 ? '#7FB8F2' : '#3B6BC4');
   PETS.deepseek = [{
     name: 'body', pivot: [0, 0, 0],
-    boxes: [[-6, 0, -6, 12, 8, 12, 0, bfBody], [-3, 8, -2, 6, 2, 4, 0, bfFin]]
+    boxes: [
+      [-3, 0, -1, 2, 4, 2, 0, bfLeg], [1, 0, -1, 2, 4, 2, 0, bfLeg],
+      [-5, 3, -4, 10, 5, 8, 0, bfSkirt],
+      [-3, 3, -5, 6, 5, 1, 0, bfApron],
+      [-3, 8, -2, 6, 4, 4, 0, bfTorso],
+      [-2, 8, 2, 4, 3, 1, 0, bfBow], [-1, 7, 3, 2, 2, 1, 0, () => '#7FB8F2']
+    ]
   }, {
-    name: 'tail', parent: 'body', pivot: [0, 4, 6],
-    boxes: [[-1.5, -1.5, 0, 3, 3, 4, 0, bfFin], [-4, -4, 3, 8, 7, 2, 0, bfFin]]
+    name: 'tail', parent: 'body', pivot: [0, 6, 4],
+    boxes: [
+      [-1, 0, 0, 2, 4, 3, 0, bfTail],
+      [0, 4, 2, 2, 3, 2, 0, bfTail],
+      [-4, 6, 3, 8, 3, 2, 0, bfFluke]
+    ]
   }, {
-    name: 'rarm', parent: 'body', pivot: [6, 3, 0],
-    boxes: [[0, -1, -2, 3, 2, 4, 0, bfFin]]
+    name: 'rarm', parent: 'body', pivot: [3, 11, 0],
+    boxes: [[0, -4, -1, 2, 4, 2, 0, bfSleeve], [0, -6, -1, 2, 2, 2, 0, bfHand]]
   }, {
-    name: 'larm', parent: 'body', pivot: [-6, 3, 0],
-    boxes: [[-3, -1, -2, 3, 2, 4, 0, bfFin]]
+    name: 'larm', parent: 'body', pivot: [-3, 11, 0],
+    boxes: [[-2, -4, -1, 2, 4, 2, 0, bfSleeve], [-2, -6, -1, 2, 2, 2, 0, bfHand]]
+  }, {
+    name: 'head', parent: 'body', pivot: [0, 12, 0],
+    boxes: [
+      [-4, 0, -4, 8, 7, 8, 0, bfHead],
+      [-5, 6, -4, 10, 2, 9, 0, bfHairCap],
+      [-6, -4, 1, 2, 11, 3, 0, bfHairLong], [4, -4, 1, 2, 11, 3, 0, bfHairLong],
+      [-4, -5, 3, 8, 9, 2, 0, bfHairLong],
+      [-6, 1, -2, 2, 3, 4, 0, bfEar], [4, 1, -2, 2, 3, 4, 0, bfEar],
+      [-5, 8, -3, 10, 1, 7, 0, bfFrill],
+      [-5, 9, -2, 2, 1, 5, 0, bfFrill], [-3, 9, -2, 2, 1, 5, 0, bfFrill], [-1, 9, -2, 2, 1, 5, 0, bfFrill],
+      [1, 9, -2, 2, 1, 5, 0, bfFrill], [3, 9, -2, 2, 1, 5, 0, bfFrill],
+      [4, 5, -5, 2, 2, 1, 0, bfBow], [4, 3, -5, 1, 2, 1, 0, () => '#4A86DC'], [5, 3, -5, 1, 2, 1, 0, () => '#4A86DC'],
+      [0, 8, 0, 1, 3, 1, 0, () => '#7FB8F2'], [0, 11, -1, 2, 1, 2, 0, () => '#6AA4E8']
+    ]
   }];
   // (每只新宠物都有 5-16 个立体方块：头/身体/耳朵/四肢/尾巴/触手独立建模，不是平面贴图)
   // pets that float by the shoulder all the time; pets that light themselves (block light 0-1, flickering)
   const PET_FLOAT = {
       lantern: true,
       jellyfish: true,
-      star: true,
-      deepseek: true
+      star: true
     },
     PET_GLOW = {
       lantern: true,
@@ -984,10 +1055,10 @@ const Cosmetics = (() => {
     }
     if (id === 'deepseek') {
       return {
-        body: { ry: Math.sin(t * 0.8) * 0.08, rz: Math.sin(t * 1.4) * 0.04 },
-        tail: { ry: 0.35 + Math.sin(t * 3.2) * 0.28 },
-        rarm: { rz: 0.35 + Math.sin(t * 3.0) * 0.28 },
-        larm: { rz: -0.35 - Math.sin(t * 3.0 + 0.5) * 0.28 }
+        head: { ry: Math.sin(t * 0.8) * 0.16, rz: Math.sin(t * 1.5) * 0.04 },
+        rarm: { rz: 0.25 + wave + Math.sin(t * 2) * 0.06 },
+        larm: { rz: -0.25 - Math.sin(t * 2 + 1) * 0.06 },
+        tail: { ry: Math.sin(t * 2.4) * 0.35, rx: -0.12 + Math.sin(t * 1.7) * 0.08 }
       };
     }
     return {

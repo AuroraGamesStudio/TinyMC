@@ -2041,9 +2041,46 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { reply: '大肥鱼已经更新啦，请刷新到最新版再聊～', left: Math.max(0, limAi - usedAi) });
     } catch (e) { return json(res, 500, { error: e && e.message || 'AI 服务出错' }); }
   }
-  if (p === '/api/account/gift/mods' || p === '/api/account/gift') {
+  if (p === '/api/account/gift/mods') {
     try { await readBody(req, 65536); } catch (e) {}
     return json(res, 200, { fresh: false, ok: true });
+  }
+  // 公告礼物领取：真正写入玩家已拥有（community extras + 云存档 tiny.account.owned）
+  if (p === '/api/account/gift') {
+    try {
+      let rawG = '';
+      if (req.method !== 'GET') { try { rawG = await readBody(req, 65536); } catch (e) {} }
+      const bG = rawG ? (jsonBody(rawG) || {}) : {};
+      const tokG = String(bG._t || bG.t || bG.token || url.searchParams.get('t') || req.headers['x-token'] || '').trim();
+      const whoG = identityOf(tokG);
+      if (!whoG) return json(res, 401, { ok: false, error: '请先登录账号再领取礼物' });
+      const idG = String(bG.id || bG.news || url.searchParams.get('id') || '').trim();
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(idG)) return json(res, 400, { ok: false, error: '缺少公告 id' });
+      const itemG = newsList().find(x => x.id === idG);
+      if (!itemG) return json(res, 404, { ok: false, error: '公告不存在' });
+      if (itemG.draft) return json(res, 400, { ok: false, error: '发布以后玩家才能领取' });
+      const giftG = String(itemG.gift || '').trim();
+      if (!giftG) return json(res, 400, { ok: false, error: '这条公告没有礼物' });
+      if (!/^(cape|hat|pet|pre):[A-Za-z0-9_-]{1,40}$/.test(giftG)) return json(res, 400, { ok: false, error: '礼物类型不对' });
+      const pG = commPlayer(whoG);
+      if (!Array.isArray(pG.extras)) pG.extras = [];
+      const freshG = !pG.extras.includes(giftG);
+      if (freshG) pG.extras.push(giftG);
+      try {
+        const dG = playerDocOf(tokG);
+        if (dG) {
+          dG.data.tiny = dG.data.tiny || {};
+          dG.data.tiny.account = dG.data.tiny.account || {};
+          const ownedG = Array.isArray(dG.data.tiny.account.owned) ? dG.data.tiny.account.owned : [];
+          if (!ownedG.includes(giftG)) ownedG.push(giftG);
+          dG.data.tiny.account.owned = ownedG;
+          dG.rev = (dG.rev | 0) + 1;
+          dG.updatedAt = Date.now();
+        }
+      } catch (e) {}
+      commSave();
+      return json(res, 200, { ok: true, fresh: freshG, gift: giftG, account: { owned: pG.extras.slice() }, status: commStatus(pG) });
+    } catch (e) { return json(res, 500, { ok: false, error: e && e.message || '领取礼物失败' }); }
   }
   if (p === '/api/telemetry') {
     try { await readBody(req, 512 * 1024); } catch (e) {}
