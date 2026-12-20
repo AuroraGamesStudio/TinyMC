@@ -598,7 +598,7 @@
 (function () {
   if (window.__TMC_FRIENDS__) return;
   window.__TMC_FRIENDS__ = true;
-  var BASE = 'https://catmeowgo.top/tinymc';
+  var BASE = 'https://api.catmeowgo.top/tinymc';
 
   function identity() {
     var name = (typeof Account !== 'undefined' && Account.name) || 'Steve';
@@ -1106,7 +1106,7 @@
 (function () {
   if (window.__TMC_FEATURES3__) return;
   window.__TMC_FEATURES3__ = true;
-  var BASE = 'https://catmeowgo.top/tinymc';
+  var BASE = 'https://api.catmeowgo.top/tinymc';
   function me() {
     var n = (typeof Account !== 'undefined' && Account.loggedIn && Account.name) || 'Steve';
     return { openId: 'tinymc:' + n, name: n };
@@ -1436,14 +1436,14 @@
     layout() {
       var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
       this.fields = {};
-      this.addField('code', cx - 124, hy - 14, 248, '识别码（在「TinyMC 识别码」Toy 授权后复制过来）', 400);
+      this.addField('code', cx - 124, hy - 14, 248, '识别码（在「TinyMC 通行证」Toy 授权后复制过来）', 400);
       this.widgets = [{
         x: cx - 124, y: hy + 16, w: 120, h: 20, gold: true, label: this.busy ? '…' : '用识别码登录',
         onClick: function () { self.login(); }
       }, {
         x: cx + 4, y: hy + 16, w: 120, h: 20, label: '去获取识别码',
         onClick: function () {
-          try { window.open('https://www.bilibili.com/toy/tinymc-code/index.html', '_blank', 'noopener'); } catch (e) {}
+          try { window.open('https://www.bilibili.com/toy/tinymc-pass/index.html', '_blank', 'noopener'); } catch (e) {}
           self.note = '新页面里点「授权 B站 账号并获取识别码」→ 复制识别码 → 回来粘贴';
           self.noteColor = '#FFD24A';
         }
@@ -1851,7 +1851,7 @@
 
   function openBiliPopup() {
     try {
-      var w = window.open('https://www.bilibili.com/toy/tinymc-code/index.html', 'tmc_code_popup', 'width=520,height=680,menubar=no,toolbar=no,location=no,resizable=yes');
+      var w = window.open('https://www.bilibili.com/toy/tinymc-pass/index.html', 'tmc_code_popup', 'width=520,height=680,menubar=no,toolbar=no,location=no,resizable=yes');
       return !!w;
     } catch (e) { return false; }
   }
@@ -1883,7 +1883,7 @@
       bar.appendChild(tip); bar.appendChild(ok); bar.appendChild(cancel);
       var fr = document.createElement('iframe');
       fr.id = 'tmc-bili-emb-frame';
-      fr.src = 'https://www.bilibili.com/toy/tinymc-code/index.html';
+      fr.src = 'https://www.bilibili.com/toy/tinymc-pass/index.html';
       fr.setAttribute('allow', 'clipboard-write; clipboard-read');
       fr.style.cssText = 'flex:1;width:100%;border:0;background:#12101a;';
       d.appendChild(bar); d.appendChild(fr);
@@ -1966,7 +1966,7 @@
       }, {
         x: cx + 4, y: hy + 42, w: 120, h: 20, label: '去获取识别码',
         onClick: function () {
-          try { window.open('https://www.bilibili.com/toy/tinymc-code/index.html', '_blank', 'noopener'); } catch (e) {}
+          try { window.open('https://www.bilibili.com/toy/tinymc-pass/index.html', '_blank', 'noopener'); } catch (e) {}
           self.note = '新页面里点「授权 B站 账号并获取识别码」→ 复制识别码 → 回来粘贴';
           self.noteColor = '#FFD24A';
         }
@@ -2262,7 +2262,7 @@
 
   function openBiliPopup() {
     try {
-      var w = window.open('https://www.bilibili.com/toy/tinymc-code/index.html', 'tmc_code_popup', 'width=520,height=680,menubar=no,toolbar=no,location=no,resizable=yes');
+      var w = window.open('https://www.bilibili.com/toy/tinymc-pass/index.html', 'tmc_code_popup', 'width=520,height=680,menubar=no,toolbar=no,location=no,resizable=yes');
       return !!w;
     } catch (e) { return false; }
   }
@@ -2294,7 +2294,7 @@
       bar.appendChild(tip); bar.appendChild(ok); bar.appendChild(cancel);
       var fr = document.createElement('iframe');
       fr.id = 'tmc-bili-emb-frame';
-      fr.src = 'https://www.bilibili.com/toy/tinymc-code/index.html';
+      fr.src = 'https://www.bilibili.com/toy/tinymc-pass/index.html';
       fr.setAttribute('allow', 'clipboard-write; clipboard-read');
       fr.style.cssText = 'flex:1;width:100%;border:0;background:#12101a;';
       d.appendChild(bar); d.appendChild(fr);
@@ -2377,7 +2377,7 @@
       }, {
         x: cx + 4, y: hy + 42, w: 120, h: 20, label: '去获取识别码',
         onClick: function () {
-          try { window.open('https://www.bilibili.com/toy/tinymc-code/index.html', '_blank', 'noopener'); } catch (e) {}
+          try { window.open('https://www.bilibili.com/toy/tinymc-pass/index.html', '_blank', 'noopener'); } catch (e) {}
           self.note = '新页面里点「授权 B站 账号并获取识别码」→ 复制识别码 → 回来粘贴';
           self.noteColor = '#FFD24A';
         }
@@ -2750,7 +2750,6 @@
       const r = old.apply(this, arguments), self = this, g = this.game;
       try {
         this.widgets.push({ x: 4, y: 68, w: 96, h: 18, gold: true, label: '活动中心 · 签到', tip: ['14 天连续签到：猫猫虫/新宠物/LittleSkin 券/猫猫头衔', '每日玩法任务、累计奖励、LittleSkin 皮肤兑换券'], onClick: function () { g.ui.hideInput(); g.ui.open(new ActivityScreen(g, self)); } });
-        this.widgets.push({ x: 4, y: 90, w: 96, h: 18, blue: true, label: '🐱 猫猫激战', tip: ['原版猫猫激战（自带完整版）：对枪 / 排位 / 匹配 / 爆破 / 热区 / 淘汰赛 / 搜打撤 / 枪皮衣柜'], onClick: function () { window.__catFightOpen ? window.__catFightOpen(g) : openPotato(g); } });
       } catch (e) {}
       return r;
     };
@@ -3819,7 +3818,7 @@
       return r;
     };
   }
-  patchTitle();
+  /* 猫猫激战已删除：不再添加标题界面入口 */
 })();
 
 // 创建房间的存档选择界面：只保留「用这个存档开房间 / 创建新的世界 / 取消」，避免其它扩展按钮盖住取消
@@ -3853,4 +3852,127 @@
       return r;
     };
   }
+})();
+
+// ===========================================================================
+// 纯网页版登录界面（不再使用 B站 Toy SDK）：
+//   - 用 B站 Toy「TinyMC 通行证」获取 8 位识别码 → 回来「识别码登录」
+//   - 或离线登录（无云存档）
+// 这里覆盖前面遗留的 B站 一键登录 / Toy 授权弹窗按钮。
+// ===========================================================================
+(function () {
+  window.TMC_PASS_TOY_URL = window.TMC_PASS_TOY_URL || 'https://www.bilibili.com/toy/tinymc-pass/index.html';
+  function openPassToy() {
+    var url = window.TMC_PASS_TOY_URL;
+    var w = null;
+    try { w = window.open(url, '_blank', 'noopener'); } catch (e) { w = null; }
+    if (!w) { try { location.href = url; } catch (e) {} }
+  }
+  function cleanCode(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); }
+
+  // ---- 启动登录引导 ----
+  if (window.LoginGateScreen && window.LoginGateScreen.prototype) {
+    var G = window.LoginGateScreen.prototype;
+    G._initEnv = function () { this._env = 'web'; };
+    G.layout = function () {
+      var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2), self = this;
+      this.fields = {};
+      this.noteColor = this.noteColor || '#A0A0A0';
+      this.addField('code', cx - 132, hy - 16, 264, '识别码（8 位，在 B站 Toy「TinyMC 通行证」里获取）', 12, cleanCode);
+      this.widgets = [{
+        x: cx - 132, y: hy + 18, w: 140, h: 22, gold: true,
+        label: this.busy ? '正在登录…' : '用识别码登录',
+        onClick: function () { self.login(); }
+      }, {
+        x: cx + 12, y: hy + 18, w: 120, h: 22, label: '去通行证获取',
+        onClick: function () {
+          openPassToy();
+          self.note = '在通行证 Toy 里授权并复制 8 位识别码，回到这里粘贴登录';
+          self.noteColor = '#FFD24A';
+          self.layout();
+        }
+      }, {
+        x: cx - 132, y: hy + 48, w: 264, h: 20, label: '离线登录（自己起个名字，无云存档）',
+        onClick: function () { self.offline(); }
+      }];
+    };
+    G.say = function (t, bad) { this.note = String(t || ''); this.noteColor = bad ? '#FF6060' : '#FFD24A'; if (this.game.ui.screen === this) this.layout(); };
+    G.submit = function () { this.login(); };
+    G.login = function () {
+      var self = this;
+      if (this.busy) return;
+      var code = cleanCode(this.code);
+      if (code.length < 8) { this.say('请输入 8 位识别码（在「TinyMC 通行证」Toy 里获取）', true); return; }
+      this.busy = true; this.note = '正在向服务器验证识别码…'; this.noteColor = '#FFD24A'; this.layout();
+      Promise.resolve().then(function () { return Account.useBiliCode(code); }).then(function () {
+        self.busy = false;
+        self.enter();
+      }, function (e) {
+        self.busy = false;
+        self.say((e && e.message) || '识别码不对', true);
+      });
+    };
+    G.toyLogin = function () { this.say('网页版不需要 B站 授权：请用「TinyMC 通行证」获取识别码后登录', true); };
+    G.nameLogin = function () { this.say('请用「TinyMC 通行证」识别码登录', true); };
+    G.drawExtra = function (ui) {
+      var nt = this.note; this.note = ''; this.drawFields(ui); this.note = nt;
+      Font.center(ui.ctx, '纯网页版登录：用「TinyMC 通行证」Toy 的 8 位识别码', ui.w / 2, 44, '#FB7299');
+      Font.center(ui.ctx, '① 点「去通行证获取」→ B站 Toy 里授权并复制识别码', ui.w / 2, 62, '#A0A0A0');
+      Font.center(ui.ctx, '② 回到这里粘贴 → 登录后自动同步关注 / 三连解锁状态', ui.w / 2, 76, '#A0A0A0');
+      if (this.note) Font.center(ui.ctx, fitText(this.note, ui.w - 12), ui.w / 2, ui.h - 68, this.noteColor || '#A0A0A0');
+    };
+  }
+
+  // ---- 账号 →「用识别码登录…」界面：去掉旧的 B站 一键获取 Toy 按钮 ----
+  if (typeof LoginScreen !== 'undefined' && LoginScreen.prototype) {
+    LoginScreen.prototype.layout = function () {
+      var u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2);
+      this.fields = {};
+      this.noteColor = this.noteColor || '#A0A0A0';
+      this.addField('code', cx - 132, hy - 16, 264, '识别码（8 位，在 B站 Toy「TinyMC 通行证」里获取）', 12, cleanCode);
+      this.widgets = [{
+        x: cx - 132, y: hy + 18, w: 132, h: 22, gold: true,
+        label: '用识别码登录', onClick: () => this.useCode()
+      }, {
+        x: cx + 12, y: hy + 18, w: 120, h: 22,
+        label: '去通行证获取', onClick: () => {
+          openPassToy();
+          this.note = '在通行证 Toy 里复制 8 位识别码，回到这里粘贴登录';
+          this.noteColor = '#FFD24A';
+          this.layout();
+        }
+      }, {
+        x: cx - 132, y: u.h - 30, w: 120, h: 18,
+        label: '返回', onClick: () => this.back()
+      }];
+    };
+  }
+})();
+
+// ===========================================================================
+// 猫猫激战已删除：移除标题界面入口，并封掉旧的内置中心打开入口
+// ===========================================================================
+(function () {
+  window.__tmcOpenCatFight = function () {};
+  window.__openCatFight = function () {};
+  window.__tmcPotatoActive = false;
+  try {
+    if (typeof TitleScreen !== 'undefined' && TitleScreen.prototype && TitleScreen.prototype.layout) {
+      var oldTL = TitleScreen.prototype.layout;
+      if (!oldTL.__tmcNoCatFight) {
+        var wrapped = function () {
+          var r = oldTL.apply(this, arguments);
+          try {
+            this.widgets = (this.widgets || []).filter(function (w) {
+              var l = String(typeof w.label === 'function' ? w.label() : (w.label || ''));
+              return l.indexOf('猫猫激战') < 0 && l.indexOf('🐱') < 0;
+            });
+          } catch (e) {}
+          return r;
+        };
+        wrapped.__tmcNoCatFight = true;
+        TitleScreen.prototype.layout = wrapped;
+      }
+    }
+  } catch (e) {}
 })();

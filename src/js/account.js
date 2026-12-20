@@ -22,6 +22,8 @@ const CloudService = {
   }
 };
 
+window.TMC_PASS_TOY_URL = window.TMC_PASS_TOY_URL || 'https://www.bilibili.com/toy/tinymc-pass/index.html';
+const ACCOUNT_VIDEO_ID = 'BV1wtU7zZEGF';
 const ACCOUNT_NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 const DEFAULT_NAME = 'Steve';
 
@@ -66,7 +68,7 @@ const Account = {
     }
     if (!this.data.skin) this.data.skin = {};
     if (!this.data.settings) this.data.settings = {};
-    const vid = (typeof Toy !== 'undefined' && Toy.VIDEO) || 'BV1wtU7zZEGF';
+    const vid = ACCOUNT_VIDEO_ID;
     if (!this.data.unlocks || typeof this.data.unlocks !== 'object') this.data.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false };
     if (this.data.unlockVideo !== vid) {
       this.data.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false };
@@ -189,10 +191,12 @@ const Account = {
       }
       if (!r || !r.ok) throw new Error((r && r.error) || '没有这个识别码');
       if (!r.name || !r.token) throw new Error('服务器上的识别码数据不对');
-      return this.useBiliProfile({ nickname: r.name, toyOpenId: '', tokenName: String(r.token), avatar: '', code });
+      const prof = this.useBiliProfile({ nickname: r.name, toyOpenId: r.openId || '', tokenName: String(r.token), avatar: r.avatar || '', code });
+      this.applyServerStatus(r);
+      return prof;
     }
     const m = /^TM1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_]{3,16})$/.exec(String(raw || '').trim());
-    if (!m) throw new Error('识别码不对：应该是 8 位字母数字（在「TinyMC 识别码」Toy 里获取，生成 5 秒后再登录）');
+    if (!m) throw new Error('识别码不对：应该是 8 位字母数字（在「TinyMC 通行证」Toy 里获取）');
     let nick = '';
     try {
       let b = m[1].replace(/-/g, '+').replace(/_/g, '/');
@@ -297,68 +301,61 @@ const Account = {
       like: !!u.like,
       coin: !!u.coin,
       fav: !!u.fav,
-      video: (typeof Toy !== 'undefined' && Toy.VIDEO) || ''
+      video: ACCOUNT_VIDEO_ID
     };
+  },
+  // 把服务器返回的解锁状态写入本机账号（识别码登录 / 刷新解锁状态共用）
+  applyServerStatus(s) {
+    if (!s || typeof s !== 'object') return false;
+    const d = this.data || (this.data = {});
+    const raw = s.unlocks && typeof s.unlocks === 'object' ? s.unlocks : null;
+    if (raw) {
+      const like = !!raw.like, coin = !!raw.coin, fav = !!raw.fav, follow = !!raw.follow;
+      const triple = !!(raw.triple || (like && coin && fav));
+      d.unlocks = { follow, triple, like, coin, fav, video: ACCOUNT_VIDEO_ID, charge: !!(s.charge || raw.charge) };
+      this._tripleParts = { like, coin, fav, all: triple, video: ACCOUNT_VIDEO_ID };
+      d.unlockVideo = ACCOUNT_VIDEO_ID;
+    }
+    if (s.admin !== undefined) { d.admin = !!s.admin; if (d.admin) d.super = true; else delete d.super; }
+    if (s.charge !== undefined) d.charge = !!s.charge;
+    if (!d.bili) d.bili = {};
+    if (s.avatar !== undefined) d.bili.avatar = String(s.avatar || '');
+    if (s.openId) d.bili.openId = String(s.openId);
+    this.lastCheck = Date.now();
+    try { this.save(); } catch (e) {}
+    return true;
   },
   async loadGate(force) {
     if (this.gate && !force) return this.gate;
-    // 视频固定为 BV1wtU7zZEGF：只认这一条视频的三连
-    this.gate = {
-      follow: true,
-      triple: true,
-      videos: (typeof Toy !== 'undefined' && Toy.VIDEO) ? [Toy.VIDEO] : ['BV1wtU7zZEGF'],
-      requireAccount: false,
-      jump: {}
-    };
+    this.gate = { follow: true, triple: true, videos: [ACCOUNT_VIDEO_ID], requireAccount: false, jump: {} };
     return this.gate;
   },
+  // 解锁状态由服务器（TinyMC 通行证 Toy 登记的三连/关注结果）提供，不再调用 Toy SDK
   async checkUnlocks(quiet) {
     if (this.checking) return null;
     this.checking = true;
     try {
-      const video = (typeof Toy !== 'undefined' && Toy.VIDEO) || 'BV1wtU7zZEGF';
-      const d = this.data || (this.data = {});
-      if (d.unlockVideo !== video) {
-        d.unlockVideo = video;
-        d.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false };
-        this.save();
-      }
-      if (!this.loggedIn) return { inToy: false };
-      let inToy = false;
-      try { inToy = typeof Toy !== 'undefined' && !!(await Toy.ready()); } catch (e) {}
-      if (!inToy) return { inToy: false };
+      if (!this.loggedIn) return { ok: false, inToy: true, error: '请先用识别码登录' };
+      const base = (typeof CloudService !== 'undefined' && CloudService.base()) || '';
+      if (!base) return { ok: false, inToy: true, error: '还没有配置服务器地址' };
       const before = {
-        follow: !!this.unlocks.follow,
-        triple: this.tripleOk(),
-        online: this.has('online'),
-        like: !!this.unlocks.like,
-        coin: !!this.unlocks.coin,
-        fav: !!this.unlocks.fav
+        follow: !!this.unlocks.follow, triple: this.tripleOk(), online: this.has('online'),
+        like: !!this.unlocks.like, coin: !!this.unlocks.coin, fav: !!this.unlocks.fav
       };
-      let follow = null, parts = null, triple = null, err = null;
-      try { follow = await Toy.following(); } catch (e) { err = err || e; }
+      let r = null;
       try {
-        const t = await Toy.triple([video]);
-        if (t) {
-          parts = t;
-          triple = !!t.all;
-        } else this._tripleParts = null;
-      } catch (e) { err = err || e; }
-      if (!this.data.unlocks) this.data.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false };
-      const u = this.data.unlocks;
-      if (follow === true || follow === false) u.follow = !!follow;
-      if (parts) {
-        u.like = !!parts.like;
-        u.coin = !!parts.coin;
-        u.fav = !!parts.fav;
-        u.triple = !!parts.all;
-        this._tripleParts = parts;
-      } else if (triple === false) {
-        u.triple = u.like = u.coin = u.fav = false;
+        const code = this.biliCode();
+        const f = await fetch(base + '/api/unlock/status', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: code || undefined, _t: this.token })
+        });
+        r = await f.json();
+      } catch (e) {
+        return { ok: false, inToy: true, error: '连不上服务器：' + ((e && e.message) || e) };
       }
-      u.video = video;
-      this.lastCheck = Date.now();
-      this.save();
+      if (!r || !r.ok) return { ok: false, inToy: true, error: (r && r.error) || '服务器没有返回解锁状态' };
+      this.applyServerStatus(r);
+      const u = this.data.unlocks;
       const got = [];
       if (!before.follow && u.follow) got.push('关注');
       if (!before.like && u.like) got.push('点赞');
@@ -366,26 +363,14 @@ const Account = {
       if (!before.fav && u.fav) got.push('收藏');
       if (!before.triple && this.tripleOk()) got.push('三连');
       if (!before.online && this.has('online')) got.push('联机/模组');
-      if (got.length && !quiet && typeof game !== 'undefined') unlockCelebrate(game, got);
-      const lost = before.online && !this.has('online') || before.triple && !this.tripleOk() || before.follow && !u.follow;
+      if (got.length && !quiet && typeof game !== 'undefined' && typeof unlockCelebrate === 'function') unlockCelebrate(game, got);
+      const lost = (before.online && !this.has('online')) || (before.triple && !this.tripleOk()) || (before.follow && !u.follow);
       if (lost && !quiet && typeof game !== 'undefined' && game.ui && game.ui.toast) game.ui.toast('解锁已收回', '关注 / 三连取消后，对应功能会重新锁上');
-      return {
-        inToy: true,
-        follow: follow === null ? !!u.follow : follow,
-        triple: triple === null ? this.tripleOk() : triple,
-        parts,
-        got,
-        lost,
-        error: err,
-        own: true
-      };
-    } finally {
-      this.checking = false;
-    }
+      return { ok: true, inToy: true, follow: !!u.follow, triple: this.tripleOk(), parts: this.tripleParts(),
+        charge: !!(u.charge || (this.data && this.data.charge)), got, lost, error: null };
+    } finally { this.checking = false; }
   },
-  pickVideo() {
-    return (typeof Toy !== 'undefined' && Toy.VIDEO) || 'BV1wtU7zZEGF';
-  },
+  pickVideo() { return ACCOUNT_VIDEO_ID; },
 
   // ---- 数据更新（本地）----
   took(j) {
@@ -718,39 +703,40 @@ class LoginScreen extends FormScreen {
     this.cancel = cancel;
     this.code = '';
     this.titleY = 24;
+    this.note = '';
+    this.noteColor = '#A0A0A0';
   }
   layout() {
-    const u = this.game.ui,
-      cx = u.w / 2,
-      hy = Math.floor(u.h / 2);
+    const u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2);
     this.fields = {};
-    this.widgets = [];
-    this.widgets.push({
-      x: cx - 100,
-      y: hy + 6,
-      w: 200,
-      h: 20,
-      gold: true,
-      label: '用识别码登录',
-      onClick: () => this.useCode()
+    this.widgets = [{
+      x: cx - 132, y: hy + 18, w: 132, h: 22, gold: true,
+      label: '用识别码登录', onClick: () => this.useCode()
     }, {
-      x: cx - 100,
-      y: u.h - 30,
-      w: 200,
-      h: 20,
-      label: '返回',
-      onClick: () => this.back()
-    });
-    this.addField('code', cx - 132, hy - 26, 264, '识别码（在 B站 公开 Toy「TinyMC 识别码」里授权后复制过来）', 400);
+      x: cx + 12, y: hy + 18, w: 120, h: 22,
+      label: '去通行证获取', onClick: () => this.openPass()
+    }, {
+      x: cx - 132, y: u.h - 30, w: 120, h: 18,
+      label: '返回', onClick: () => this.back()
+    }];
+    this.addField('code', cx - 132, hy - 16, 264, '识别码（8 位，在 B站 Toy「TinyMC 通行证」里获取）', 12,
+      v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12));
   }
-  submit() {
-    this.useCode();
+  openPass() {
+    const url = window.TMC_PASS_TOY_URL || 'https://www.bilibili.com/toy/tinymc-pass/index.html';
+    let w = null;
+    try { w = window.open(url, '_blank', 'noopener'); } catch (e) { w = null; }
+    if (!w) { try { location.href = url; return; } catch (e) {} }
+    this.note = '在通行证 Toy 里复制 8 位识别码，回到这里粘贴登录';
+    this.noteColor = '#FFD24A';
+    this.layout();
   }
+  submit() { this.useCode(); }
   async useCode() {
     try {
       await Account.useBiliCode(this.code);
     } catch (e) {
-      this.say((e && e.message) || '识别码不对', true);
+      this.note = (e && e.message) || '识别码不对'; this.noteColor = '#FF6060'; this.layout();
       return;
     }
     if (this.game.ui.hideInput) this.game.ui.hideInput();
@@ -758,11 +744,11 @@ class LoginScreen extends FormScreen {
     if (t) t(); else this.game.ui.open(new TitleScreen(this.game));
   }
   drawExtra(ui) {
-    this.drawFields(ui);
-    const hy = Math.floor(ui.h / 2);
-    Font.center(ui.ctx, '登录后用你的 B站 昵称当玩家名（不能自己改）', ui.w / 2, 44, '#FB7299');
-    Font.center(ui.ctx, '打开 bilibili.com/toy/tinymc-code → 点「授权 B站 账号并获取识别码」', ui.w / 2, 62, '#A0A0A0');
-    Font.center(ui.ctx, '复制识别码 → 粘贴到上面 → 点「用识别码登录」', ui.w / 2, hy - 50, '#A0A0A0');
+    const u = this.note; this.note = ''; this.drawFields(ui); this.note = u;
+    Font.center(ui.ctx, '登录后用识别码里的 B站 昵称当玩家名，并自动同步关注/三连解锁', ui.w / 2, 40, '#FB7299');
+    Font.center(ui.ctx, '① 点「去通行证获取」→ B站 Toy「TinyMC 通行证」授权并复制 8 位识别码', ui.w / 2, 58, '#A0A0A0');
+    Font.center(ui.ctx, '② 回到这里粘贴识别码 → 点「用识别码登录」', ui.w / 2, 72, '#A0A0A0');
+    if (this.note) Font.center(ui.ctx, fitText(this.note, ui.w - 12), ui.w / 2, ui.h - 48, this.noteColor || '#FFD24A');
   }
   back() {
     if (this.game.ui.hideInput) this.game.ui.hideInput();
@@ -874,11 +860,7 @@ class UnlockScreen extends MenuScreen {
     this.retries = 3;
     this.went = null;
     Account.loadGate().then(() => { if (this.game.ui.screen === this) this.layout(); });
-    if (typeof Toy !== 'undefined') Toy.ready().then(v => {
-      this.inToy = v;
-      if (this.game.ui.screen === this) this.layout();
-      if (v && Account.loggedIn) this.check(true);
-    }).catch(() => {});
+    setTimeout(() => { if (this.game.ui.screen === this && Account.loggedIn) this.check(true); }, 120);
     this.onBack = () => {
       if (document.visibilityState === 'visible' && this.went && this.game.ui.screen === this) {
         this.went = null;
@@ -932,9 +914,8 @@ class UnlockScreen extends MenuScreen {
       if (k.done || !k.on) continue;
       this.widgets.push({
         x: k.x + 10, y: k.y + k.h - 28, w: k.w - 20, h: 20, gold: true,
-        enabled: this.inToy !== false,
-        label: k.kind === 'triple' ? '去三连' : '去关注',
-        tip: this.inToy === false ? ['请在 B站 App 或电脑网页的游戏页面里操作'] : [k.kind === 'triple' ? '打开视频，点赞、投币、收藏后回来' : '打开 UP 主空间，关注后回来'],
+        label: '去通行证完成',
+        tip: ['打开 B站 Toy「TinyMC 通行证」，在里面点「打开视频去三连」或「关注 UP 主」'],
         onClick: () => this.go(k.kind)
       });
     }
@@ -942,9 +923,9 @@ class UnlockScreen extends MenuScreen {
     this.widgets.push({
       x: cx - 100, y: 196, w: 98, h: 20,
       gold: canStart,
-      label: canStart ? '开始联机' : (Account.checking ? '正在检查…' : '我完成了，检查'),
+      label: canStart ? '开始联机' : (Account.checking ? '正在检查…' : (Account.loggedIn ? '刷新解锁状态' : '去识别码登录')),
       enabled: !Account.checking,
-      onClick: () => canStart ? this.start() : this.check(false)
+      onClick: () => canStart ? this.start() : (Account.loggedIn ? this.check(false) : this.toLogin())
     }, {
       x: cx + 2, y: 196, w: 98, h: 20,
       label: '返回',
@@ -956,31 +937,26 @@ class UnlockScreen extends MenuScreen {
     if (t) { this.then = null; return t(); }
     g.ui.open(new MultiplayerScreen(g, this.parent instanceof TitleScreen ? this.parent : new TitleScreen(g)));
   }
+  toLogin() {
+    try { this.game.ui.hideInput(); } catch (e) {}
+    this.game.ui.open(new LoginScreen(this.game, () => { this.game.ui.open(this); this.check(true); }, () => this.game.ui.open(this)));
+  }
   async go(kind) {
     this.went = kind;
-    try {
-      if (typeof Toy === 'undefined') throw new Error('不在 B站 Toy 页面里');
-      if (kind === 'triple') await Toy.openVideo(Account.pickVideo()); else if (Toy.openAuthor) await Toy.openAuthor(); else await Toy.openUrl('https://space.bilibili.com/' + Toy.AUTHOR_MID, 'space', Toy.AUTHOR_MID);
-      this.say(Toy.backHint ? Toy.backHint(kind) : '完成后回到这里，会自动检查');
-      setTimeout(() => {
-        if (this.went === kind && this.game.ui.screen === this) { this.went = null; this.retries = 3; this.check(true); }
-      }, 8000);
-    } catch (e) {
-      this.went = null;
-      this.say((e && e.message) || '打开失败', true);
-    }
+    const url = window.TMC_PASS_TOY_URL || 'https://www.bilibili.com/toy/tinymc-pass/index.html';
+    let w = null;
+    try { w = window.open(url, '_blank', 'noopener'); } catch (e) { w = null; }
+    if (!w) { try { location.href = url; return; } catch (e) {} }
+    this.say('在「TinyMC 通行证」Toy 里完成授权 / 三连 / 关注后复制识别码，回来用识别码登录即可自动同步');
+    setTimeout(() => { if (this.game.ui.screen === this) this.check(true); }, 5000);
   }
   async check(quiet) {
     if (this.game.ui.screen === this) this.layout();
     try {
-      const r = await Account.checkUnlocks();
+      const r = await Account.checkUnlocks(quiet);
       if (!r) return;
-      const missing = !Account.allUnlocked();
-      if (missing && this.retries > 0 && r.inToy) {
-        this.retries--;
-        setTimeout(() => { if (this.game.ui.screen === this) this.check(this.retries > 0); }, 4000);
-      }
-      if (!r.inToy) this.say('请在 B站 App 或电脑网页的游戏页面里检查', true);
+      if (!Account.loggedIn) { if (!quiet) this.say('先在「TinyMC 通行证」Toy 获取识别码，再用识别码登录', true); }
+      else if (!r.ok) this.say(r.error || '连不上服务器，稍后再试', true);
       else if (!quiet) {
         const t = Account.tripleParts(), miss = [];
         if (!Account.unlocks.follow) miss.push('关注');
@@ -991,7 +967,7 @@ class UnlockScreen extends MenuScreen {
             if (!t.fav) miss.push('收藏');
           } else miss.push('三连');
         }
-        this.say(miss.length ? '还差：' + miss.join('、') + '（刚操作完可能要等几秒）' : (Account.has('online') ? '已全部解锁，可以开始联机了' : '已解锁披风和皮肤；联机需要关注 + 三连'), !!miss.length);
+        this.say(miss.length ? '还差：' + miss.join('、') + '（在通行证 Toy 里完成后点「重新检测并刷新」）' : (Account.has('online') ? '已全部解锁，可以开始联机了' : '已解锁披风和皮肤；联机需要关注 + 三连'), !!miss.length);
       }
     } catch (e) {
       this.say((e && e.message) || '检查失败', true);
@@ -1001,7 +977,7 @@ class UnlockScreen extends MenuScreen {
   drawExtra(ui) {
     const c = ui.ctx, cx = ui.w / 2;
     if (this.reason) Font.center(c, fitText(this.reason, ui.w - 8), cx, 26, '#FFD24A');
-    else Font.center(c, fitText('关注 UP 主 + 给视频三连，就能解锁披风、皮肤、联机和模组', ui.w - 8), cx, 26, '#E0E0E0');
+    else Font.center(c, fitText('在「TinyMC 通行证」Toy 里完成关注 + 三连，再用识别码登录解锁', ui.w - 8), cx, 26, '#E0E0E0');
     for (const k of this.cards()) {
       drawCard(c, k.x, k.y, k.w, k.h, !k.done && k.on);
       if (k.kind === 'triple') {
@@ -1027,7 +1003,7 @@ class UnlockScreen extends MenuScreen {
     if (Account.has('online')) Font.center(c, fitText('✓ 联机、模组、披风和皮肤已解锁', ui.w - 8), cx, y, '#55FF55');
     else Font.center(c, fitText('联机和模组：需要 关注 + 三连（点赞 + 投币 + 收藏）', ui.w - 8), cx, y, '#A0A0A0');
     if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, ui.h - 22, this.noteColor);
-    else if (this.inToy === false) Font.center(c, fitText('当前不在 B站 Toy 页面，无法读取三连状态', ui.w - 8), cx, ui.h - 22, '#FFAA00');
+    else if (!Account.loggedIn) Font.center(c, fitText('现在还没用识别码登录：去「TinyMC 通行证」Toy 获取识别码后登录', ui.w - 8), cx, ui.h - 22, '#FFAA00');
   }
 }
 
@@ -1059,14 +1035,14 @@ async function onlineGate(g, then, parent) {
   if (!Account.loggedIn) return then();
   try { await Account.checkUnlocks(true); } catch (e) {}
   if (Account.has('online')) return then();
-  g.ui.open(new UnlockScreen(g, parent, '联机需要关注 UP 主并给视频三连（点赞 + 投币 + 收藏）', then));
+  g.ui.open(new UnlockScreen(g, parent, '联机需要关注 UP 主并给视频三连（在「TinyMC 通行证」Toy 里完成后用识别码登录）', then));
 }
 class UnlockSparks { static draw() {} }
 
-// 启动 / 回到游戏页时自动查一次关注和三连
+// 启动 / 回到游戏页时自动向服务器查一次关注和三连
 (function () {
   if (typeof window === 'undefined') return;
-  const run = (quiet) => { try { if (typeof Account !== 'undefined' && typeof Toy !== 'undefined') Account.checkUnlocks(quiet).catch(() => {}); } catch (e) {} };
+  const run = (quiet) => { try { if (typeof Account !== 'undefined' && Account.loggedIn) Account.checkUnlocks(quiet).catch(() => {}); } catch (e) {} };
   setTimeout(() => run(true), 1200);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') run(true); });
   window.addEventListener('focus', () => {

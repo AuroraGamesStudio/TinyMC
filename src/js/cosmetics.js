@@ -1364,29 +1364,15 @@ const Cosmetics = (() => {
       syncBigFish().catch(() => {});
     }, 2000);
   }
-  function bigFishWatch() {
-    if (bigFishWatchArmed || typeof Toy === 'undefined' || !Toy || typeof Toy.onChargeUnlockChange !== 'function') return;
-    bigFishWatchArmed = true;
-    try {
-      Toy.onChargeUnlockChange(ev => {
-        const d = ev && ev.data ? ev.data : ev;
-        if (!ev || !(ev.unlocked || (d && d.unlocked))) return;
-        bigFishCharged = true;
-        claimBigFishPet().catch(() => {});
-      });
-    } catch (e) {}
-  }
+  function bigFishWatch() { return; }
   async function syncBigFish() {
-    bigFishWatch();
     const localOwned = has(BIGFISH_ID);
     if (localOwned) return { ok: true, owned: true, unlocked: true };
-    if (typeof Toy === 'undefined' || !Toy || typeof Toy.chargeUnlock !== 'function') {
-      return { ok: false, error: '当前环境不支持 B站充电，请在 B站 App 或电脑网页的 Toy 页面里打开' };
-    }
-    let q = null;
-    try { q = await Toy.chargeUnlock({ minPrice: 1200 }); } catch (e) { q = null; }
-    bigFishCharged = !!(q && q.unlocked);
-    if (!bigFishCharged) return { ok: true, owned: localOwned, unlocked: false, status: q && q.status };
+    let r = null;
+    try { r = await Account.checkUnlocks(true); } catch (e) { r = null; }
+    if (!r || r.ok === false) return { ok: false, error: (r && r.error) || '连不上服务器，稍后再试' };
+    bigFishCharged = !!(r.charge || (Account.data && Account.data.charge));
+    if (!bigFishCharged) return { ok: true, owned: localOwned, unlocked: false, status: 'not_charged' };
     try {
       const j = await claimBigFishPet();
       return { ok: true, owned: true, unlocked: true, justClaimed: !localOwned, account: j && j.account };
@@ -1394,26 +1380,17 @@ const Cosmetics = (() => {
       return { ok: false, error: e && e.message || '领取大肥鱼宠物失败' };
     }
   }
-  // 必须在用户点击的同一任务里调用（SDK openChargePanel 需要 user activation，不能先 await）
+  // 网页版不再直接调用 Toy SDK 充电面板：打开「TinyMC 通行证」Toy，在里面完成充电后回来检查
   function openBigFishCharge() {
     bigFishWatch();
     if (has(BIGFISH_ID)) return Promise.resolve({ ok: true, owned: true, unlocked: true });
-    if (typeof Toy === 'undefined' || !Toy || typeof Toy.openChargePanel !== 'function') {
-      return Promise.resolve({ ok: false, error: '当前环境不支持 B站充电，请在 B站 App 或电脑网页的 Toy 页面里打开' });
-    }
-    if (bigFishCharged) {
-      return syncBigFish().then(r => r && r.owned ? r : { ok: false, error: (r && r.error) || '领取大肥鱼宠物失败，请稍后再试' });
-    }
-    let p = null;
-    try { p = Toy.openChargePanel({ minPrice: 1200 }); } catch (e) {
-      return Promise.resolve({ ok: false, error: (typeof ToyError !== 'undefined' && e instanceof ToyError) ? Toy.explain(e) : (e && e.message || '打开 B站充电面板失败') });
-    }
+    const url = window.TMC_PASS_TOY_URL || 'https://www.bilibili.com/toy/tinymc-pass/index.html';
+    try {
+      const w = window.open(url, '_blank', 'noopener');
+      if (!w) { try { (window.top || window).location.href = url; return Promise.resolve({ ok: true, opened: true }); } catch (e) {} }
+    } catch (e) {}
     startBigFishPoll();
-    if (!p || typeof p.then !== 'function') return Promise.resolve({ ok: true, opened: true });
-    return Promise.resolve(p).then(
-      () => ({ ok: true, opened: true }),
-      e => { stopBigFishPoll(); return { ok: false, error: (typeof ToyError !== 'undefined' && e instanceof ToyError) ? Toy.explain(e) : (e && e.message || '打开 B站充电面板失败') }; }
-    );
+    return Promise.resolve({ ok: true, opened: true });
   }
 
   // the wardrobe (skins.js WardrobeScreen) on a tab: 'skin' 'cape' 'hat' 'pet' 'pre' (or a decoration's id)

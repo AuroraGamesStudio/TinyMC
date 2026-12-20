@@ -2,7 +2,6 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<script src="https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>
 <script>
 /* 进度接管：在取 payload.bin 之前就先给用户真实反馈，避免长时间 0% */
 (function () {
@@ -260,26 +259,40 @@
     }
     try {
       setPhase('正在下载资源');
-      var res = await fetch('payload.bin?v=20261220b', { cache: 'default' });
-      if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
-      var total = Number(res.headers.get('Content-Length')) || 0;
-      var parts = [], got = 0;
-
-      if (res.body && res.body.getReader) {
-        var reader = res.body.getReader();
-        while (true) {
-          var step = await reader.read();
-          if (step.done) break;
-          parts.push(step.value);
-          got += step.value.length;
-          var p = total ? (got / total) * 68 : Math.min(58, 10 + Math.log(1 + got / 1048576) * 11);
-          setPct(p);
-          setPhase('正在下载资源 · ' + kb(got) + (total ? ' / ' + kb(total) : ''));
+      // 可选分包清单（Cloudflare Pages 单文件 ≤25MB 时把 payload.bin 拆成多份）；没有清单就直接下 payload.bin
+      var partNames = ['payload.bin?v=20261220g'];
+      try {
+        var mr = await fetch('payload-parts.json?v=20261220g', { cache: 'no-store' });
+        if (mr.ok) {
+          var mj = await mr.json();
+          if (mj && Array.isArray(mj.parts) && mj.parts.length) partNames = mj.parts;
         }
-      } else {
-        var ab = await res.arrayBuffer();
-        parts.push(new Uint8Array(ab));
-        got = ab.byteLength;
+      } catch (e) {}
+      var parts = [], got = 0;
+      for (var pi = 0; pi < partNames.length; pi++) {
+        var pn = String(partNames[pi] || '');
+        if (!pn) continue;
+        var res = await fetch(pn, { cache: 'default' });
+        if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
+        var total = Number(res.headers.get('Content-Length')) || 0;
+        var partGot = 0;
+        if (res.body && res.body.getReader) {
+          var reader = res.body.getReader();
+          while (true) {
+            var step = await reader.read();
+            if (step.done) break;
+            parts.push(step.value);
+            got += step.value.length; partGot += step.value.length;
+            var p = total ? ((pi + Math.min(1, partGot / total)) / partNames.length) * 68 : Math.min(58, 10 + Math.log(1 + got / 1048576) * 11);
+            setPct(p);
+            setPhase('正在下载资源 · ' + kb(got) + (total ? ' / ' + kb(total * partNames.length) : ''));
+          }
+        } else {
+          var ab = await res.arrayBuffer();
+          parts.push(new Uint8Array(ab));
+          got += ab.byteLength;
+          setPct(((pi + 1) / partNames.length) * 68);
+        }
       }
 
       var buf = join(parts);

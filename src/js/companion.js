@@ -670,28 +670,19 @@ class CompanionScreen extends FormScreen {
     }
   }
   async unlock(kind) {
+    const url = window.TMC_PASS_TOY_URL || 'https://www.bilibili.com/toy/tinymc-pass/index.html';
     try {
-      if (!(await Toy.ready())) {
-        this.say('请在 B站 App 或电脑网页的游戏页面里操作', true);
-        return;
-      }
-      if (kind === 'triple') {
-        // 固定打开 BV17V1Tz2EFB（Toy.VIDEO），不走 pickVideo 的随机
-        await Toy.openVideo(typeof Toy.VIDEO === 'string' ? Toy.VIDEO : Account.pickVideo());
-      } else await Toy.openAuthor();
-      this.say(Toy.backHint(kind));
+      const w = window.open(url, '_blank', 'noopener');
+      if (!w) { try { (window.top || window).location.href = url; return; } catch (e) {} }
+      this.say('在「TinyMC 通行证」Toy 里完成关注 / 三连后回到这里，点「我完成了，检查」');
       this.waiting = true;
     } catch (e) {
-      this.say(e instanceof ToyError ? Toy.explain(e) : e.message, true);
+      this.say((e && e.message) || '打开通行证失败', true);
     }
   }
-  // back from the video / the UP's page (or 我完成了，检查): checked again
+  // 回到 TinyMC 后重新向服务器查询关注 / 三连状态
   async recheck() {
     this.waiting = false;
-    if (!(await Toy.ready())) {
-      this.say('请在 B站 App 或电脑网页的游戏页面里检查', true);
-      return;
-    }
     this.layout();
     let r = null;
     try {
@@ -700,9 +691,10 @@ class CompanionScreen extends FormScreen {
       this.say(e.message, true);
     }
     await Companion.load();
-    if (Companion.unlocked) this.say('已解锁' + Companion.name + '！' + (this.game.state === 'play' ? '回到游戏，它马上就来' : '进入世界后它就会来找你'));else if (r && !r.inToy) this.say('请在 B站 App 或电脑网页的游戏页面里检查', true);else if (r && r.inToy && r.error && r.follow === null && r.triple === null) this.say('没查到（' + Toy.explain(r.error) + '），过一会儿再点检查', true);else if (r && r.inToy && !r.own) this.say('这里没登录你自己的 B站：用你的 B站 关注、三连后，在那台设备打开一次游戏就会同步', true);else if (r && r.triple === null && !Account.tripleOk()) this.say('没查到三连状态（' + (r.error ? Toy.explain(r.error) : 'B站没有返回能看懂的数据') + '），过一会儿再点检查', true);else {
-      const t = Account.tripleParts,
-        miss = [];
+    if (Companion.unlocked) this.say('已解锁' + Companion.name + '！' + (this.game.state === 'play' ? '回到游戏，它马上就来' : '进入世界后它就会来找你'));
+    else if (r && r.ok === false) this.say(r.error || '连不上服务器', true);
+    else {
+      const t = Account.tripleParts(), miss = [];
       if (!Account.unlocks.follow) miss.push('关注');
       if (!Account.tripleOk()) {
         if (t && !t.all) {
@@ -711,7 +703,7 @@ class CompanionScreen extends FormScreen {
           if (!t.fav) miss.push('收藏');
         } else miss.push('三连');
       }
-      this.say(miss.length ? '还差：' + miss.join('、') + '（刚操作完可能要等几秒）' : '还没有检测到，完成后再回来看看', true);
+      this.say(miss.length ? '还差：' + miss.join('、') + '（在通行证 Toy 里完成后点「重新检测并刷新」）' : '还没有检测到，完成后再回来看看', true);
     }
     if (this.game.ui.screen === this) this.layout();
   }

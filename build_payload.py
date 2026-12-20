@@ -124,7 +124,7 @@ def strip_fan_patch(text):
         "<script>\n/* ============================================================\n"
         " * TinyMC 小补丁 — 追加在页面所有脚本之后\n"
         " * 只做一件事：移除启动时的 AIGC 提示条。登录、关注、三连、公告等一律恢复游戏原样，\n"
-        " * 真实流程走 B站 Toy 官方 SDK（index.html 的 <head> 里加载的 toy-sdk.js）。\n"
+        " * 网页版不加载 B站 Toy SDK：账号/三连解锁走独立「TinyMC 通行证」Toy + 8 位识别码。\n"
         " * 实现原则：只做覆盖/拦截，不删改原始引擎代码；整体为一个独立 <script>，可整段移除回滚。\n"
         " * ============================================================ */\n"
         "(function () {\n  'use strict';\n  " + kept + "\n  try { console.log('[TinyMC 小补丁] 已生效：移除 AIGC 提示'); } catch (e) {}\n})();\n\n"
@@ -414,8 +414,8 @@ def build_toy(html):
     src_block = files.pop("js/toy-sources.js", "window.__TOY_SRC={};window.__TOY_UNITS2=[];")
     page = page.replace('<head>', '<head><script id="tinymc-src">' + src_block.replace("</script>", "") + '</script>', 1)
     page = page.replace('</body>', '<script id="tinymc-loader">\n' + LOADER_JS + '</script>\n</body>', 1)
-    # B站 Toy 官方 JS SDK：toy.js 优先通过它走 B站 授权登录（window.toy.getUserProfile 等）
-    page = page.replace('<head>', '<head><script src="https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>', 1)
+    # 纯网页版：不再加载 B站 Toy SDK（账号/三连改走独立「TinyMC 通行证」Toy + 8 位识别码）
+    page = page.replace('<script src="https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>', '')
     files["index.html"] = page
     # Toy 包里没有的几样可选资源：做成空占位，免得 404（emoji 图集 / 预设皮肤 / 方块状态 / 音效事件表）
     files["js/emoji.webp"] = ""

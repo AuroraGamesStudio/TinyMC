@@ -769,6 +769,44 @@ function idcodeLoad() {
 function idcodeSave() {
   try { writeJson(IDCODE_FILE(), idcodeCache); } catch (e) {}
 }
+const TOY_VIDEO_ID = 'BV1wtU7zZEGF';
+function biliTokenName(openId) {
+  const str = String(openId || 'unknown');
+  let h1 = 5381, h2 = 52711;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 = ((h1 * 33) ^ c) >>> 0;
+    h2 = ((h2 * 37) + c) >>> 0;
+  }
+  let t = (h1.toString(36) + h2.toString(36)).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  while (t.length < 8) t += 'X';
+  return ('Bili_' + t).slice(0, 16);
+}
+function idcodeFindToken(cs, tok) {
+  for (const k of Object.keys(cs.codes || {})) {
+    const v = cs.codes[k];
+    if (v && v.token === tok) return k;
+  }
+  return '';
+}
+function idcodeNew(cs) {
+  for (let i = 0; i < 100; i++) { const nc = idcodeGen(); if (!cs.codes[nc]) return nc; }
+  return '';
+}
+function defaultUnlockView() { return { follow: false, triple: false, like: false, coin: false, fav: false, video: TOY_VIDEO_ID, charge: false }; }
+function unlockViewOf(ent) {
+  const src = ent && ent.unlocks && typeof ent.unlocks === 'object' ? ent.unlocks : {};
+  const like = !!src.like, coin = !!src.coin, fav = !!src.fav;
+  const follow = !!src.follow;
+  const triple = !!(src.triple || (like && coin && fav));
+  return { follow, triple, like, coin, fav, video: TOY_VIDEO_ID, charge: !!(ent && ent.charge) };
+}
+function toyEnterRecord(rec) {
+  try {
+    const file = path.join(CONFIG.cloudDir, 'toy-enters.jsonl');
+    fs.appendFileSync(file, JSON.stringify(rec) + '\n');
+  } catch (e) {}
+}
 
 const SHARE_FILE = () => path.join(CONFIG.cloudDir, 'shareholders.json');
 let shareCache = null;
@@ -866,7 +904,6 @@ const EV_MODES = [
   { k: 'survival', label: '生存模式（单人 / 房间）' },
   { k: 'creative', label: '创造模式' },
   { k: 'server', label: '外服（原版 / TinyCat）' },
-  { k: 'catfight', label: '猫猫激战' }
 ];
 const EV_MILE = [
   { key: 'play30', label: '累计游玩 30 分钟', need: 1800, unit: 'sec', voucher: 1 },
@@ -1531,7 +1568,8 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/tinymc') url.pathname = '/';
   else if (url.pathname.startsWith('/tinymc/')) url.pathname = url.pathname.slice('/tinymc'.length);
   // 猫猫激战：静态页与后端代理
-  if ((url.pathname === '/catfight' || url.pathname.startsWith('/catfight/')) && req.method === 'GET') return catStatic(req, res, url);
+  // 猫猫激战已删除：不再提供内置猫猫激战页面与代理
+  if (url.pathname === '/catfight' || url.pathname.startsWith('/catfight/')) return json(res, 404, { ok: false, error: '猫猫激战已删除' });
   if (url.pathname === '/catfight-api/api/account/checkin' || url.pathname === '/catfight-api/api/account/checkin/claim' || url.pathname === '/catfight-api/api/event') {
     const b = req.method === 'POST' ? await catReadJson(req) : {};
     return catCheckinApi(req, res, url, b);
@@ -1540,7 +1578,7 @@ const server = http.createServer(async (req, res) => {
     const b = req.method === 'POST' ? await catReadJson(req) : {};
     return catLocalApi(req, res, url, b);
   }
-  if (url.pathname === '/catfight-api' || url.pathname.startsWith('/catfight-api/')) return catProxyHttp(req, res, url);
+  if (url.pathname === '/catfight-api' || url.pathname.startsWith('/catfight-api/')) return json(res, 404, { ok: false, error: '猫猫激战已删除' });
   // 好友/聊天/大厅（maomao-p2p，本机 8790）：现在同走 /tinymc 的 Pages Function 入口
   if (url.pathname.startsWith('/api/friends') || url.pathname.startsWith('/api/chat') || url.pathname.startsWith('/api/lobby')) {
     const headers = Object.assign({}, req.headers, { host: '127.0.0.1:8790' });
@@ -1815,7 +1853,15 @@ const server = http.createServer(async (req, res) => {
       const tokCh = String(bCh._t || bCh.t || bCh.token || url.searchParams.get('t') || '').trim();
       const whoCh = identityOf(tokCh);
       if (!whoCh) return json(res, 401, { ok: false, error: '请先登录账号再领取大肥鱼宠物' });
-      if (bCh.unlocked !== true) return json(res, 400, { ok: false, error: '还没有确认 B站充电解锁，请先在 B站 Toy 页面完成 12 元档充电' });
+      let chargeOk = bCh.unlocked === true;
+      if (!chargeOk) {
+        try {
+          const csCh = idcodeLoad(), tokCh2 = String(tokCh || '').replace(/^off:/i, '');
+          const codeCh = idcodeFindToken(csCh, tokCh2);
+          if (codeCh && csCh.codes[codeCh] && csCh.codes[codeCh].charge) chargeOk = true;
+        } catch (e) {}
+      }
+      if (!chargeOk) return json(res, 400, { ok: false, error: '还没有确认 B站充电解锁，请先在「TinyMC 通行证」Toy 里完成 12 元档充电并刷新' });
       const pCh = commPlayer(whoCh);
       if (!Array.isArray(pCh.extras)) pCh.extras = [];
       if (!pCh.extras.includes('pet:deepseek')) pCh.extras.push('pet:deepseek');
@@ -2003,7 +2049,7 @@ const server = http.createServer(async (req, res) => {
       const have = codeOfToken(cleanToken);
       if (have) {
         if (cleanName && cs.codes[have].name !== cleanName) { cs.codes[have].name = cleanName; idcodeSave(); }
-        return json(res, 200, { ok: true, code: have, name: cs.codes[have].name, existing: true });
+        return json(res, 200, { ok: true, code: have, name: cs.codes[have].name, existing: true, unlocks: unlockViewOf(cs.codes[have]), charge: !!(cs.codes[have] && cs.codes[have].charge), admin: isAdminToken('off:' + cs.codes[have].token) });
       }
       const nc = allocCode();
       if (!nc) return json(res, 500, { ok: false, error: '识别码已满，稍后再试' });
@@ -2035,8 +2081,61 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, code, name: cleanName });
     }
     const ent = /^[A-Z0-9]{8,12}$/.test(code) ? cs.codes[code] : null;
-    if (!ent) return json(res, 404, { ok: false, error: '没有这个识别码（先在「TinyMC 识别码」Toy 里获取，生成 5 秒后才生效）' });
-    return json(res, 200, { ok: true, code, name: ent.name, token: ent.token });
+    if (!ent) return json(res, 404, { ok: false, error: '没有这个识别码（先在「TinyMC 通行证」Toy 里获取）' });
+    const adminLookup = isAdminToken('off:' + ent.token);
+    return json(res, 200, { ok: true, code, name: ent.name, token: ent.token, avatar: ent.avatar || '', admin: adminLookup, unlocks: Object.assign(unlockViewOf(ent), adminLookup ? { follow: true, triple: true, like: true, coin: true, fav: true } : {}), charge: !!(ent && ent.charge), openId: ent.openId || '', toyAt: ent.lastToyAt || 0 });
+  }
+  // ---- TinyMC 通行证 Toy：获取 B站 资料/三连/充电 → 登记识别码 & 每次进入记录 ----
+  if (p === '/api/toy/enter') {
+    let rawTE = Buffer.alloc(0);
+    try { rawTE = await readBody(req, 65536); } catch (e) {}
+    const bTE = jsonBody(rawTE) || {};
+    const openIdTE = String(bTE.openId || bTE.toyOpenId || '').replace(/[^A-Za-z0-9_:\-]/g, '').slice(0, 128);
+    const nameTE = String(bTE.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
+    if (openIdTE.length < 6 || !nameTE) return json(res, 400, { ok: false, error: '缺少 B站 账号信息（请在 B站 Toy 内打开通行证）' });
+    const csTE = idcodeLoad();
+    const tokenTE = biliTokenName(openIdTE);
+    let codeTE = idcodeFindToken(csTE, tokenTE);
+    if (!codeTE) {
+      codeTE = idcodeNew(csTE);
+      if (!codeTE) return json(res, 500, { ok: false, error: '识别码已满，稍后再试' });
+    }
+    const likeTE = !!bTE.like, coinTE = !!bTE.coin, favTE = !!bTE.fav;
+    const tripleTE = !!(bTE.triple || (likeTE && coinTE && favTE));
+    const followTE = !!bTE.follow;
+    const chargeTE = !!bTE.charge;
+    const prevTE = csTE.codes[codeTE] || {};
+    csTE.codes[codeTE] = Object.assign({}, prevTE, {
+      name: nameTE, token: tokenTE, at: prevTE.at || Date.now(),
+      openId: openIdTE, avatar: String(bTE.avatar || '').slice(0, 500),
+      unlocks: { follow: followTE, triple: tripleTE, like: likeTE, coin: coinTE, fav: favTE, video: TOY_VIDEO_ID },
+      charge: chargeTE, lastToyAt: Date.now(), enterCount: (prevTE.enterCount | 0) + 1
+    });
+    idcodeSave();
+    const recTE = { at: Date.now(), openId: openIdTE, name: nameTE, code: codeTE, follow: followTE, like: likeTE, coin: coinTE, fav: favTE, triple: tripleTE, charge: chargeTE, video: TOY_VIDEO_ID };
+    toyEnterRecord(recTE);
+    const adminTE = isAdminToken('off:' + tokenTE);
+    const uvTE = unlockViewOf(csTE.codes[codeTE]);
+    if (adminTE) Object.assign(uvTE, { follow: true, triple: true, like: true, coin: true, fav: true });
+    return json(res, 200, { ok: true, code: codeTE, name: nameTE, token: tokenTE, avatar: csTE.codes[codeTE].avatar || '', admin: adminTE, unlocks: uvTE, charge: chargeTE, enteredAt: recTE.at, enterCount: csTE.codes[codeTE].enterCount });
+  }
+  if (p === '/api/unlock/status') {
+    let rawUS = Buffer.alloc(0);
+    if (req.method !== 'GET') { try { rawUS = await readBody(req, 32768); } catch (e) {} }
+    const bUS = rawUS.length ? (jsonBody(rawUS) || {}) : {};
+    const csUS = idcodeLoad();
+    let codeUS = String(bUS.code || url.searchParams.get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    let entUS = codeUS ? csUS.codes[codeUS] : null;
+    if (!entUS) {
+      const tokUS = String(bUS._t || bUS.t || url.searchParams.get('t') || '').replace(/^off:/i, '').trim();
+      codeUS = tokUS ? idcodeFindToken(csUS, tokUS) : '';
+      entUS = codeUS ? csUS.codes[codeUS] : null;
+    }
+    if (!entUS) return json(res, 404, { ok: false, error: '没有这个识别码（先在「TinyMC 通行证」Toy 里获取）' });
+    const adminUS = isAdminToken('off:' + entUS.token);
+    const uvUS = unlockViewOf(entUS);
+    if (adminUS) Object.assign(uvUS, { follow: true, triple: true, like: true, coin: true, fav: true });
+    return json(res, 200, { ok: true, code: codeUS, name: entUS.name, token: entUS.token, avatar: entUS.avatar || '', admin: adminUS, unlocks: uvUS, charge: !!entUS.charge, toyAt: entUS.lastToyAt || 0, enterCount: entUS.enterCount | 0 });
   }
   if (p === '/api/shareholders') {
     return json(res, 200, shareholdersAnswer(url.searchParams.get('after')));
