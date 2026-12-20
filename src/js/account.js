@@ -161,11 +161,11 @@ const Account = {
     return this.data;
   },
   // 取这个账号的 8 位短识别码：服务器按 token 查已有码，没有就生成一个并保存（同一账号固定不变）
-  ensureCode() {
+  ensureCode(force) {
     try {
       const b = this.data && this.data.bili;
       if (!b) return Promise.reject(new Error('还没有登录'));
-      if (b.code && /^[A-Z0-9]{8}$/.test(String(b.code))) return Promise.resolve(String(b.code));
+      if (!force && b.code && /^[A-Z0-9]{8}$/.test(String(b.code))) return Promise.resolve(String(b.code));
       if (this._codeAsk) return this._codeAsk;
       const token = String(this.data.tokenName || '');
       const name = String(b.nickname || this.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
@@ -180,6 +180,8 @@ const Account = {
         const c = String(j && j.code || '').toUpperCase();
         if (!j || !j.ok || !/^[A-Z0-9]{8}$/.test(c)) throw new Error((j && j.error) || '服务器没有返回 8 位识别码');
         this.data.bili.code = c;
+        // 服务器同步下来的主识别码可能和本机旧缓存不同（同一账号在通行证 Toy / 游戏里生成过两条），用服务器的
+        if (j.name) this.data.bili.nickname = this.data.bili.nickname || String(j.name);
         this.save();
         return c;
       }).finally(() => { this._codeAsk = null; });
@@ -202,7 +204,7 @@ const Account = {
       }
       if (!r || !r.ok) throw new Error((r && r.error) || '没有这个识别码');
       if (!r.name || !r.token) throw new Error('服务器上的识别码数据不对');
-      const prof = this.useBiliProfile({ nickname: r.name, toyOpenId: r.openId || '', tokenName: String(r.token), avatar: r.avatar || '', code });
+      const prof = this.useBiliProfile({ nickname: r.name, toyOpenId: r.openId || '', tokenName: String(r.token), avatar: r.avatar || '', code: r.code || code });
       this.applyServerStatus(r);
       return prof;
     }

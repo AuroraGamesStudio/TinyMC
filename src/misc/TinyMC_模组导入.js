@@ -1788,9 +1788,10 @@
       this.code = (typeof Account !== 'undefined' && Account.biliCode && Account.biliCode()) || '';
       this.layout();
       var self = this;
-      if (!this.code && typeof Account !== 'undefined' && Account.data && Account.data.bili && Account.ensureCode) {
-        this.note = '正在生成 8 位识别码…';
-        Account.ensureCode().then(function (c) {
+      if (typeof Account !== 'undefined' && Account.data && Account.data.bili && Account.ensureCode) {
+        this.note = this.code ? '正在核对识别码…' : '正在生成 8 位识别码…';
+        // 强制向服务器取这个账号的主识别码，避免本机缓存着早期生成的旧码、和通行证 Toy 显示的不一样
+        Account.ensureCode(true).then(function (c) {
           if (c) { self.code = c; self.note = ''; }
           if (self.game.ui.screen === self) self.layout();
         }, function (e) {
@@ -2199,9 +2200,10 @@
       this.code = (typeof Account !== 'undefined' && Account.biliCode && Account.biliCode()) || '';
       this.layout();
       var self = this;
-      if (!this.code && typeof Account !== 'undefined' && Account.data && Account.data.bili && Account.ensureCode) {
-        this.note = '正在生成 8 位识别码…';
-        Account.ensureCode().then(function (c) {
+      if (typeof Account !== 'undefined' && Account.data && Account.data.bili && Account.ensureCode) {
+        this.note = this.code ? '正在核对识别码…' : '正在生成 8 位识别码…';
+        // 强制向服务器取这个账号的主识别码，避免本机缓存着早期生成的旧码、和通行证 Toy 显示的不一样
+        Account.ensureCode(true).then(function (c) {
           if (c) { self.code = c; self.note = ''; }
           if (self.game.ui.screen === self) self.layout();
         }, function (e) {

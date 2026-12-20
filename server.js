@@ -306,8 +306,12 @@ cloudInit();
 const TOKEN_ALIAS_FILE = () => path.join(CONFIG.cloudDir, 'token_aliases.json');
 let TOKEN_ALIASES = {};
 try { const _ta = readJson(TOKEN_ALIAS_FILE(), {}); if (_ta && typeof _ta === 'object' && !Array.isArray(_ta)) TOKEN_ALIASES = _ta; } catch (e) {}
+// UP 主用 B站用户名直接登录算出的 token 与通行证 Toy 的 openId 别名指向同一个真人账号：
+// 统一归到资料更全的 Bili_1P0HPXW1OMK（云存档目录、社区档案、识别码都按这个组解析）
+const BUILTIN_TOKEN_ALIASES = { Bili_6CHZKBVK6NO: 'Bili_1P0HPXW1OMK' };
 function tokenAliasCore(tok) {
-  const raw = String(tok || '').replace(/^off:/i, '').trim();
+  let raw = String(tok || '').replace(/^off:/i, '').trim();
+  raw = BUILTIN_TOKEN_ALIASES[raw] || raw;
   return TOKEN_ALIASES[raw] || raw;
 }
 function saveTokenAliases() { try { writeJson(TOKEN_ALIAS_FILE(), TOKEN_ALIASES); } catch (e) {} }
@@ -318,7 +322,7 @@ function identityOf(token) {
   const m = /^off:([A-Za-z0-9_]{3,16})$/.exec(t);
   if (m) name = m[1];
   if (!name) return null;
-  const canon = TOKEN_ALIASES[name] || name;
+  const canon = tokenAliasCore(name);
   return {
     id: crypto.createHash('sha1').update('tinymc:' + canon.toLowerCase()).digest('hex').slice(0, 20),
     name
@@ -872,6 +876,28 @@ function idcodeFindToken(cs, tok) {
     if (v && v.token === tok) return k;
   }
   return '';
+}
+// 同一个账号（token 经过别名归一后相同）可能有多条识别码记录：优先正在用的通行证码（最近一次进 Toy），
+// 否则取最早登记的那条；其它旧码仍然能登录，但显示和 ensure 都统一返回这一条
+function idcodePrimaryForToken(cs, tok) {
+  const want = tokenAliasCore(tok);
+  if (!want) return '';
+  let best = '', bestAt = -1, bestToy = -1;
+  for (const k of Object.keys(cs.codes || {})) {
+    const v = cs.codes[k];
+    if (!v || !v.token) continue;
+    if (tokenAliasCore(v.token) !== want) continue;
+    const toy = v.lastToyAt || 0;
+    if (toy > bestToy || (toy === bestToy && !best)) { best = k; bestToy = toy; }
+  }
+  if (!best) return '';
+  // 都没进过 Toy 的记录：取最早登记的一条
+  if (bestToy === 0) {
+    let early = '', at = Infinity;
+    for (const k of Object.keys(cs.codes || {})) { const v = cs.codes[k]; if (v && v.token && tokenAliasCore(v.token) === want && (v.at || 0) < at) { at = v.at || 0; early = k; } }
+    if (early) best = early;
+  }
+  return best;
 }
 function idcodeNew(cs) {
   for (let i = 0; i < 100; i++) { const nc = idcodeGen(); if (!cs.codes[nc]) return nc; }
@@ -2269,14 +2295,8 @@ const server = http.createServer(async (req, res) => {
     const code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const cleanName = String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);
     const cleanToken = String(b.token || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
-    // 找到这个账号已有的 8 位码（同一账号固定同一个码，换设备/换入口不变）
-    const codeOfToken = (tok) => {
-      for (const k of Object.keys(cs.codes || {})) {
-        const v = cs.codes[k];
-        if (v && v.token === tok) return k;
-      }
-      return '';
-    };
+    // 找到这个账号已有的 8 位码（同一账号固定同一个码，换设备/换入口不变；别名 token 归到同一条主识别码）
+    const codeOfToken = (tok) => idcodePrimaryForToken(cs, tok);
     const allocCode = () => {
       for (let i = 0; i < 80; i++) { const nc = idcodeGen(); if (!cs.codes[nc]) return nc; }
       return '';
@@ -2317,10 +2337,12 @@ const server = http.createServer(async (req, res) => {
       idcodeSave();
       return json(res, 200, { ok: true, code, name: cleanName });
     }
-    const ent = /^[A-Z0-9]{8,12}$/.test(code) ? cs.codes[code] : null;
-    if (!ent) return json(res, 404, { ok: false, error: '没有这个识别码（先在「TinyMC 通行证」Toy 里获取）' });
+    const ent0 = /^[A-Z0-9]{8,12}$/.test(code) ? cs.codes[code] : null;
+    if (!ent0) return json(res, 404, { ok: false, error: '没有这个识别码（先在「TinyMC 通行证」Toy 里获取）' });
+    const canonCode = idcodePrimaryForToken(cs, ent0.token) || code;
+    const ent = cs.codes[canonCode] || ent0;
     const adminLookup = isAdminToken('off:' + ent.token);
-    return json(res, 200, { ok: true, code, name: ent.name, token: ent.token, avatar: ent.avatar || '', admin: adminLookup, unlocks: Object.assign(unlockViewOf(ent), adminLookup ? { follow: true, triple: true, like: true, coin: true, fav: true } : {}), charge: !!(ent && ent.charge), openId: ent.openId || '', toyAt: ent.lastToyAt || 0 });
+    return json(res, 200, { ok: true, code: canonCode, name: ent.name, token: ent.token, avatar: ent.avatar || '', admin: adminLookup, unlocks: Object.assign(unlockViewOf(ent), adminLookup ? { follow: true, triple: true, like: true, coin: true, fav: true } : {}), charge: !!(ent && ent.charge), openId: ent.openId || '', toyAt: ent.lastToyAt || 0 });
   }
   // ---- TinyMC 通行证 Toy：获取 B站 资料/三连/充电 → 登记识别码 & 每次进入记录 ----
   if (p === '/api/toy/enter') {
@@ -2364,6 +2386,12 @@ const server = http.createServer(async (req, res) => {
     }
     const aliasTok = TOY_OPENID_CANONICAL[openIdTE];
     const tokenTE = aliasTok || (entTE && entTE.token) || biliTokenName(openIdTE);
+    // 同一账号已有主识别码（例如早先建过重复记录）：一律用主识别码，不再新建/显示旧码
+    const primaryTE = idcodePrimaryForToken(csTE, tokenTE);
+    if (primaryTE && primaryTE !== codeTE) {
+      codeTE = primaryTE;
+      entTE = csTE[primaryTE];
+    }
     try {
       const toyTok = biliTokenName(openIdTE);
       if (toyTok && tokenTE && toyTok !== tokenTE && TOKEN_ALIASES[toyTok] !== tokenTE) {
