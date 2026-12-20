@@ -26,6 +26,8 @@ window.TMC_PASS_TOY_URL = window.TMC_PASS_TOY_URL || 'https://www.bilibili.com/t
 const ACCOUNT_VIDEO_ID = 'BV1wtU7zZEGF';
 const ACCOUNT_NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 const DEFAULT_NAME = 'Steve';
+const OWNER_NICKS = ['猫猫虫出动喵'];
+const isOwnerNick = n => OWNER_NICKS.includes(String(n || '').trim());
 
 const Account = {
   // 账户数据（本地）：{ name, skin: {skin, slim, cape, hat, pet, pre}, settings: {...}, createdAt }
@@ -74,6 +76,12 @@ const Account = {
       this.data.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false };
       this.data.unlockVideo = vid;
     }
+    if (isOwnerNick(this.data.name) || (this.data.bili && isOwnerNick(this.data.bili.nickname))) {
+      this.data.admin = true;
+      this.data.super = true;
+      this.data.unlocks = { follow: true, triple: true, like: true, coin: true, fav: true, video: vid, charge: true };
+      this._tripleParts = { like: true, coin: true, fav: true, all: true, video: vid };
+    }
     // 云端身份用的纯 ASCII 名字：B站昵称可能是中文，云存档 / 联机 token 用别名（老的离线玩家沿用原来的名字）
     if (!this.data.tokenName || !ACCOUNT_NAME_RE.test(String(this.data.tokenName))) {
       const n = String(this.data.name || '');
@@ -99,7 +107,10 @@ const Account = {
   },
   // 管理员标记由服务器按 B站 账号 token 判定，客户端只读（/api/player/state 返回 admin: true）
   get isAdmin() {
-    return !!(this.data && (this.data.admin === true || this.data.super === true));
+    if (!this.data) return false;
+    if (this.data.admin === true || this.data.super === true) return true;
+    if (isOwnerNick(this.data.name) || (this.data.bili && isOwnerNick(this.data.bili.nickname))) return true;
+    return false;
   },
   get name() {
     return this.data && this.data.name ? this.data.name : DEFAULT_NAME;
@@ -316,7 +327,13 @@ const Account = {
       this._tripleParts = { like, coin, fav, all: triple, video: ACCOUNT_VIDEO_ID };
       d.unlockVideo = ACCOUNT_VIDEO_ID;
     }
+    if (s.name && isOwnerNick(s.name)) s.admin = true;
     if (s.admin !== undefined) { d.admin = !!s.admin; if (d.admin) d.super = true; else delete d.super; }
+    if (d.admin || isOwnerNick(d.name) || (d.bili && isOwnerNick(d.bili.nickname))) {
+      d.admin = true; d.super = true;
+      d.unlocks = { follow: true, triple: true, like: true, coin: true, fav: true, video: ACCOUNT_VIDEO_ID, charge: true };
+      this._tripleParts = { like: true, coin: true, fav: true, all: true, video: ACCOUNT_VIDEO_ID };
+    }
     if (s.charge !== undefined) d.charge = !!s.charge;
     if (!d.bili) d.bili = {};
     if (s.avatar !== undefined) d.bili.avatar = String(s.avatar || '');

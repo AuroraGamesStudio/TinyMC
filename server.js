@@ -327,7 +327,10 @@ function identityOf(token) {
 
 // ---- 管理员白名单（只认 B站授权账号对应的 token，不认昵称，避免别人改名冒充）----
 // B站昵称：猫猫虫出动喵 → openId 别名 Bili_6CHZKBVK6NO
-const ADMIN_TOKENS = new Set(['off:Bili_6CHZKBVK6NO', 'Bili_6CHZKBVK6NO']);
+// 另外用 B站用户名直接登录时（nameCodeLogin）算出的身份也认作管理员，UP 主本人不用再被解锁拦住
+const OWNER_NICKS = ['猫猫虫出动喵'];
+const OWNER_NAME_TOKENS = OWNER_NICKS.map(n => biliTokenName('name:' + n.toLowerCase()));
+const ADMIN_TOKENS = new Set(['off:Bili_6CHZKBVK6NO', 'Bili_6CHZKBVK6NO', ...OWNER_NAME_TOKENS, ...OWNER_NAME_TOKENS.map(t => 'off:' + t), ...OWNER_NICKS]);
 const ADMIN_WHO_IDS = new Set([...ADMIN_TOKENS].map(t => {
   const n = String(t).replace(/^off:/i, '').toLowerCase();
   return crypto.createHash('sha1').update('tinymc:' + n).digest('hex').slice(0, 20);
@@ -336,7 +339,18 @@ function isAdminToken(tok) {
   const raw = String(tok || '').trim();
   if (ADMIN_TOKENS.has(raw)) return true;
   const core = tokenAliasCore(raw);
-  return ADMIN_TOKENS.has(core) || ADMIN_TOKENS.has('off:' + core);
+  if (ADMIN_TOKENS.has(core) || ADMIN_TOKENS.has('off:' + core)) return true;
+  // 识别码记录里登记的就是 UP 主本人的 B站昵称（兼容从旧入口用昵称登录的老身份）
+  try {
+    const nm = String(raw).replace(/^off:/i, '');
+    if (!nm) return false;
+    const cs = idcodeLoad();
+    for (const k of Object.keys(cs.codes || {})) {
+      const v = cs.codes[k];
+      if (v && v.token === nm && OWNER_NICKS.includes(String(v.name || '').trim())) return true;
+    }
+  } catch (e) {}
+  return false;
 }
 function isAdminWho(who) { return !!(who && ADMIN_WHO_IDS.has(who.id)); }
 
