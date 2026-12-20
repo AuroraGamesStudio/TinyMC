@@ -19,6 +19,8 @@ import re
 import sys
 import time
 
+WEB_BUILD = "--web" in sys.argv
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(BASE, "src")
 OUT = os.path.join(BASE, "payload.bin")
@@ -691,7 +693,7 @@ def main():
         name = m.group(1)
         # 音效包插到 audio.js 之前（audio.js 一启动就用 window.SOUNDS）
         if name == "js/audio.js" and "sound-injected" not in seen_sound:
-            sfx_js = make_sound_pack()
+            sfx_js = "" if WEB_BUILD else make_sound_pack()
             if sfx_js:
                 # 音效块放在 audio.js 段之后（独立 <script>）：audio.js 段本身一字不改
                 pending_sfx[0] = sfx_js
@@ -840,7 +842,10 @@ def main():
     os.replace(tmp, OUT)
     print(f"写入 {os.path.basename(OUT)}: {len(packed)/1048576:.2f} MB，耗时 {time.time()-t0:.1f}s")
 
-    build_toy(new_html)
+    if not WEB_BUILD:
+        build_toy(new_html)
+    else:
+        print("网页版构建：跳过 Toy 多文件包（音效改为按需加载）")
 
 
 if __name__ == "__main__":

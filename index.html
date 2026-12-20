@@ -260,9 +260,9 @@
     try {
       setPhase('正在下载资源');
       // 可选分包清单（Cloudflare Pages 单文件 ≤25MB 时把 payload.bin 拆成多份）；没有清单就直接下 payload.bin
-      var partNames = ['payload.bin?v=20261220k'];
+      var partNames = ['payload.bin?v=20261220l'];
       try {
-        var mr = await fetch('payload-parts.json?v=20261220k', { cache: 'no-store' });
+        var mr = await fetch('payload-parts.json?v=20261220l', { cache: 'no-store' });
         if (mr.ok) {
           var mj = await mr.json();
           if (mj && Array.isArray(mj.parts) && mj.parts.length) partNames = mj.parts;
