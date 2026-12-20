@@ -212,6 +212,10 @@
       super(game, '模组商店');
       this.parent = parent;
       this.list = null;
+      this.allList = null;
+      this.query = '';
+      this.filter = 'all';
+      this.searching = false;
       this.note = '正在读取商店…';
       this.noteColor = '#A0A0A0';
       this.busy = null;
@@ -220,25 +224,72 @@
     load() {
       var self = this;
       return storeApi('/api/mods').then(function (r) {
-        self.list = r.mods || [];
+        self.allList = r.mods || [];
+        self.applyFilter(false);
         self.note = '';
         self.t0 = performance.now();
         if (self.game.ui.screen === self) self.layout();
       }, function (e) {
+        self.allList = [];
         self.list = [];
         self.note = '商店连不上：' + (e && e.message || e);
         self.noteColor = '#FF5555';
         if (self.game.ui.screen === self) self.layout();
       });
     }
+    applyFilter(relayout) {
+      var src = this.allList || [], q = String(this.query || '').trim().toLowerCase(), f = this.filter, me = '';
+      try { me = String((typeof Account !== 'undefined' && Account.name) || '').toLowerCase(); } catch (e) {}
+      this.list = src.filter(function (m) {
+        if (f === 'installed' && !hasMod(m.id)) return false;
+        if (f === 'notinstalled' && hasMod(m.id)) return false;
+        if (f === 'mine' && !(me && String(m.by || '').toLowerCase() === me)) return false;
+        if (q) {
+          var hay = [m.name, m.desc, m.author, m.id, m.version].join(' ').toLowerCase();
+          if (hay.indexOf(q) < 0) return false;
+        }
+        return true;
+      });
+      if (relayout !== false) { this.sc.y = 0; this.sc.v = 0; this.layout(); }
+    }
+    openSearch() {
+      var u = this.game.ui, r = this.searchRect, self = this;
+      if (!r) return;
+      this.searching = true;
+      u.showInput(r.x + 2, r.y + 2, r.w - 4, r.h - 4, this.query, function (v) {
+        self.query = v; self.searching = false; u.hideInput(); self.applyFilter();
+      }, {
+        onInput: function (v) { self.query = v; self.applyFilter(false); },
+        onEsc: function () { u.hideInput(); self.searching = false; self.layout(); },
+        max: 24
+      });
+      this.layout();
+    }
     layout() {
       var u = this.game.ui, cx = u.w / 2, W = Math.min(u.w - 28, 340);
-      this.area = { x: Math.floor(cx - W / 2), y: 34, w: W, h: u.h - 34 - 52 };
+      this.area = { x: Math.floor(cx - W / 2), y: 54, w: W, h: u.h - 54 - 52 };
       this.textW = W - 45 - 62;
       this.rows = (this.list || []).map(function (m) { return { m: m, h: 44 }; });
       this.place();
       var self = this, bw = Math.min(96, Math.floor((W - 12) / 4)), x0 = Math.floor(cx - (bw * 4 + 12) / 2);
+      var chipW = 34, chipGap = 2, sw = Math.max(72, W - 4 * chipW - 3 * chipGap - 4), sx = Math.floor(cx - W / 2), sy = 31, sh = 17;
+      this.searchRect = { x: sx, y: sy, w: sw, h: sh };
       this.widgets = [{
+        x: sx, y: sy, w: sw, h: sh,
+        label: function () { return self.searching ? '输入搜索词…' : (self.query ? ('搜索：' + self.query) : '搜索模组名称 / 简介 / 作者…'); },
+        tip: ['按模组名称、简介、作者、ID 搜索'],
+        onClick: function () { self.openSearch(); }
+      }];
+      var filters = [['all', '全部'], ['notinstalled', '未装'], ['installed', '已装'], ['mine', '我的']];
+      filters.forEach(function (f, i) {
+        self.widgets.push({
+          x: sx + sw + 4 + i * (chipW + chipGap), y: sy, w: chipW, h: sh, label: f[1],
+          gold: self.filter === f[0],
+          tip: [f[0] === 'all' ? '显示商店里的全部模组' : f[0] === 'installed' ? '只看已经安装的模组' : f[0] === 'notinstalled' ? '只看还没安装的模组' : '只看我上传到商店的模组'],
+          onClick: function () { self.filter = f[0]; self.searching = false; self.game.ui.hideInput(); self.applyFilter(); }
+        });
+      });
+      this.widgets.push({
         x: x0, y: u.h - 30, w: bw, h: 20, label: '上传模组…',
         onClick: function () { self.game.ui.open(new ModUploadScreen(self.game, self)); }
       }, {
@@ -250,14 +301,14 @@
       }, {
         x: x0 + 3 * (bw + 4), y: u.h - 30, w: bw, h: 20, label: '返回',
         onClick: function () { self.back(); }
-      }];
+      });
     }
     reload() {
       try { sessionStorage.setItem('tmc-resume-mod', 'store'); } catch (e2) {}
       try { localStorage.setItem('tmc-resume-mod-ls', JSON.stringify({ v: 'store', t: Date.now() })); } catch (e2) {}
       (typeof tmcReloadPage === 'function' ? tmcReloadPage() : location.reload());
     }
-    back() { this.game.ui.open(this.parent || new TitleScreen(this.game)); }
+    back() { this.searching = false; this.game.ui.hideInput && this.game.ui.hideInput(); this.game.ui.open(this.parent || new TitleScreen(this.game)); }
     onEsc() { this.back(); }
     action(r, y) {
       var m = r.m, a = this.area, got = hasMod(m.id), busy = this.busy === m.id;
@@ -273,7 +324,7 @@
       writeOff(readOff().filter(function (id) { return id !== m.id; }));
       this.note = '已卸载「' + (m.name || m.id) + '」——点「重新加载生效」后生效';
       this.noteColor = '#FFD24A';
-      this.layout();
+      this.applyFilter();
     }
     install(m) {
       if (this.busy) return;
@@ -292,7 +343,7 @@
         self.busy = null;
         self.note = '已安装「' + (mod.name || mod.id) + '」——点底部「重新加载生效」后启用（可继续安装其它模组）';
         self.noteColor = '#80FF80';
-        self.layout();
+        self.applyFilter();
       }).catch(function (e) {
         self.busy = null;
         self.note = '安装失败：' + (e && e.message || e);
@@ -322,10 +373,13 @@
       ui.button(this.action(r, y));
     }
     drawExtra(ui) {
-      var c = ui.ctx, cx = ui.w / 2;
-      Font.center(c, fitText('模组商店 · 安装 / 卸载后点「重新加载生效」启用（模组在游戏启动时加载）', ui.w - 16), cx, 22, '#A0A0A0');
+      var c = ui.ctx, cx = ui.w / 2, total = (this.allList || []).length, shown = (this.list || []).length;
+      var head = total !== shown ? ('模组商店 · 显示 ' + shown + ' / 共 ' + total + ' 个 · 安装后点「重新加载生效」') : ('模组商店 · 共 ' + total + ' 个 · 安装 / 卸载后点「重新加载生效」启用');
+      Font.center(c, fitText(head, ui.w - 16), cx, 21, '#A0A0A0');
       this.drawList(ui);
-      if (this.list && !this.list.length && !this.note) Font.center(c, '商店里还没有模组，点「上传模组…」来发第一个吧', cx, this.area.y + 20, '#A0A0A0');
+      if (this.list && !this.list.length && !this.note) {
+        Font.center(c, this.allList && this.allList.length ? '没有符合条件的模组，换个搜索词或点「全部」试试' : '商店里还没有模组，点「上传模组…」来发第一个吧', cx, this.area.y + 20, '#A0A0A0');
+      }
       if (this.note) Font.center(c, fitText(this.note, ui.w - 16), cx, ui.h - 42, this.noteColor);
     }
   }
@@ -335,19 +389,39 @@
     constructor(game, parent) {
       super(game, '我的模组');
       this.parent = parent;
-      this.list = readList();
+      this.allList = readList();
+      this.filter = 'all';
+      this.list = this.allList;
       this.note = '';
       this.noteColor = '#A0A0A0';
+      this.applyFilter();
+    }
+    applyFilter() {
+      var f = this.filter;
+      this.list = (this.allList || []).filter(function (m) {
+        var off = isOff(m.id);
+        return f === 'all' || (f === 'on' && !off) || (f === 'off' && off);
+      });
       this.layout();
     }
     layout() {
       var u = this.game.ui, cx = u.w / 2, W = Math.min(u.w - 28, 340);
-      this.area = { x: Math.floor(cx - W / 2), y: 34, w: W, h: u.h - 34 - 52 };
+      this.area = { x: Math.floor(cx - W / 2), y: 54, w: W, h: u.h - 54 - 52 };
       this.textW = W - 45 - 112;
       this.rows = (this.list || []).map(function (m) { return { m: m, h: 44 }; });
       this.place();
       var self = this, bw = Math.min(100, Math.floor((W - 8) / 3)), x0 = Math.floor(cx - (bw * 3 + 8) / 2);
-      this.widgets = [{
+      var chipW = Math.min(74, Math.floor((W - 12) / 3)), chipGap = 4, cx0 = Math.floor(cx - (chipW * 3 + chipGap * 2) / 2);
+      this.widgets = [];
+      [['all', '全部'], ['on', '已启用'], ['off', '已禁用']].forEach(function (f, i) {
+        self.widgets.push({
+          x: cx0 + i * (chipW + chipGap), y: 31, w: chipW, h: 17, label: f[1],
+          gold: self.filter === f[0],
+          tip: [f[0] === 'all' ? '显示全部已安装模组' : f[0] === 'on' ? '只看启用中的模组' : '只看禁用中的模组'],
+          onClick: function () { self.filter = f[0]; self.sc.y = 0; self.sc.v = 0; self.applyFilter(); }
+        });
+      });
+      this.widgets.push({
         x: x0, y: u.h - 30, w: bw, h: 20, label: '重新加载生效',
         onClick: function () {
           try { sessionStorage.setItem('tmc-resume-mod', 'mine'); } catch (e2) {}
@@ -360,7 +434,7 @@
       }, {
         x: x0 + 2 * bw + 8, y: u.h - 30, w: bw, h: 20, label: '返回',
         onClick: function () { self.back(); }
-      }];
+      });
     }
     back() { this.game.ui.open(this.parent || new TitleScreen(this.game)); }
     onEsc() { this.back(); }
@@ -378,15 +452,15 @@
       writeOff(off);
       this.note = (off.indexOf(m.id) >= 0 ? '已禁用「' : '已启用「') + (m.name || m.id) + '」——点「重新加载生效」后生效';
       this.noteColor = '#FFD24A';
-      this.layout();
+      this.applyFilter();
     }
     uninstall(m) {
       writeList(readList().filter(function (x) { return x && x.id !== m.id; }));
       writeOff(readOff().filter(function (id) { return id !== m.id; }));
-      this.list = readList();
+      this.allList = readList();
       this.note = '已卸载「' + (m.name || m.id) + '」——点「重新加载生效」后生效';
       this.noteColor = '#FFD24A';
-      this.layout();
+      this.applyFilter();
     }
     clickRow(r, mx, ry) {
       var bs = this.btns(r, 0), arr = [bs.toggle, bs.del];
@@ -417,10 +491,11 @@
       ui.button(bs.del);
     }
     drawExtra(ui) {
-      var c = ui.ctx, cx = ui.w / 2;
-      Font.center(c, fitText('已安装的玩家模组：可以禁用 / 启用 / 卸载（点「重新加载生效」后生效）', ui.w - 16), cx, 22, '#A0A0A0');
+      var c = ui.ctx, cx = ui.w / 2, total = (this.allList || []).length, shown = (this.list || []).length;
+      var head = total !== shown ? ('我的模组 · 显示 ' + shown + ' / 共 ' + total + ' 个 · 启用 / 禁用后点「重新加载生效」') : ('我的模组 · 共 ' + total + ' 个 · 可以禁用 / 启用 / 卸载（点「重新加载生效」后生效）');
+      Font.center(c, fitText(head, ui.w - 16), cx, 21, '#A0A0A0');
       this.drawList(ui);
-      if (this.list && !this.list.length) Font.center(c, '还没有安装玩家模组：去「模组商店」逛逛，或在「模组」界面点「导入模组包」', cx, this.area.y + 20, '#A0A0A0');
+      if (this.list && !this.list.length) Font.center(c, this.allList && this.allList.length ? '当前筛选下没有模组，点「全部」看看' : '还没有安装玩家模组：去「模组商店」逛逛，或在「模组」界面点「导入模组包」', cx, this.area.y + 20, '#A0A0A0');
       if (this.note) Font.center(c, fitText(this.note, ui.w - 16), cx, ui.h - 42, this.noteColor);
     }
   }

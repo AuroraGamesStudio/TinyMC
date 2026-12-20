@@ -699,14 +699,47 @@ class ModPickScreen extends ModListScreen {
     this.onDone = onDone;
     this.opts = opts;
     this.list = null;
+    this.allList = null;
+    this.query = '';
+    this.filter = 'all';
+    this.searching = false;
     Mods.loadIndex().then(ix => {
-      this.list = Mods.listed(ix);
+      this.allList = Mods.listed(ix);
+      this.applyFilter(false);
       this.t0 = performance.now();
       this.layout();
     }).catch(() => {
-      this.list = Mods.listed({ mods: [] });
+      this.allList = Mods.listed({ mods: [] });
+      this.applyFilter(false);
       this.layout();
     });
+  }
+  applyFilter(relayout = true) {
+    const q = String(this.query || '').trim().toLowerCase(), f = this.filter;
+    this.list = (this.allList || []).filter(m => {
+      if (f === 'on' && !this.chosen.has(m.id)) return false;
+      if (f === 'off' && this.chosen.has(m.id)) return false;
+      if (f === 'notgot' && Mods.isDownloaded(m.id)) return false;
+      if (q) {
+        const hay = [m.name, m.en, m.brief, m.desc, m.id, m.author].join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+    if (relayout) { this.sc.y = 0; this.sc.v = 0; this.layout(); }
+  }
+  openSearch() {
+    const u = this.game.ui, r = this.searchRect, self = this;
+    if (!r) return;
+    this.searching = true;
+    u.showInput(r.x + 2, r.y + 2, r.w - 4, r.h - 4, this.query, v => {
+      self.query = v; self.searching = false; u.hideInput(); self.applyFilter();
+    }, {
+      onInput: v => { self.query = v; self.applyFilter(false); },
+      onEsc: () => { u.hideInput(); self.searching = false; self.layout(); },
+      max: 24
+    });
+    this.layout();
   }
   layout() {
     const u = this.game.ui,
@@ -714,9 +747,9 @@ class ModPickScreen extends ModListScreen {
       W = Math.min(u.w - 28, 320);
     this.area = {
       x: Math.floor(cx - W / 2),
-      y: 34,
+      y: 54,
       w: W,
-      h: u.h - 34 - 50
+      h: u.h - 54 - 50
     };
     this.rows = (this.list || []).map(m => ({
       m,
@@ -725,7 +758,24 @@ class ModPickScreen extends ModListScreen {
     this.place();
     const bw = Math.min(100, Math.floor((Math.min(u.w - 16, 316) - 8) / 3)),
       x0 = Math.floor(cx - (bw * 3 + 8) / 2);
+    const chipW = 38, chipGap = 2, sw = Math.max(64, W - 3 * chipW - 2 * chipGap - 4), sx = Math.floor(cx - W / 2), sy = 31, sh = 17;
+    this.searchRect = { x: sx, y: sy, w: sw, h: sh };
+    const self = this;
     this.widgets = [{
+      x: sx, y: sy, w: sw, h: sh,
+      label: () => self.searching ? '输入搜索词…' : (self.query ? ('搜索：' + self.query) : '搜索模组…'),
+      tip: ['按模组名称、简介、ID 搜索'],
+      onClick: () => self.openSearch()
+    }];
+    [['all', '全部'], ['on', '已选'], ['notgot', '未下载']].forEach((f, i) => {
+      self.widgets.push({
+        x: sx + sw + 4 + i * (chipW + chipGap), y: sy, w: chipW, h: sh, label: f[1],
+        gold: self.filter === f[0],
+        tip: [f[0] === 'all' ? '显示全部模组' : f[0] === 'on' ? '只看这个世界已勾选的模组' : '只看还没下载的模组'],
+        onClick: () => { self.filter = f[0]; self.searching = false; self.game.ui.hideInput(); self.applyFilter(); }
+      });
+    });
+    this.widgets.push({
       x: x0,
       y: u.h - 28,
       w: bw,
@@ -746,7 +796,7 @@ class ModPickScreen extends ModListScreen {
       h: 20,
       label: '取消',
       onClick: () => this.onEsc()
-    }];
+    });
   }
   // (back here after, with the ticks as they are)
   toDownloads() {
@@ -755,10 +805,12 @@ class ModPickScreen extends ModListScreen {
     }))));
   }
   done() {
+    this.searching = false; this.game.ui.hideInput && this.game.ui.hideInput();
     this.onDone([...this.chosen]);
     this.game.ui.open(this.parent);
   }
   onEsc() {
+    this.searching = false; this.game.ui.hideInput && this.game.ui.hideInput();
     this.game.ui.open(this.parent);
   }
   gone() {
@@ -819,9 +871,11 @@ class ModPickScreen extends ModListScreen {
   drawExtra(ui) {
     const c = ui.ctx,
       cx = ui.w / 2;
-    Font.center(c, fitText(this.opts.world ? '世界：' + this.opts.world.name : '勾选这个世界要装的模组（可以装多个）', ui.w - 16), cx, 22, '#A0A0A0');
+    const total = (this.allList || []).length, shown = (this.list || []).length;
+    const head = total && total !== shown ? (this.opts.world ? '世界：' + this.opts.world.name : '勾选这个世界要装的模组') + ' · 显示 ' + shown + ' / ' + total + ' 个' : (this.opts.world ? '世界：' + this.opts.world.name : '勾选这个世界要装的模组（可以装多个）');
+    Font.center(c, fitText(head, ui.w - 16), cx, 22, '#A0A0A0');
     this.drawList(ui);
-    if (!this.list) Font.center(c, '正在读取模组列表…', cx, this.area.y + 20, '#A0A0A0');else if (!this.list.length) Font.center(c, '还没有模组', cx, this.area.y + 20, '#A0A0A0');
+    if (!this.list) Font.center(c, '正在读取模组列表…', cx, this.area.y + 20, '#A0A0A0');else if (!this.list.length) Font.center(c, total ? '没有符合条件的模组，换个搜索词或点「全部」试试' : '还没有模组', cx, this.area.y + 20, '#A0A0A0');
     // (taking one away from a world that has it: its blocks and items there are gone)
     const gone = this.gone();
     if (this.opts.existing && gone.length) Font.center(c, fitText('去掉 ' + gone.map(id => Mods.nameOf(id)).join('、') + ' 后，世界里它的方块和物品会消失', ui.w - 16), cx, ui.h - 43, '#FF5555');else Font.center(c, fitText('已选 ' + [...this.chosen].filter(id => Mods.isDownloaded(id)).length + ' 个 · 只在单人游戏里生效', ui.w - 16), cx, ui.h - 43, '#A0A0A0');

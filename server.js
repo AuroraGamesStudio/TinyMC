@@ -26,6 +26,7 @@ const fs = require('node:fs');
 const zlib = require('node:zlib');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
 const https = require('node:https');
 const { WebSocketServer } = require('ws');
 const WebSocketClient = require('ws');
@@ -68,7 +69,13 @@ const CONFIG = {
   // 多少天没打开就从云端清掉
   cloudExpireDays: Number(process.env.CLOUD_EXPIRE_DAYS || 7),
   // 一次请求的体积极限（客户端一批最多 6 MB，留余量）
-  cloudMaxBody: 32 * 1024 * 1024
+  cloudMaxBody: 32 * 1024 * 1024,
+
+  // ---- 云端录屏 ----
+  // 录像保留 7 天，到期自动清理；单个文件最大 80 MB（留 7 天，可下 MP4 / MP3）
+  recExpireDays: Number(process.env.REC_EXPIRE_DAYS || 7),
+  recMaxBody: Number(process.env.REC_MAX_BODY || 80 * 1024 * 1024),
+  recQuota: Number(process.env.REC_QUOTA || 500 * 1024 * 1024)
 };
 // ==============================================================
 
@@ -299,6 +306,137 @@ function cloudInit() {
   }
 }
 cloudInit();
+
+// ============================ 云端录屏（保留 7 天）============================
+// 目录：clouddata/recordings/<id>.json + <id>.<mp4|webm>
+// 列表只给上传者本人看；文件地址用 24 位随机 id，7 天内可直接播放 / 下载 MP4 / MP3。
+const REC = { dir: path.join(CONFIG.cloudDir, 'recordings'), ready: false, jobs: new Map() };
+function recInit() {
+  try { fs.mkdirSync(REC.dir, { recursive: true }); REC.ready = true; } catch (e) { log('录屏目录建不起来：', e.message); }
+}
+recInit();
+function recIdOk(id) { return /^[a-f0-9]{20,32}$/.test(String(id || '')); }
+function recMetaPath(id) { return path.join(REC.dir, id + '.json'); }
+function recDataPath(m) { return path.join(REC.dir, m.id + '.' + (m.ext === 'mp4' ? 'mp4' : 'webm')); }
+function recCachePath(m, fmt) { return path.join(REC.dir, m.id + '.cache.' + fmt); }
+function recCoverPath(id) { return path.join(REC.dir, id + '.cover.png'); }
+function recGet(id) { if (!recIdOk(id)) return null; return readJson(recMetaPath(id), null); }
+function recPublic(m) {
+  let hasCover = false; try { hasCover = fs.existsSync(recCoverPath(m.id)) && fs.statSync(recCoverPath(m.id)).size > 100; } catch (e) {}
+  return { id: m.id, name: m.name || '录屏', ext: m.ext || 'webm', size: m.size || 0, dur: m.dur || 0, createdAt: m.createdAt || 0, expiresAt: m.expiresAt || 0, expireDays: CONFIG.recExpireDays, hasCover };
+}
+function recList(owner) {
+  const out = [];
+  try {
+    for (const f of fs.readdirSync(REC.dir)) {
+      if (!f.endsWith('.json')) continue;
+      const m = readJson(path.join(REC.dir, f), null);
+      if (m && m.id && m.owner === owner) out.push(m);
+    }
+  } catch (e) {}
+  out.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return out;
+}
+function recDelete(m) {
+  if (!m || !m.id) return;
+  try { fs.rmSync(recDataPath(m), { force: true }); } catch (e) {}
+  for (const fmt of ['mp3', 'mp4']) { try { fs.rmSync(recCachePath(m, fmt), { force: true }); } catch (e) {} }
+  try { fs.rmSync(recCoverPath(m.id), { force: true }); } catch (e) {}
+  try { fs.rmSync(recMetaPath(m.id), { force: true }); } catch (e) {}
+}
+function recExpire() {
+  if (!REC.ready) return;
+  const now = Date.now();
+  try {
+    for (const f of fs.readdirSync(REC.dir)) {
+      if (!f.endsWith('.json')) continue;
+      const m = readJson(path.join(REC.dir, f), null);
+      if (!m || !m.id) { try { fs.rmSync(path.join(REC.dir, f), { force: true }); } catch (e) {} continue; }
+      if (!m.expiresAt || m.expiresAt <= now) recDelete(m);
+    }
+  } catch (e) {}
+}
+setInterval(recExpire, 10 * 60 * 1000).unref?.();
+recExpire();
+function runFfmpeg(args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    execFile(process.env.FFMPEG || 'ffmpeg', args, { timeout: timeoutMs || 240000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(String(stderr || err.message || err).split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 240)));
+      resolve();
+    });
+  });
+}
+function recMp4Args(src, tmp, copyVideo) {
+  const a = ['-hide_banner', '-loglevel', 'error', '-y', '-i', src];
+  if (copyVideo) a.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4', tmp);
+  else a.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4', tmp);
+  return a;
+}
+async function recEnsureFormat(m, fmt) {
+  const src = recDataPath(m);
+  if (!fs.existsSync(src)) throw new Error('录像文件已经过期或丢失');
+  if (fmt === m.ext && fmt !== 'mp4') return src;
+  const dst = recCachePath(m, fmt);
+  if (fs.existsSync(dst) && fs.statSync(dst).size > 0) return dst;
+  const key = m.id + '.' + fmt;
+  if (REC.jobs.has(key)) return REC.jobs.get(key);
+  const job = (async () => {
+    const tmp = dst + '.tmp-' + process.pid + '-' + Date.now();
+    try {
+      if (fmt === 'mp3') {
+        await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-vn', '-acodec', 'libmp3lame', '-q:a', '4', '-f', 'mp3', tmp]);
+      } else if (fmt === 'mp4') {
+        // 浏览器录出来的 MP4 音轨是 Opus，云端统一转成 B站/剪辑软件更稳的 H.264 + AAC（视频流直接复制，速度快）
+        if (m.ext === 'mp4') {
+          try { await runFfmpeg(recMp4Args(src, tmp, true)); }
+          catch (e1) { try { fs.rmSync(tmp, { force: true }); } catch (_) {} await runFfmpeg(recMp4Args(src, tmp, false)); }
+        } else {
+          await runFfmpeg(recMp4Args(src, tmp, false));
+        }
+      } else throw new Error('不支持的格式');
+      fs.renameSync(tmp, dst);
+      return dst;
+    } catch (e) {
+      try { fs.rmSync(tmp, { force: true }); } catch (_) {}
+      throw new Error('转 ' + fmt.toUpperCase() + ' 失败（服务器可能没装 ffmpeg）：' + (e && e.message || e));
+    } finally { REC.jobs.delete(key); }
+  })();
+  REC.jobs.set(key, job);
+  return job;
+}
+function recSendFile(req, res, fp, mime, m, fmt, download) {
+  let st;
+  try { st = fs.statSync(fp); } catch (e) { return json(res, 404, { error: '文件不存在' }); }
+  const baseName = String(m.name || '录屏').replace(/[\\/:*?"<>|\r\n]+/g, '_').trim() || '录屏';
+  const fname = baseName.replace(/\.(mp4|webm|mp3)$/i, '') + '.' + (fmt || m.ext);
+  const ascii = 'tinymc-recording-' + m.id + '.' + (fmt || m.ext);
+  const headers = {
+    'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=1800',
+    'Access-Control-Allow-Origin': '*',
+    'Content-Disposition': (download ? 'attachment' : 'inline') + '; filename="' + ascii + '"; filename*=UTF-8\'\'' + encodeURIComponent(fname)
+  };
+  const range = req.headers.range;
+  let start = 0, end = st.size - 1, code = 200;
+  if (range) {
+    const mm = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    if (mm) {
+      if (mm[1] === '' && mm[2] !== '') start = Math.max(0, st.size - Number(mm[2]));
+      else { start = Number(mm[1] || 0); if (mm[2] !== '') end = Math.min(st.size - 1, Number(mm[2])); }
+      if (isNaN(start) || isNaN(end) || start > end || start >= st.size) {
+        res.writeHead(416, { 'Content-Range': 'bytes */' + st.size, 'Access-Control-Allow-Origin': '*' });
+        return res.end();
+      }
+      code = 206;
+      headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + st.size;
+    }
+  }
+  headers['Content-Length'] = end - start + 1;
+  res.writeHead(code, headers);
+  if (req.method === 'HEAD') return res.end();
+  const stream = fs.createReadStream(fp, { start, end });
+  stream.on('error', () => { try { res.destroy(); } catch (e) {} });
+  stream.pipe(res);
+}
 
 // 身份：客户端把 token 放在 JSON 的 _t 里，或者二进制体的开头 "OPMCT" + token
 // 离线账户的 token 是 "off:<玩家名>"，所以同一个名字在任何设备上都是同一份云存档
@@ -1408,16 +1546,17 @@ async function deepseekBalance() {
     return { text: String(info.total_balance !== undefined ? info.total_balance : '?') + ' ' + cur, currency: info.currency || 'CNY', total: info.total_balance };
   } catch (e) { return null; }
 }
-async function deepseekChat(messages, maxTokens) {
+async function deepseekChat(messages, maxTokens, optsChat) {
   const key = aiKeyRead();
   if (!key) { const e = new Error('管理员还没有设置 DeepSeek 共用密钥'); e.userMessage = e.message; throw e; }
   let r;
   try {
+    const bodyChat = Object.assign({ model: DEEPSEEK_MODEL, messages, max_tokens: maxTokens || 260, temperature: 0.85, stream: false }, optsChat && typeof optsChat === 'object' ? optsChat : {});
     r = await fetch(DEEPSEEK_BASE + '/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key, 'Accept': 'application/json' },
-      body: JSON.stringify({ model: DEEPSEEK_MODEL, messages, max_tokens: maxTokens || 260, temperature: 0.85, stream: false }),
-      signal: AbortSignal.timeout(45000)
+      body: JSON.stringify(bodyChat),
+      signal: AbortSignal.timeout(60000)
     });
   } catch (e) {
     const err = new Error('连接 DeepSeek 超时/失败');
@@ -1440,6 +1579,110 @@ async function deepseekChat(messages, maxTokens) {
   const choice = j && j.choices && j.choices[0];
   const reply = String(choice && choice.message && choice.message.content || '').trim();
   return { reply, usage: j && j.usage || null, model: j && j.model || DEEPSEEK_MODEL };
+}
+
+// ---- 剪辑积分：每日签到 +20（连续第 7 天额外 +30），AI 智能剪辑 10 分 / AI 标题封面 5 分 ----
+const CREDITS_FILE = () => path.join(__dirname, 'edit-credits.json');
+const CREDIT_SIGN_REWARD = 20;
+const CREDIT_STREAK_BONUS = 30;
+const CREDIT_COST_PLAN = 10;
+const CREDIT_COST_META = 5;
+let CREDITS = null;
+function creditsLoad() {
+  if (CREDITS) return CREDITS;
+  let j = null;
+  try { j = JSON.parse(fs.readFileSync(CREDITS_FILE(), 'utf8')); } catch (e) {}
+  if (!j || typeof j !== 'object') j = {};
+  if (!j.players || typeof j.players !== 'object') j.players = {};
+  CREDITS = j;
+  return CREDITS;
+}
+function creditsSave() {
+  try {
+    const f = CREDITS_FILE(), tmp = f + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(CREDITS || { players: {} }));
+    fs.renameSync(tmp, f);
+  } catch (e) { log('积分保存失败：', e && e.message || e); }
+}
+function creditOf(who) {
+  const db = creditsLoad();
+  const key = who && who.id || '';
+  let p = db.players[key];
+  if (!p || typeof p !== 'object') p = db.players[key] = { points: 0, lastSignDay: '', streak: 0, totalEarned: 0, totalSpent: 0 };
+  p.points = Math.max(0, Math.floor(Number(p.points) || 0));
+  p.streak = Math.max(0, Math.floor(Number(p.streak) || 0));
+  p.totalEarned = Math.max(0, Math.floor(Number(p.totalEarned) || 0));
+  p.totalSpent = Math.max(0, Math.floor(Number(p.totalSpent) || 0));
+  if (!p.lastSignDay) p.lastSignDay = '';
+  if (who && who.name) p.name = String(who.name).slice(0, 32);
+  return p;
+}
+function creditsStatus(who) {
+  const p = creditOf(who), today = bjDayKey(Date.now());
+  return {
+    points: p.points, streak: p.streak, signedToday: p.lastSignDay === today, lastSignDay: p.lastSignDay,
+    signReward: CREDIT_SIGN_REWARD, streakBonus: CREDIT_STREAK_BONUS,
+    costPlan: CREDIT_COST_PLAN, costMeta: CREDIT_COST_META,
+    totalEarned: p.totalEarned, totalSpent: p.totalSpent
+  };
+}
+function creditsSignIn(who) {
+  const p = creditOf(who), now = Date.now(), today = bjDayKey(now);
+  if (p.lastSignDay === today) return { ok: false, error: '今天已经签到过了，明天再来领积分吧' };
+  const yest = bjDayKey(now - 86400e3);
+  p.streak = p.lastSignDay === yest ? p.streak + 1 : 1;
+  const bonus = p.streak % 7 === 0 ? CREDIT_STREAK_BONUS : 0;
+  const reward = CREDIT_SIGN_REWARD + bonus;
+  p.points += reward; p.totalEarned += reward; p.lastSignDay = today;
+  creditsSave();
+  return { ok: true, reward, bonus, streak: p.streak, message: '签到成功，获得 ' + reward + ' 积分' + (bonus ? '（连续 ' + p.streak + ' 天额外 +' + bonus + '）' : '') };
+}
+function creditSpend(who, cost) {
+  const p = creditOf(who);
+  if (p.points < cost) return { ok: false, error: '积分不够啦（需要 ' + cost + ' 积分，当前 ' + p.points + ' 积分）。每日签到可以领 ' + CREDIT_SIGN_REWARD + ' 积分' };
+  p.points -= cost; p.totalSpent += cost; creditsSave();
+  return { ok: true, points: p.points };
+}
+function creditAdd(who, n) {
+  const p = creditOf(who);
+  p.points += Math.max(0, Math.floor(Number(n) || 0));
+  creditsSave();
+}
+function aiEditCall(b, mode, who) {
+  const dur = Math.max(0.5, Math.min(900, Number(b.duration) || 30));
+  const samples = Array.isArray(b.samples) ? b.samples.slice(0, 40).map(x => ({ t: +(Number(x && x.t) || 0).toFixed(1), motion: Math.round(Number(x && x.motion) || 0), bright: Math.round(Number(x && x.bright) || 0) })) : [];
+  const userPrompt = String(b.prompt || '').slice(0, 300);
+  const srcName = String(b.name || '录屏').slice(0, 80);
+  const W = Math.round(Number(b.width) || 1920), H = Math.round(Number(b.height) || 1080);
+  const schema = `严格只返回一个 json 对象（不要 markdown 代码块、不要解释），字段如下：
+{
+ "title": "B站视频标题，20字以内，有吸引力，可带1个emoji",
+ "desc": "B站简介，80字以内，自然口语化",
+ "tags": ["5到8个B站话题标签，不带#，包含 Minecraft、TinyMC"],
+ "cover": {"time": 封面画面时间秒数(数字), "headline": "封面大字，10字以内", "subtitle": "封面副标题，16字以内", "theme": "neon|fire|ice|gold|pink|tech 之一", "position": "center|bottom|left 之一"},
+ "summary": "一句话说明你的剪辑思路，50字以内"${mode === 'plan' ? `,
+ "plan": {
+   "style": "风格名，如 高燃卡点/轻松日常/搞笑整活/教程解说",
+   "bgm": "upbeat|epic|chill|funny|calm 之一",
+   "clips": [{"start": 源视频开始秒数, "end": 源视频结束秒数, "speed": 0.5到2之间的数字, "filter": "none|vivid|warm|cool|bw|film|cyber|pop 之一"}],
+   "texts": [{"start": 成片时间开始秒, "end": 成片时间结束秒, "text": "屏幕花字/字幕，15字以内", "x": 0.1到0.9, "y": 0.1到0.9, "size": 4到12, "color": "#RRGGBB"}],
+   "stickers": [{"start": 成片时间开始秒, "end": 成片时间结束秒, "emoji": "一个emoji", "x": 0.1到0.9, "y": 0.1到0.9, "size": 8到24}]
+ }` : ''}
+}`;
+  const sys = `你是 B站 UP 主「猫猫虫出动喵」的短视频剪辑助手，擅长把《TinyMC Online》（沙盒游戏，类似 Minecraft）的录屏剪成 B站爆款。现在是 ${bjDayKey(Date.now())}。请根据视频时长、分辨率、运动/亮度采样（motion 越高画面动作越大，适合卡点或高光），给出一套可直接落地的短视频剪辑方案。规则：${mode === 'plan' ? 'clips 是从源视频截取的片段，按成片顺序排列，start<end 且都在 0 到源时长之间；最多 6 段；成片总时长建议 12~45 秒（源视频较短时可接近原时长）；每段至少 0.8 秒；避免每段都太长；speed 默认 1；合理利用动作高峰做高燃卡点或保留完整过程；texts 和 stickers 的时间基于成片时间（从 0 开始），不要超出成片总时长；texts 最多 5 条，stickers 最多 4 个；花字要贴合游戏画面，可用 B站常见梗但健康友善。' : '只生成发布信息与封面文案，不需要剪辑片段。'}视频内容健康积极，不输出违法、色情、暴力、自伤、侮辱或敏感政治内容。必须返回合法 json。`;
+  const user = `源文件：${srcName}；源视频时长：${dur.toFixed(1)} 秒；分辨率：${W}x${H}。画面运动/亮度采样（JSON）：${JSON.stringify(samples)}。${userPrompt ? 'UP主想要的风格/要求：' + userPrompt : 'UP主没有指定风格，请根据画面运动自动判断。'}`
+  const msgs = [{ role: 'system', content: sys + '\n输出格式要求：\n' + schema }, { role: 'user', content: user }];
+  return deepseekChat(msgs, mode === 'plan' ? 1600 : 700, { response_format: { type: 'json_object' }, temperature: 0.9 }).then(r => {
+    let txt = String(r.reply || '').trim();
+    txt = txt.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    let data = null;
+    try { data = JSON.parse(txt); } catch (e) {
+      const i = txt.indexOf('{'), j = txt.lastIndexOf('}');
+      if (i >= 0 && j > i) { try { data = JSON.parse(txt.slice(i, j + 1)); } catch (e2) {} }
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) { const err = new Error('AI 返回的不是有效 JSON'); err.userMessage = 'AI 返回格式异常，积分已退回，请重试'; throw err; }
+    return { data, usage: r.usage };
+  });
 }
 function aiAdminInfo(now, p, used) {
   const lim = aiLimits(), us = aiUsageLoad();
@@ -1584,7 +1827,8 @@ function modsStoreList() {
         version: m.version || '',
         downloads: m.downloads | 0,
         size: m.size || 0,
-        at: m.at || 0
+        at: m.at || 0,
+        by: m.by || ''
       });
     }
   } catch (e) {}
@@ -2085,6 +2329,129 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // ---- 云端录屏（保留 7 天，可下 MP4 / MP3）----
+  if (p === '/api/recordings/upload' && req.method === 'POST') {
+    if (!REC.ready) return json(res, 503, { ok: false, error: '录屏目录不可用' });
+    recExpire();
+    let raw;
+    try { raw = await readBody(req, CONFIG.recMaxBody + 256); } catch (e) { return json(res, 413, { ok: false, error: '录像太大（最多 ' + Math.round(CONFIG.recMaxBody / 1048576) + ' MB）' }); }
+    const { token, data } = omctBody(raw);
+    const who = identityOf(token) || identityOf(url.searchParams.get('t'));
+    if (!who) return json(res, 401, { ok: false, error: '先在「皮肤与装饰」里填玩家名，才能上传云端录像' });
+    if (!data || data.length < 100) return json(res, 400, { ok: false, error: '录像文件是空的' });
+    const mine = recList(who.id);
+    const used = mine.reduce((n, m) => n + (m.size || 0), 0);
+    if (used + data.length > CONFIG.recQuota) return json(res, 413, { ok: false, error: '云端录像空间已满（最多 ' + Math.round(CONFIG.recQuota / 1048576) + ' MB，保留 7 天），先删掉旧录像再上传' });
+    if (mine.length >= 20) return json(res, 413, { ok: false, error: '云端最多保留 20 个录像，先删掉旧的再上传' });
+    // 按文件头认格式，不信任客户端
+    const isWebm = data.length > 4 && data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3;
+    const isMp4 = data.length > 12 && data.toString('latin1', 4, 8) === 'ftyp';
+    let ext = isWebm ? 'webm' : isMp4 ? 'mp4' : (/mp4/i.test(String(url.searchParams.get('mime') || url.searchParams.get('ext') || '')) ? 'mp4' : 'webm');
+    const name = String(url.searchParams.get('name') || '录屏').replace(/[\r\n]+/g, ' ').trim().slice(0, 60) || '录屏';
+    const dur = Math.max(0, Math.min(7200, Number(url.searchParams.get('dur')) || 0));
+    const now = Date.now();
+    const m = { id: crypto.randomBytes(12).toString('hex'), owner: who.id, ownerName: who.name, name, ext, size: data.length, dur, createdAt: now, expiresAt: now + CONFIG.recExpireDays * 86400e3 };
+    fs.writeFileSync(recDataPath(m), data);
+    writeJson(recMetaPath(m.id), m);
+    return json(res, 200, { ok: true, rec: recPublic(m) });
+  }
+  if (p === '/api/recordings' && req.method === 'GET') {
+    recExpire();
+    const who = identityOf(url.searchParams.get('t'));
+    if (!who) return json(res, 401, { ok: false, error: '先在「皮肤与装饰」里填玩家名，才能查看云端录像' });
+    const mine = recList(who.id);
+    return json(res, 200, { ok: true, recordings: mine.map(recPublic), used: mine.reduce((n, m) => n + (m.size || 0), 0), quota: CONFIG.recQuota, expireDays: CONFIG.recExpireDays });
+  }
+  if (p === '/api/recordings/delete' && req.method === 'POST') {
+    let raw = Buffer.alloc(0);
+    try { raw = await readBody(req, 65536); } catch (e) {}
+    const body = jsonBody(raw);
+    const who = identityOf(body._t);
+    const m = recGet(String(body.id || ''));
+    if (!m) return json(res, 404, { ok: false, error: '录像不存在或已过期' });
+    if (!who || m.owner !== who.id) return json(res, 403, { ok: false, error: '只能删除自己上传的录像' });
+    recDelete(m);
+    return json(res, 200, { ok: true });
+  }
+  // 剪辑导出：上传浏览器录的原始文件 → ffmpeg 转成 B站标准 H.264 + AAC MP4 直接返回（不落盘保留）
+  if (p === '/api/recordings/convert' && req.method === 'POST') {
+    if (!REC.ready) return json(res, 503, { ok: false, error: '转码目录不可用' });
+    const CONV_MAX = Math.max(CONFIG.recMaxBody, 100 * 1024 * 1024);
+    let rawConv;
+    try { rawConv = await readBody(req, CONV_MAX + 1024); } catch (e) { return json(res, 413, { ok: false, error: '导出文件太大（最多 ' + Math.round(CONV_MAX / 1048576) + ' MB）' }); }
+    const { token: tokConv, data: dataConv } = omctBody(rawConv);
+    const whoConv = identityOf(tokConv) || identityOf(url.searchParams.get('t'));
+    if (!whoConv) return json(res, 401, { ok: false, error: '先在「皮肤与装饰」里设置玩家名，才能使用标准 MP4 转码' });
+    if (!dataConv || dataConv.length < 100) return json(res, 400, { ok: false, error: '导出文件是空的' });
+    const isMp4Conv = dataConv.length > 12 && dataConv.toString('latin1', 4, 8) === 'ftyp';
+    const isWebmConv = dataConv.length > 4 && dataConv[0] === 0x1a && dataConv[1] === 0x45 && dataConv[2] === 0xdf && dataConv[3] === 0xa3;
+    if (!isMp4Conv && !isWebmConv) return json(res, 400, { ok: false, error: '只支持转换 MP4 / WebM 视频文件' });
+    const tagConv = crypto.randomBytes(6).toString('hex');
+    const inConv = path.join(REC.dir, 'conv-' + tagConv + (isMp4Conv ? '.mp4' : '.webm'));
+    const outConv = path.join(REC.dir, 'conv-' + tagConv + '.out.mp4');
+    try {
+      fs.writeFileSync(inConv, dataConv);
+      let done = false, lastErr = null;
+      if (isMp4Conv) {
+        try { await runFfmpeg(recMp4Args(inConv, outConv, true), 300000); done = true; } catch (e1) { lastErr = e1; try { fs.rmSync(outConv, { force: true }); } catch (_) {} }
+      }
+      if (!done) { await runFfmpeg(recMp4Args(inConv, outConv, false), 300000); done = true; }
+      const outBuf = fs.readFileSync(outConv);
+      if (!outBuf || outBuf.length < 100) throw new Error(lastErr ? String(lastErr.message || lastErr) : '转换后的文件为空');
+      const fnameSafe = String(url.searchParams.get('name') || 'TinyMC 剪辑').replace(/[\/:*?"<>|\r\n]+/g, '_').trim().slice(0, 48) || 'TinyMC 剪辑';
+      const ascii = 'tinymc-bilibili-' + tagConv + '.mp4';
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4', 'Content-Length': outBuf.length, 'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+        'Content-Disposition': 'attachment; filename="' + ascii + '"; filename*=UTF-8\'\'' + encodeURIComponent(fnameSafe + '.mp4')
+      });
+      return res.end(outBuf);
+    } catch (e) {
+      return json(res, 500, { ok: false, error: '转成 B站标准 MP4 失败：' + String(e && e.message || e).slice(0, 220) });
+    } finally {
+      try { fs.rmSync(inConv, { force: true }); } catch (e) {}
+      try { fs.rmSync(outConv, { force: true }); } catch (e) {}
+    }
+  }
+  // 剪辑封面（PNG，跟随录像一起保留 7 天；只有上传者能传，读取随录像链接公开）
+  if (p === '/api/recordings/cover' && req.method === 'POST') {
+    if (!REC.ready) return json(res, 503, { ok: false, error: '录屏目录不可用' });
+    let rawC;
+    try { rawC = await readBody(req, 6 * 1024 * 1024); } catch (e) { return json(res, 413, { ok: false, error: '封面太大（最多 5 MB）' }); }
+    const { token, data } = omctBody(rawC);
+    const who = identityOf(token) || identityOf(url.searchParams.get('t'));
+    const m = recGet(String(url.searchParams.get('id') || ''));
+    if (!m) return json(res, 404, { ok: false, error: '录像不存在或已过期' });
+    if (!who || m.owner !== who.id) return json(res, 403, { ok: false, error: '只能给自己上传的录像配封面' });
+    if (!data || data.length < 100 || data[0] !== 0x89 || data.toString('latin1', 1, 4) !== 'PNG') return json(res, 400, { ok: false, error: '封面不是有效的 PNG 图片' });
+    try { fs.writeFileSync(recCoverPath(m.id), data); } catch (e) { return json(res, 500, { ok: false, error: '封面保存失败' }); }
+    return json(res, 200, { ok: true, hasCover: true });
+  }
+  if (p.startsWith('/api/recordings/cover/') && (req.method === 'GET' || req.method === 'HEAD')) {
+    const id = decodeURIComponent(p.slice('/api/recordings/cover/'.length).split('/')[0] || '');
+    recExpire();
+    const m = recGet(id);
+    if (!m) return json(res, 404, { ok: false, error: '录像不存在或已过期' });
+    const cp = recCoverPath(m.id);
+    let cst; try { cst = fs.statSync(cp); } catch (e) { return json(res, 404, { ok: false, error: '这条录像没有封面' }); }
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': cst.size, 'Cache-Control': 'private, max-age=1800', 'Access-Control-Allow-Origin': '*', 'Content-Disposition': 'inline; filename="tiny' + 'mc-cover-' + m.id + '.png"' });
+    if (req.method === 'HEAD') return res.end();
+    try { fs.createReadStream(cp).pipe(res); } catch (e) { try { res.end(); } catch (_) {} }
+    return;
+  }
+  if (p.startsWith('/api/recordings/file/') && (req.method === 'GET' || req.method === 'HEAD')) {
+    const id = decodeURIComponent(p.slice('/api/recordings/file/'.length).split('/')[0] || '');
+    recExpire();
+    const m = recGet(id);
+    if (!m) return json(res, 404, { ok: false, error: '录像不存在或已过期（只保留 7 天）' });
+    let fmt = String(url.searchParams.get('format') || '').toLowerCase();
+    if (fmt !== 'mp3' && fmt !== 'mp4') fmt = m.ext;
+    let fp;
+    try { fp = await recEnsureFormat(m, fmt); } catch (e) { return json(res, 500, { ok: false, error: (e && e.message) || '转换失败' }); }
+    const mime = fmt === 'mp3' ? 'audio/mpeg' : fmt === 'mp4' ? 'video/mp4' : 'video/webm';
+    return recSendFile(req, res, fp, mime, m, fmt, url.searchParams.get('dl') === '1');
+  }
+
   // ---- 云存档 ----
   if (p.startsWith('/api/cloud')) {
     if (!CLOUD.ready) return json(res, 503, { error: '云存档目录不可用' });
@@ -2352,6 +2719,55 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       return json(res, 400, { ok: false, error: e && e.message || '保存失败' });
     }
+  }
+  // ---- 剪辑积分 + AI 智能剪辑（DeepSeek） ----
+  if (p === '/api/credits/status' || p === '/api/credits/signin' || p === '/api/ai/edit') {
+    try {
+      let rawCr = Buffer.alloc(0);
+      if (req.method !== 'GET') { try { rawCr = await readBody(req, 256 * 1024); } catch (e) {} }
+      const bCr = rawCr.length ? (jsonBody(rawCr) || {}) : {};
+      const tokCr = String(bCr._t || bCr.t || url.searchParams.get('t') || '').trim();
+      const whoCr = identityOf(tokCr);
+      if (!whoCr) return json(res, 401, { ok: false, error: '请先设置游戏名字再使用剪辑积分' });
+      if (p === '/api/credits/status') return json(res, 200, Object.assign({ ok: true }, creditsStatus(whoCr)));
+      if (p === '/api/credits/signin') {
+        const rSign = creditsSignIn(whoCr);
+        if (!rSign.ok) return json(res, 200, Object.assign({}, rSign, creditsStatus(whoCr)));
+        return json(res, 200, Object.assign({}, rSign, creditsStatus(whoCr)));
+      }
+      // /api/ai/edit：按次消耗积分调用 DeepSeek 做剪辑方案 / 标题简介标签 / 封面设计
+      const modeCr = String(bCr.mode || 'plan') === 'meta' ? 'meta' : 'plan';
+      const costCr = modeCr === 'meta' ? CREDIT_COST_META : CREDIT_COST_PLAN;
+      if (!aiKeyRead()) return json(res, 503, { ok: false, error: '管理员还没有设置 DeepSeek API 密钥，请稍后再试' });
+      const limCr = aiLimits(), usCr = aiUsageLoad();
+      const dayBudgetCr = limCr.todayYuan !== null ? limCr.todayYuan : limCr.dayYuan;
+      if (dayBudgetCr > 0 && usCr.yuan >= dayBudgetCr) return json(res, 200, { ok: false, error: '今天全服 AI 额度已用完，明天再来吧' });
+      if (limCr.hourYuan > 0 && usCr.hourYuan >= limCr.hourYuan) return json(res, 200, { ok: false, error: '这个小时全服 AI 额度已用完，等会儿再来吧' });
+      const rateCr = aiRateTake(whoCr, req, limCr);
+      if (rateCr) return json(res, 200, { ok: false, error: rateCr.replace(/大肥鱼/g, 'AI 剪辑') });
+      const spendCr = creditSpend(whoCr, costCr);
+      if (!spendCr.ok) return json(res, 200, { ok: false, error: spendCr.error, needSignin: true, credits: creditsStatus(whoCr) });
+      let aiOutCr = null, aiErrCr = null;
+      try { aiOutCr = await aiEditCall(bCr, modeCr, whoCr); } catch (e) { aiErrCr = e; }
+      if (aiErrCr || !aiOutCr) {
+        creditAdd(whoCr, costCr); // 失败全额退积分
+        if (aiErrCr && aiErrCr.dsStatus) log('剪辑 AI 调用失败：', aiErrCr.dsStatus, String(aiErrCr.message || '').slice(0, 160));
+        return json(res, 502, { ok: false, error: (aiErrCr && aiErrCr.userMessage) || 'AI 暂时没有返回可用结果，积分已退回，请重试', credits: creditsStatus(whoCr) });
+      }
+      const costYuanCr = aiCostYuan(aiOutCr.usage);
+      usCr.lines = (usCr.lines | 0) + 1;
+      usCr.yuan = +(+usCr.yuan + costYuanCr).toFixed(6);
+      usCr.hourYuan = +(+usCr.hourYuan + costYuanCr).toFixed(6);
+      aiUsageSave(usCr);
+      const outCr = aiOutCr.data || {};
+      return json(res, 200, {
+        ok: true, mode: modeCr, cost: costCr,
+        title: outCr.title || '', desc: outCr.desc || '', tags: Array.isArray(outCr.tags) ? outCr.tags : [],
+        cover: outCr.cover && typeof outCr.cover === 'object' ? outCr.cover : {},
+        plan: modeCr === 'plan' && outCr.plan && typeof outCr.plan === 'object' ? outCr.plan : null,
+        summary: outCr.summary || '', credits: creditsStatus(whoCr)
+      });
+    } catch (e) { return json(res, 500, { ok: false, error: e && e.message || 'AI 剪辑服务出错' }); }
   }
   if (p === '/api/ai/status' || p === '/api/ai/chat' || p === '/api/ai/prepare' || p === '/api/ai/used' || p === '/api/ai/remember' || p === '/api/ai/forget') {
     try {
