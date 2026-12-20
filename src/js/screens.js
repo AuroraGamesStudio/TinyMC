@@ -158,19 +158,23 @@ class LoadingScreen extends MenuScreen {
   }
   // ---- shared loading look (also used by the HTML boot loader in index.html) ----
   drawBackdrop(c, W, H) {
-    const g = c.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#1a4264');
-    g.addColorStop(0.48, '#0b1729');
-    g.addColorStop(1, '#05080e');
-    c.fillStyle = g;
+    c.fillStyle = '#05080e';
     c.fillRect(0, 0, W, H);
     try {
-      const r = c.createRadialGradient(W * 0.5, 0, 0, W * 0.5, 0, Math.max(W, H) * 0.8);
-      r.addColorStop(0, 'rgba(77,208,225,0.12)');
-      r.addColorStop(1, 'rgba(77,208,225,0)');
+      const r = c.createRadialGradient(W * 0.5, -H * 0.18, 0, W * 0.5, -H * 0.18, Math.max(W * 0.92, H * 1.15));
+      r.addColorStop(0, '#1a4264');
+      r.addColorStop(0.48, '#0b1729');
+      r.addColorStop(1, '#05080e');
       c.fillStyle = r;
       c.fillRect(0, 0, W, H);
-    } catch (e) {}
+    } catch (e) {
+      const g = c.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#1a4264');
+      g.addColorStop(0.48, '#0b1729');
+      g.addColorStop(1, '#05080e');
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+    }
     const step = 26;
     c.strokeStyle = 'rgba(77,208,225,0.055)';
     c.lineWidth = 1;
