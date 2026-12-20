@@ -1541,6 +1541,18 @@ const server = http.createServer(async (req, res) => {
     return catLocalApi(req, res, url, b);
   }
   if (url.pathname === '/catfight-api' || url.pathname.startsWith('/catfight-api/')) return catProxyHttp(req, res, url);
+  // 好友/聊天/大厅（maomao-p2p，本机 8790）：现在同走 /tinymc 的 Pages Function 入口
+  if (url.pathname.startsWith('/api/friends') || url.pathname.startsWith('/api/chat') || url.pathname.startsWith('/api/lobby')) {
+    const headers = Object.assign({}, req.headers, { host: '127.0.0.1:8790' });
+    delete headers['cf-connecting-ip']; delete headers['cf-ray']; delete headers['cf-visitor'];
+    const up = http.request({ host: '127.0.0.1', port: 8790, path: url.pathname + (url.search || ''), method: req.method, headers }, r => {
+      res.writeHead(r.statusCode || 502, Object.assign({}, r.headers, { 'access-control-allow-origin': '*' }));
+      r.pipe(res);
+    });
+    up.on('error', e => { try { if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' }); res.end(JSON.stringify({ error: '好友服务暂时不可用：' + (e.code || e.message || e) })); } catch (e2) {} });
+    req.pipe(up);
+    return;
+  }
   if (req.method === 'OPTIONS') {
     cors(res);
     res.writeHead(204);

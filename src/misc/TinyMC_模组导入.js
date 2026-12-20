@@ -592,13 +592,13 @@
 })();
 
 // ===========================================================================
-// 好友系统 UI —— 沿用「猫猫激战」的好友服务器（api.catmeowgo.top 的 /api/friends/*、/api/chat/*）
+// 好友系统 UI —— 沿用「猫猫激战」的好友服务器（catmeowgo.top/tinymc 的 /api/friends/*、/api/chat/*）
 // 只给 TinyMC 客户端加界面：身份用离线账户的玩家名（openId = tinymc:<玩家名>，同一名字任何设备同一好友码）
 // ===========================================================================
 (function () {
   if (window.__TMC_FRIENDS__) return;
   window.__TMC_FRIENDS__ = true;
-  var BASE = 'https://api.catmeowgo.top';
+  var BASE = 'https://catmeowgo.top/tinymc';
 
   function identity() {
     var name = (typeof Account !== 'undefined' && Account.name) || 'Steve';
@@ -1106,7 +1106,7 @@
 (function () {
   if (window.__TMC_FEATURES3__) return;
   window.__TMC_FEATURES3__ = true;
-  var BASE = 'https://api.catmeowgo.top';
+  var BASE = 'https://catmeowgo.top/tinymc';
   function me() {
     var n = (typeof Account !== 'undefined' && Account.loggedIn && Account.name) || 'Steve';
     return { openId: 'tinymc:' + n, name: n };

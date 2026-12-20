@@ -1015,8 +1015,8 @@ const Toy = (() => {
       }
       return this.navigate(type, id);
     },
-    // 打开视频页：优先走 Toy SDK 的 navigate({type:'video', id:'BV...'})，
-    // App 内会拉起 B站 原生视频页，网页端由 SDK 自己跳转；不在 Toy 容器里时才退回 window.open。
+    // 打开视频页：B站 App 内用 Toy SDK 的 navigate 原生跳转；
+    // 电脑/手机网页端直接用当前页（顶层窗口）跳转，不再 window.open 新建标签页。
     async openVideo(bv) {
       const id = String(bv || THE_VIDEO).trim();
       const bvId = /^BV[0-9A-Za-z]{10}$/.test(id) ? id : (() => {
@@ -1026,14 +1026,27 @@ const Toy = (() => {
       if (!bvId) return false;
       const url = 'https://www.bilibili.com/video/' + bvId + '/';
       try { localStorage.setItem('mcjs-nav', JSON.stringify({ t: Date.now(), type: 'video', id: bvId })); } catch (e) {}
+      const app = /BiliApp|BiliHarmony/i.test(navigator.userAgent);
+      if (app) {
+        let t = null;
+        try { t = (typeof window !== 'undefined' && window.toy && typeof window.toy.navigate === 'function') ? window.toy : null; } catch (e) { t = null; }
+        try {
+          if (t) await t.navigate({ type: 'video', id: bvId });
+          else await this.navigate('video', bvId);
+          if (typeof Telemetry !== 'undefined' && Telemetry.event) Telemetry.event('nav_sdk', { type: 'video', id: bvId });
+          return true;
+        } catch (e) {
+          if (typeof Telemetry !== 'undefined' && Telemetry.event) Telemetry.event('nav_sdk_fail', { type: 'video', id: bvId, err: String((e && e.type) || e) });
+          throw e;
+        }
+      }
+      // 网页端：同标签页跳转（不调用会开新标签页的 window.open）
       try {
-        await this.navigate('video', bvId);
-        if (typeof Telemetry !== 'undefined' && Telemetry.event) Telemetry.event('nav_sdk', { type: 'video', id: bvId });
+        if (typeof Telemetry !== 'undefined' && Telemetry.event) Telemetry.event('nav_self', { type: 'video', id: bvId });
+        (window.top || window).location.href = url;
         return true;
       } catch (e) {
-        // 不在 Toy 页面 / SDK 不可用：退回原来的新窗口打开
-        if (typeof Telemetry !== 'undefined' && Telemetry.event) Telemetry.event('nav_fallback', { type: 'video', id: bvId, err: String((e && e.type) || e) });
-        return this.openUrl(url, 'video', bvId);
+        try { location.href = url; return true; } catch (e2) { return false; }
       }
     },
     // 新标签页打开任意地址（窗口被拦时退回当前页跳转）
