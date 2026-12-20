@@ -284,7 +284,7 @@ class LoadingScreen extends MenuScreen {
     const p = Math.max(0, Math.min(1, Number(g.loadProgress) || 0));
     const pct = Math.round(p * 100);
     const land = W >= H * 1.15;
-    const tip = this.fit(TIPS[Math.floor(now / 3600) % TIPS.length], land ? Math.min(220, W * 0.4) : W * 0.8);
+    const tip = TIPS[Math.floor(now / 3600) % TIPS.length];
     if (land) {
       const lx = Math.round(W * 0.26),
         ly = Math.round(H * 0.34);
@@ -315,8 +315,8 @@ class LoadingScreen extends MenuScreen {
       this.drawText(c, this.fit(msg, pw - 82), ix + 10, iy, '#D7F1F8', 1, 'left');
       this.drawText(c, pct + '%', bx + pw - 14, iy - 5, '#A8F0F8', 1.85, 'right');
       this.drawBar(c, ix, iy + 17, pw - 28, 6, p, now);
-      this.drawText(c, g.world ? `区块: ${g.world.chunks.size}` : '请稍候', ix, iy + 29, '#8fa6bb', 1, 'left');
-      this.drawText(c, tip, ix, iy + 45, '#8da6ba', 1, 'left');
+      this.drawText(c, g.world ? `区块: ${g.world.chunks.size}` : '请稍候', ix, iy + 28, '#8fa6bb', 1, 'left');
+      this.drawWrapped(c, tip, ix, iy + 43, pw - 28, '#8da6ba', 1, 2);
     } else {
       this.drawText(c, 'TinyMC', cx, H * 0.22, '#EFFCFF', 2.2, 'center');
       this.drawText(c, '网页里的 Minecraft', cx, H * 0.22 + 25, '#FFD24A', 1, 'center');
@@ -324,9 +324,31 @@ class LoadingScreen extends MenuScreen {
       this.drawText(c, pct + '%', cx, H * 0.42 + 14, '#A8F0F8', 1.5, 'center');
       const bw = Math.min(240, W * 0.72);
       this.drawBar(c, cx - bw / 2, H * 0.42 + 34, bw, 6, p, now);
-      this.drawText(c, tip, cx, H * 0.42 + 52, '#8da6ba', 0.9, 'center');
+      this.drawWrappedC(c, tip, cx, H * 0.42 + 52, W * 0.8, '#8da6ba', 1, 2);
     }
     this.drawText(c, '非官方 Minecraft 粉丝作品 · TinyMC', W - 12, H - 14, '#5f7890', 0.85, 'right');
+  }
+  wrapLines(str, maxW, maxLines) {
+    str = String(str);
+    const lines = [];
+    let cur = '';
+    for (const ch of str) {
+      if (cur && Font.width(cur + ch) > maxW) {
+        lines.push(cur);
+        cur = ch;
+        if (lines.length === maxLines) return lines;
+      } else cur += ch;
+    }
+    if (cur) lines.push(cur);
+    return lines.slice(0, maxLines);
+  }
+  drawWrapped(c, str, x, y, maxW, color, scale = 1, maxLines = 2) {
+    const lines = this.wrapLines(str, maxW / scale, maxLines);
+    lines.forEach((ln, i) => this.drawText(c, ln, x, y + i * 10 * scale, color, scale, 'left'));
+  }
+  drawWrappedC(c, str, cx, y, maxW, color, scale = 1, maxLines = 2) {
+    const lines = this.wrapLines(str, maxW / scale, maxLines);
+    lines.forEach((ln, i) => this.drawText(c, ln, cx, y + i * 10 * scale, color, scale, 'center'));
   }
 }
 
