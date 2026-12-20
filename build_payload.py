@@ -741,6 +741,11 @@ def main():
         print("修补 worldgen worker 的 __SRCS 键前缀（js/）")
     else:
         print("警告：没找到 worldgen worker 的源列表")
+    _dup_old = "if (!c) continue;\n    if (!window.__SRC_URLS[k]) window.__SRC_URLS[k] = URL.createObjectURL(new Blob([c], { type: 'text/javascript' }));"
+    _dup_new = "if (!c) continue;\n    if (k.indexOf('mods/') === 0 && window.__OFFLINE_MODS && k !== 'mods/tconstruct/data.js') continue;\n    if (!window.__SRC_URLS[k]) window.__SRC_URLS[k] = URL.createObjectURL(new Blob([c], { type: 'text/javascript' }));"
+    if _dup_old in new_html:
+        new_html = new_html.replace(_dup_old, _dup_new)
+        print("修补 worldgen worker：离线包内置模组数据去重（只导入一次合并脚本）")
 
     print(f"外壳品牌名替换: {old_replaced} 处（跳过 base64 内 {old_skipped} 处）")
     # 模板尾部「原版注入版」的小脚本把 RoomService.base 写死成旧官方服务器（xz.honghemc.cn:8443）：
