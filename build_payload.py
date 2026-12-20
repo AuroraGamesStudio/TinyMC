@@ -746,6 +746,17 @@ def main():
     if _dup_old in new_html:
         new_html = new_html.replace(_dup_old, _dup_new)
         print("修补 worldgen worker：离线包内置模组数据去重（只导入一次合并脚本）")
+    # worldgen worker 改成把所有模块源码拼成一个 blob（多个 blob URL 传 importScripts 在 Chromium 里会 NetworkError）
+    _a = "  var urls = [];\n"
+    _b = "    if (!window.__SRC_URLS[k]) window.__SRC_URLS[k] = URL.createObjectURL(new Blob([c], { type: 'text/javascript' }));\n    urls.push(window.__SRC_URLS[k]);"
+    _c = "  var src = 'importScripts(' + JSON.stringify(urls) + ');\\n' + window.__GENWORKER_TAIL;"
+    if _a in new_html and _b in new_html and _c in new_html:
+        new_html = new_html.replace(_a, "  var combined = '';\n", 1)
+        new_html = new_html.replace(_b, "    combined += c + '\\n;\\n';", 1)
+        new_html = new_html.replace(_c, "  var src = combined + '\\n' + window.__GENWORKER_TAIL;", 1)
+        print("修补 worldgen worker：合并所有模块为单个 blob")
+    else:
+        print("警告：worldgen worker 合并补丁未命中", _a in new_html, _b in new_html, _c in new_html)
 
     print(f"外壳品牌名替换: {old_replaced} 处（跳过 base64 内 {old_skipped} 处）")
     # 模板尾部「原版注入版」的小脚本把 RoomService.base 写死成旧官方服务器（xz.honghemc.cn:8443）：
