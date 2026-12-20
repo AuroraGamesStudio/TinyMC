@@ -728,20 +728,55 @@ class LoginScreen extends FormScreen {
   layout() {
     const u = this.game.ui, cx = u.w / 2, hy = Math.floor(u.h / 2);
     this.fields = {};
-    this.widgets = [{
-      x: cx - 132, y: hy + 18, w: 132, h: 22, gold: true,
-      label: '用识别码登录', onClick: () => this.useCode()
-    }, {
-      x: cx + 12, y: hy + 18, w: 120, h: 22,
-      label: '去通行证获取', onClick: () => this.openPass()
-    }, {
-      x: cx - 132, y: u.h - 30, w: 120, h: 18,
-      label: '返回', onClick: () => this.back()
-    }];
+    if (typeof PassBridge !== 'undefined' && PassBridge.active) {
+      // 在「TinyMC 通行证」Toy 的内嵌 iframe 里：直接一键读取通行证里已经授权好的 B站 账号
+      this.widgets = [{
+        x: cx - 132, y: hy + 18, w: 264, h: 22, gold: true,
+        label: '通行证一键登录（推荐）', onClick: () => this.passLogin()
+      }, {
+        x: cx - 132, y: hy + 44, w: 132, h: 20,
+        label: '用识别码登录', onClick: () => this.useCode()
+      }, {
+        x: cx + 12, y: hy + 44, w: 120, h: 20,
+        label: '打开通行证', onClick: () => this.openPass()
+      }, {
+        x: cx - 132, y: u.h - 30, w: 120, h: 18,
+        label: '返回', onClick: () => this.back()
+      }];
+    } else {
+      this.widgets = [{
+        x: cx - 132, y: hy + 18, w: 132, h: 22, gold: true,
+        label: '用识别码登录', onClick: () => this.useCode()
+      }, {
+        x: cx + 12, y: hy + 18, w: 120, h: 22,
+        label: '去通行证获取', onClick: () => this.openPass()
+      }, {
+        x: cx - 132, y: u.h - 30, w: 120, h: 18,
+        label: '返回', onClick: () => this.back()
+      }];
+    }
     this.addField('code', cx - 132, hy - 16, 264, '识别码（8 位，在 B站 Toy「TinyMC 通行证」里获取）', 12,
       v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12));
   }
+  passLogin() {
+    if (typeof PassBridge !== 'undefined' && PassBridge.active && PassBridge.requestLogin()) {
+      this.note = '正在通过通行证读取 B站 账号并登录…';
+      this.noteColor = '#FFD24A';
+      this.layout();
+      return;
+    }
+    this.note = '当前不在通行证内，请使用 8 位识别码登录';
+    this.noteColor = '#FF6060';
+    this.layout();
+  }
   openPass() {
+    if (typeof PassBridge !== 'undefined' && PassBridge.active) {
+      PassBridge.openPassPanel();
+      this.note = '已打开通行证面板：可查看识别码、完成三连 / 关注后点「重新检测并刷新」';
+      this.noteColor = '#FFD24A';
+      this.layout();
+      return;
+    }
     const url = window.TMC_PASS_TOY_URL || 'https://www.bilibili.com/toy/tinymc-pass/index.html';
     let w = null;
     try { w = window.open(url, '_blank', 'noopener'); } catch (e) { w = null; }
@@ -764,9 +799,15 @@ class LoginScreen extends FormScreen {
   }
   drawExtra(ui) {
     const u = this.note; this.note = ''; this.drawFields(ui); this.note = u;
-    Font.center(ui.ctx, '登录后用识别码里的 B站 昵称当玩家名，并自动同步关注/三连解锁', ui.w / 2, 40, '#FB7299');
-    Font.center(ui.ctx, '① 点「去通行证获取」→ B站 Toy「TinyMC 通行证」授权并复制 8 位识别码', ui.w / 2, 58, '#A0A0A0');
-    Font.center(ui.ctx, '② 回到这里粘贴识别码 → 点「用识别码登录」', ui.w / 2, 72, '#A0A0A0');
+    const embedded = typeof PassBridge !== 'undefined' && PassBridge.active;
+    Font.center(ui.ctx, '登录后用 B站 昵称当玩家名，并自动同步关注/三连解锁', ui.w / 2, 40, '#FB7299');
+    if (embedded) {
+      Font.center(ui.ctx, '① 点「通行证一键登录」：直接用通行证里已授权的 B站 账号登录', ui.w / 2, 58, '#A0A0A0');
+      Font.center(ui.ctx, '② 也可以把通行证里的 8 位识别码粘贴到上面登录', ui.w / 2, 72, '#A0A0A0');
+    } else {
+      Font.center(ui.ctx, '① 点「去通行证获取」→ B站 Toy「TinyMC 通行证」授权并复制 8 位识别码', ui.w / 2, 58, '#A0A0A0');
+      Font.center(ui.ctx, '② 回到这里粘贴识别码 → 点「用识别码登录」', ui.w / 2, 72, '#A0A0A0');
+    }
     if (this.note) Font.center(ui.ctx, fitText(this.note, ui.w - 12), ui.w / 2, ui.h - 48, this.noteColor || '#FFD24A');
   }
   back() {
@@ -789,14 +830,20 @@ class AccountScreen extends FormScreen {
       cx = u.w / 2,
       g = this.game;
     this.fields = {};
+    const embedded = typeof PassBridge !== 'undefined' && PassBridge.active;
     this.widgets = [{
       x: cx - 100,
       y: 84,
       w: 200,
       h: 20,
       gold: true,
-      label: '用识别码登录…',
-      onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new AccountScreen(g, this.parent)), () => g.ui.open(this)))
+      label: embedded ? 'B站一键登录 / 刷新通行证资料' : '用识别码登录…',
+      onClick: () => {
+        if (embedded && PassBridge.requestLogin()) {
+          this.msg = '正在通过通行证同步 B站 账号与解锁状态…';
+          this.layout();
+        } else g.ui.open(new LoginScreen(g, () => g.ui.open(new AccountScreen(g, this.parent)), () => g.ui.open(this)));
+      }
     }, {
       x: cx - 100,
       y: 110,
@@ -857,6 +904,10 @@ class AccountScreen extends FormScreen {
       Font.center(ui.ctx, '点「用识别码登录…」，粘贴从「TinyMC 识别码」Toy 复制的识别码', ui.w / 2, 62, '#A0A0A0');
     }
     if (this.msg) Font.center(ui.ctx, String(this.msg).slice(0, 48), ui.w / 2, 192, '#E8B830');
+    if (typeof PassBridge !== 'undefined' && PassBridge.active) {
+      const ps = PassBridge.statusText();
+      if (ps) Font.center(ui.ctx, fitText(ps, ui.w - 12), ui.w / 2, 75, '#9fe3ee');
+    }
   }
   back() {
     if (this.game.ui.hideInput) this.game.ui.hideInput();
@@ -880,6 +931,8 @@ class UnlockScreen extends MenuScreen {
     this.went = null;
     Account.loadGate().then(() => { if (this.game.ui.screen === this) this.layout(); });
     setTimeout(() => { if (this.game.ui.screen === this && Account.loggedIn) this.check(true); }, 120);
+    // 在通行证内嵌 iframe 里：打开解锁页时顺便请通行证重新向 Toy SDK 核对一次关注 / 三连状态
+    if (typeof PassBridge !== 'undefined' && PassBridge.active) setTimeout(() => { try { PassBridge.requestRefresh('unlock-screen'); } catch (e) {} }, 200);
     this.onBack = () => {
       if (document.visibilityState === 'visible' && this.went && this.game.ui.screen === this) {
         this.went = null;
@@ -933,7 +986,7 @@ class UnlockScreen extends MenuScreen {
       if (k.done || !k.on) continue;
       this.widgets.push({
         x: k.x + 10, y: k.y + k.h - 28, w: k.w - 20, h: 20, gold: true,
-        label: '去通行证完成',
+        label: (typeof PassBridge !== 'undefined' && PassBridge.active) ? '打开通行证完成' : '去通行证完成',
         tip: ['打开 B站 Toy「TinyMC 通行证」，在里面点「打开视频去三连」或「关注 UP 主」'],
         onClick: () => this.go(k.kind)
       });
@@ -944,7 +997,10 @@ class UnlockScreen extends MenuScreen {
       gold: canStart,
       label: canStart ? '开始联机' : (Account.checking ? '正在检查…' : (Account.loggedIn ? '刷新解锁状态' : '去识别码登录')),
       enabled: !Account.checking,
-      onClick: () => canStart ? this.start() : (Account.loggedIn ? this.check(false) : this.toLogin())
+      onClick: () => {
+        if (typeof PassBridge !== 'undefined' && PassBridge.active) { try { PassBridge.requestRefresh('unlock-manual'); } catch (e) {} }
+        return canStart ? this.start() : (Account.loggedIn ? this.check(false) : this.toLogin());
+      }
     }, {
       x: cx + 2, y: 196, w: 98, h: 20,
       label: '返回',
@@ -962,6 +1018,11 @@ class UnlockScreen extends MenuScreen {
   }
   async go(kind) {
     this.went = kind;
+    if (typeof PassBridge !== 'undefined' && PassBridge.active) {
+      PassBridge.openPassPanel();
+      this.say('已打开通行证面板：在里面完成关注 / 三连后，状态会自动同步回来', false);
+      return;
+    }
     const url = window.TMC_PASS_TOY_URL || 'https://www.bilibili.com/toy/tinymc-pass/index.html';
     let w = null;
     try { w = window.open(url, '_blank', 'noopener'); } catch (e) { w = null; }
@@ -1068,3 +1129,244 @@ class UnlockSparks { static draw() {} }
     if (typeof Account !== 'undefined' && Date.now() - (Account.lastCheck || 0) > 8000) run(true);
   });
 })();
+
+// ---------------------------------------------------------------------------
+// 「TinyMC 通行证」内嵌 iframe 桥接（postMessage）
+// 通行证父页面持有 B站 Toy SDK，负责读取昵称 / 关注 / 点赞 / 投币 / 收藏 / 充电 / 安全区，
+// 并通过这里实时同步给内嵌的 TinyMC Online；也支持在游戏里点「B站一键登录」。
+// 普通网页或直接打开 TinyMC Online Toy 时 PassBridge.active 保持 false，完全不介入。
+// ---------------------------------------------------------------------------
+const PassBridge = {
+  candidate: false,
+  active: false,
+  state: null,
+  auth: null,
+  safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+  container: null,
+  loginPending: false,
+  _lastReq: 0,
+
+  init() {
+    const inFrame = window.parent !== window;
+    const passFlag = /[?&]pass=1(?:&|$)/.test(location.search);
+    if (!inFrame && !passFlag) return;
+    this.candidate = true;
+    this.active = passFlag;
+    window.addEventListener('message', (e) => { try { this.onMessage(e); } catch (err) {} });
+    const announce = () => { try { this.post({ type: 'ready', pass: passFlag }); } catch (e) {} };
+    announce();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', announce);
+    window.addEventListener('load', announce);
+  },
+  post(msg) {
+    try {
+      const o = Object.assign({ ns: 'tmc-pass', v: 1 }, msg || {});
+      const origin = (location.origin && location.origin !== 'null') ? location.origin : '*';
+      if (window.parent && window.parent !== window) window.parent.postMessage(o, origin);
+    } catch (e) {}
+  },
+  game() {
+    try { return (typeof game !== 'undefined' && game) ? game : (window.game || null); } catch (e) { return window.game || null; }
+  },
+  onMessage(e) {
+    if (!e || e.source !== window.parent) return;
+    const d = e.data;
+    if (!d || d.ns !== 'tmc-pass') return;
+    if (!this.active) {
+      this.active = true;
+      try { window.dispatchEvent(new CustomEvent('tmc-pass-bridge')); } catch (x) {}
+      this.post({ type: 'ready', pass: true });
+      this.refreshScreen();
+    }
+    if (d.type === 'safe-area') this.applySafeArea(d);
+    else if (d.type === 'state') this.applyState(d);
+    else if (d.type === 'login') this.applyLogin(d.auth || (d.state && d.state.auth) || d);
+    else if (d.type === 'toast') {
+      const g = this.game();
+      if (g && g.ui && g.ui.toast) g.ui.toast(String(d.title || 'TinyMC 通行证'), String(d.text || ''));
+    } else if (d.type === 'ping') this.post({ type: 'ready', pass: true });
+  },
+  // B站 Toy 新版详情页的悬浮胶囊 / 底部互动条由通行证父页面按 SDK safeArea 给 iframe 留出来；
+  // 这里记录安全区（并兼容宿主没有替 iframe 留边时，把安全区计入 HUD / 触控布局的 Stage.inset）
+  applySafeArea(d) {
+    const s = (d && (d.safeArea || (d.container && d.container.safeArea))) || {};
+    const n = (v) => Math.max(0, Number(v) || 0);
+    this.safeArea = { top: n(s.top), right: n(s.right), bottom: n(s.bottom), left: n(s.left) };
+    if (d && d.container) this.container = d.container;
+    window.TMCPassSafeArea = this.safeArea;
+    if (d && d.hostInset === false) {
+      // 宿主没有在 iframe 外层留安全区：通过 Stage.inset 让 HUD / 触控按钮避开胶囊（菜单画布由宿主/浏览器视口决定）
+      if (typeof Stage !== 'undefined' && Stage && Stage.inset) {
+        Stage.inset = Object.assign({ top: 0, right: 0, bottom: 0, left: 0 }, this.safeArea);
+        try { Stage.sync(true); } catch (e) {}
+      }
+    }
+  },
+  applyState(d) {
+    const st = (d && d.state) || d || {};
+    this.state = st;
+    if (d && d.safeArea) this.applySafeArea(d);
+    const a = st.auth || (d && d.auth);
+    if (a) {
+      this.auth = a;
+      if (this.loginPending || this.sameAccount(a)) {
+        const info = this.applyAuthData(a, this.loginPending);
+        if (this.loginPending) {
+          this.loginPending = false;
+          this.afterLoginUI();
+          const g = this.game();
+          if (g && g.ui && g.ui.toast) g.ui.toast('B站 一键登录成功', '欢迎，' + ((a.nickname || a.name || Account.name)) + ' · 通行证状态已同步');
+          this.post({ type: 'status', loggedIn: true, name: Account.name });
+        } else if (info.changed) this.afterStatusUpdate(info);
+      }
+    }
+    this.refreshScreen();
+  },
+  sameAccount(a) {
+    if (!a) return false;
+    const b = Account.data && Account.data.bili;
+    if (!b) return false;
+    const bc = String(b.code || '').toUpperCase();
+    if (a.code && bc && String(a.code).toUpperCase() === bc) return true;
+    if (a.openId && b.openId && String(a.openId) === String(b.openId)) return true;
+    if (a.token && Account.data && Account.data.tokenName === a.token) return true;
+    return false;
+  },
+  // 把通行证父页面从服务器拿到的权威状态写进本机 Account（不改玩家本地存档/皮肤）
+  applyAuthData(a, updateProfile) {
+    const before = {
+      like: !!Account.unlocks.like, coin: !!Account.unlocks.coin, fav: !!Account.unlocks.fav,
+      follow: !!Account.unlocks.follow, triple: Account.tripleOk(), charge: !!(Account.data && Account.data.charge),
+      name: Account.name, admin: Account.isAdmin
+    };
+    if (updateProfile) {
+      Account.useBiliProfile({
+        nickname: a.nickname || a.name || '',
+        toyOpenId: a.openId || (Account.data && Account.data.bili && Account.data.bili.openId) || '',
+        tokenName: a.token || '',
+        avatar: a.avatar || '',
+        code: a.code || ''
+      });
+    }
+    const code = String(a.code || '').toUpperCase();
+    if (/^[A-Z0-9]{8}$/.test(code) && Account.data) {
+      if (!Account.data.bili) Account.data.bili = {};
+      Account.data.bili.code = code;
+    }
+    if (Account.data && Account.data.bili && a.avatar) Account.data.bili.avatar = String(a.avatar);
+    const status = {
+      name: a.name || a.nickname || Account.name,
+      avatar: a.avatar || '',
+      openId: a.openId || '',
+      unlocks: a.unlocks || {},
+      charge: !!a.charge
+    };
+    if (typeof a.admin === 'boolean') status.admin = a.admin;
+    Account.applyServerStatus(status);
+    if (a.admin === true && Account.data) { Account.data.admin = true; Account.data.super = true; }
+    Account.save();
+    const after = {
+      like: !!Account.unlocks.like, coin: !!Account.unlocks.coin, fav: !!Account.unlocks.fav,
+      follow: !!Account.unlocks.follow, triple: Account.tripleOk(), charge: !!(Account.data && Account.data.charge),
+      name: Account.name, admin: Account.isAdmin
+    };
+    const got = [], lost = [];
+    const names = { like: '点赞', coin: '投币', fav: '收藏', follow: '关注', triple: '三连', charge: '充电' };
+    for (const k of ['follow', 'like', 'coin', 'fav', 'triple', 'charge']) {
+      if (!before[k] && after[k]) got.push(names[k]);
+      if (before[k] && !after[k]) lost.push(names[k]);
+    }
+    const changed = got.length > 0 || lost.length > 0 || before.name !== after.name || before.admin !== after.admin;
+    return { got, lost, changed };
+  },
+  applyLogin(auth) {
+    if (!auth || !auth.code || !(auth.name || auth.nickname)) return false;
+    try {
+      const wasSame = this.sameAccount(auth);
+      const info = this.applyAuthData(auth, true);
+      this.auth = auth;
+      this.loginPending = false;
+      this.afterLoginUI();
+      const g = this.game();
+      const nick = (Account.data && Account.data.bili && Account.data.bili.nickname) || auth.nickname || auth.name || Account.name;
+      if (g && g.ui && g.ui.toast && !wasSame) {
+        g.ui.toast('B站 一键登录成功', '欢迎，' + nick + ' · 关注/三连/充电状态已同步');
+      } else if (g && g.ui && g.ui.toast && info.changed) {
+        g.ui.toast('通行证状态已同步', info.got.length ? ('新解锁：' + info.got.join('、')) : 'B站 状态已更新');
+      }
+      this.post({ type: 'status', loggedIn: true, name: Account.name, nickname: nick });
+      return true;
+    } catch (e) {
+      const g = this.game();
+      if (g && g.ui && g.ui.toast) g.ui.toast('一键登录失败', String((e && e.message) || e || '未知错误'));
+      return false;
+    }
+  },
+  afterLoginUI() {
+    const g = this.game();
+    if (!g || !g.ui) return;
+    const scr = g.ui.screen;
+    if (typeof LoginScreen !== 'undefined' && scr instanceof LoginScreen) {
+      if (g.ui.hideInput) g.ui.hideInput();
+      const then = scr.then;
+      scr.then = null;
+      if (then) { try { then(); } catch (e) {} }
+      else g.ui.open(new TitleScreen(g));
+      return;
+    }
+    if (typeof AccountScreen !== 'undefined' && scr instanceof AccountScreen) {
+      g.ui.open(new AccountScreen(g, scr.parent));
+      return;
+    }
+    if (typeof UnlockScreen !== 'undefined' && scr instanceof UnlockScreen) {
+      try { scr.layout(); } catch (e) {}
+      return;
+    }
+    if (scr && scr.layout) { try { scr.layout(); } catch (e) {} }
+  },
+  afterStatusUpdate(info) {
+    const g = this.game();
+    if (g && g.ui && g.ui.toast && info.got.length) {
+      g.ui.toast('通行证状态已同步', '新解锁：' + info.got.join('、'));
+    }
+    this.refreshScreen();
+  },
+  refreshScreen() {
+    const g = this.game();
+    if (!g || !g.ui || !g.ui.screen || !g.ui.screen.layout) return;
+    try { g.ui.screen.layout(); } catch (e) {}
+  },
+  requestLogin() {
+    if (!this.active) return false;
+    this.loginPending = true;
+    this.post({ type: 'login-request', reason: 'tmc-ui' });
+    const g = this.game();
+    if (g && g.ui && g.ui.toast) g.ui.toast('正在通过通行证一键登录…', '读取 B站 账号与关注/三连状态');
+    return true;
+  },
+  requestRefresh(reason) {
+    if (!this.active) return false;
+    const now = Date.now();
+    if (now - this._lastReq < 1500) return false;
+    this._lastReq = now;
+    this.post({ type: 'refresh', reason: String(reason || '') });
+    return true;
+  },
+  openPassPanel() {
+    if (!this.active) return false;
+    this.post({ type: 'open-pass' });
+    return true;
+  },
+  statusText() {
+    if (!this.active) return '';
+    const a = this.auth || (this.state && this.state.auth);
+    if (!a) return '通行证：正在检测 B站 状态…';
+    const u = a.unlocks || {};
+    const mark = (b) => (b ? '✓' : '✗');
+    let s = '通行证：赞' + mark(u.like) + ' 币' + mark(u.coin) + ' 藏' + mark(u.fav) + ' 关注' + mark(u.follow);
+    if (a.charge) s += ' 充电✓';
+    return s;
+  }
+};
+window.TMCPassBridge = PassBridge;
+try { PassBridge.init(); } catch (e) {}

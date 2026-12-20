@@ -432,6 +432,7 @@ class TitleScreen extends MenuScreen {
     } : null].filter(Boolean);
     // the account (top left) and, until everything is unlocked, the way to unlock it (top right)
     const bili = Account.data && Account.data.bili;
+    const embeddedPass = typeof PassBridge !== 'undefined' && PassBridge.active;
     if (Account.loggedIn && bili) this.widgets.push({
       x: 4,
       y: 4,
@@ -440,7 +441,29 @@ class TitleScreen extends MenuScreen {
       label: fitText(bili.nickname || Account.name, 110),
       tip: ['账号：B站 授权昵称（不能自己改名）'],
       onClick: () => g.ui.open(new AccountScreen(g, this))
-    });else this.widgets.push({
+    });else if (embeddedPass) {
+      // 内嵌在「TinyMC 通行证」里：左侧直接一键用通行证里的 B站 账号登录；旁边仍保留识别码登录入口
+      this.widgets.push({
+        x: 4,
+        y: 4,
+        w: 104,
+        h: 18,
+        gold: true,
+        label: 'B站一键登录',
+        tip: ['用通行证里已授权的 B站 账号一键登录，并同步关注 / 三连 / 充电状态'],
+        onClick: () => {
+          if (typeof PassBridge === 'undefined' || !PassBridge.requestLogin()) g.ui.open(new LoginScreen(g, () => g.ui.open(new TitleScreen(g))));
+        }
+      }, {
+        x: 112,
+        y: 4,
+        w: 74,
+        h: 18,
+        label: '识别码登录',
+        tip: ['粘贴「TinyMC 识别码」Toy / 通行证里生成的识别码登录'],
+        onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new TitleScreen(g))))
+      });
+    } else this.widgets.push({
       x: 4,
       y: 4,
       w: 96,
@@ -494,6 +517,19 @@ class TitleScreen extends MenuScreen {
     // (the fan-work line, 11-13: shortened when it would meet the left one on a narrow screen, else a row higher)
     const left = 'TinyMC · 网页里的 Minecraft';
     Font.draw(c, left, 2, ui.h - 10, '#FFFFFF');
+    // 内嵌在通行证里：实时显示通行证同步过来的 B站 互动状态（赞 / 币 / 藏 / 关注 / 充电）
+    if (typeof PassBridge !== 'undefined' && PassBridge.active) {
+      const ps = PassBridge.statusText();
+      if (ps) {
+        const py = ui.h - 22;
+        const px = Math.max(2, ui.w - Font.width(ps) - 2);
+        c.globalAlpha = 0.55;
+        c.fillStyle = '#05080e';
+        c.fillRect(px - 3, py - 2, Font.width(ps) + 6, 11);
+        c.globalAlpha = 1;
+        Font.draw(c, ps, px, py, '#9fe3ee');
+      }
+    }
 
   }
 }
