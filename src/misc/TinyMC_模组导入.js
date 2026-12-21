@@ -61,10 +61,15 @@
   window.__TinyMC_IMPORT = function () {
     var inp = document.createElement('input');
     inp.type = 'file';
-    inp.accept = '.tinymc,.zip,.js';
+    inp.accept = '.tinymc,.zip,.js,.jar';
     inp.onchange = function () {
       var f = inp.files && inp.files[0];
       if (!f) return;
+      if (/\.jar$/i.test(f.name)) {
+        if (window.TinyMCModConvert && window.TinyMCModConvert.openWithFile) window.TinyMCModConvert.openWithFile(window.game || (typeof game !== 'undefined' ? game : null), f);
+        else alert('AI 模组转换器还没加载完成，请稍后再试');
+        return;
+      }
       var rd = new FileReader();
       if (/\.js$/i.test(f.name)) {
         rd.onload = function () {
@@ -99,11 +104,20 @@
       var self = this;
       try {
         var u = self.game.ui, cx = u.w / 2;
-        // 列表的拖拽命中区会吞掉落在区域内的按钮点击：把列表高度收窄，给底部两个按钮留出区域外的条带
-        if (self.area && self.area.h != null) self.area.h = Math.max(60, self.area.h - 42);
+        // 列表的拖拽命中区会吞掉落在区域内的按钮点击：把列表高度收窄，给底部三个按钮留出区域外的条带
+        if (self.area && self.area.h != null) self.area.h = Math.max(60, self.area.h - 64);
         var has = false;
         for (var i = 0; i < self.widgets.length; i++) if (self.widgets[i].__TinyMC) has = true;
         if (!has) {
+          self.widgets.push({
+            x: cx - 110, y: u.h - 90, w: 220, h: 20, gold: true, __TinyMC: true,
+            label: 'AI 转换原版模组（.jar）',
+            tip: ['上传 Fabric / Forge / NeoForge 模组 jar，AI 自动转换成 .tinymc 模组', '消耗 10 积分，每日签到 +20 积分'],
+            onClick: function () {
+              if (window.TinyMCModConvert && window.TinyMCModConvert.open) window.TinyMCModConvert.open(self.game);
+              else alert('AI 模组转换器还没加载完成，请稍后再试');
+            }
+          });
           self.widgets.push({
             x: cx - 110, y: u.h - 68, w: 220, h: 20, glowBlue: true, __TinyMC: true,
             label: '模组商店',
@@ -112,7 +126,7 @@
           });
           self.widgets.push({
             x: cx - 110, y: u.h - 48, w: 220, h: 20, glowBlue: true, __TinyMC: true,
-            label: '导入模组包（.tinymc / .js）',
+            label: '导入模组包（.tinymc / .js / .jar）',
             onClick: function () { window.__TinyMC_IMPORT(); }
           });
         }

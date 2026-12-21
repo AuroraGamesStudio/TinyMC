@@ -1271,7 +1271,19 @@ const EV_MODE_NEED = 120;     // 今日玩法任务：指定玩法 2 分钟
 const COMM_FILE = path.join(CONFIG.cloudDir, 'community.json');
 let COMM = readJson(COMM_FILE, { players: {} });
 if (!COMM.players) COMM.players = {};
-function commSave() { try { const tmp = COMM_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(COMM)); fs.renameSync(tmp, COMM_FILE); } catch (e) {} }
+let commSaveTimer = null, commDirty = false, commSavingNow = false;
+function commFlush() {
+  if (!commDirty || commSavingNow) return;
+  commDirty = false; commSavingNow = true;
+  try { const tmp = COMM_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(COMM)); fs.renameSync(tmp, COMM_FILE); } catch (e) { commDirty = true; }
+  commSavingNow = false;
+}
+function commSave() {
+  commDirty = true;
+  if (commSaveTimer) return;
+  commSaveTimer = setTimeout(function () { commSaveTimer = null; commFlush(); }, 4000);
+  if (commSaveTimer.unref) commSaveTimer.unref();
+}
 function bjDayKey(t) { t = t || Date.now(); return new Date(t + 8 * 3600e3).toISOString().slice(0, 10); }
 function bjPrevDay(t) { const d = new Date(t || Date.now()); return bjDayKey(d.getTime() - 86400e3); }
 function commPlayer(who) {
@@ -1587,6 +1599,7 @@ const CREDIT_SIGN_REWARD = 20;
 const CREDIT_STREAK_BONUS = 30;
 const CREDIT_COST_PLAN = 10;
 const CREDIT_COST_META = 5;
+const CREDIT_COST_MOD = 10;
 let CREDITS = null;
 function creditsLoad() {
   if (CREDITS) return CREDITS;
@@ -1622,7 +1635,7 @@ function creditsStatus(who) {
   return {
     points: p.points, streak: p.streak, signedToday: p.lastSignDay === today, lastSignDay: p.lastSignDay,
     signReward: CREDIT_SIGN_REWARD, streakBonus: CREDIT_STREAK_BONUS,
-    costPlan: CREDIT_COST_PLAN, costMeta: CREDIT_COST_META,
+    costPlan: CREDIT_COST_PLAN, costMeta: CREDIT_COST_META, costMod: CREDIT_COST_MOD,
     totalEarned: p.totalEarned, totalSpent: p.totalSpent
   };
 }
@@ -1675,6 +1688,104 @@ function aiEditCall(b, mode, who) {
   return deepseekChat(msgs, mode === 'plan' ? 1600 : 700, { response_format: { type: 'json_object' }, temperature: 0.9 }).then(r => {
     let txt = String(r.reply || '').trim();
     txt = txt.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    let data = null;
+    try { data = JSON.parse(txt); } catch (e) {
+      const i = txt.indexOf('{'), j = txt.lastIndexOf('}');
+      if (i >= 0 && j > i) { try { data = JSON.parse(txt.slice(i, j + 1)); } catch (e2) {} }
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) { const err = new Error('AI 返回的不是有效 JSON'); err.userMessage = 'AI 返回格式异常，积分已退回，请重试'; throw err; }
+    return { data, usage: r.usage };
+  });
+}
+function aiModHasContent(data, code) {
+  try {
+    if (String(code || '').trim()) return true;
+    const d = data && typeof data === 'object' ? data : {};
+    return !!((d.blocks && Object.keys(d.blocks).length) || (d.items && Object.keys(d.items).length) || (Array.isArray(d.recipes) && d.recipes.length) || (Array.isArray(d.ores) && d.ores.length));
+  } catch (e) { return false; }
+}
+function aiModConvertCall(b) {
+  const cleanId = String(b && b.id || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^[^a-z]+/, '').slice(0, 30) || 'aimod';
+  const S = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  const textures = Array.isArray(b && b.textures) ? b.textures.slice(0, 80).map(x => S(x, 60).replace(/\.png$/i, '')) : [];
+  const lang = {};
+  if (b && b.lang && typeof b.lang === 'object') {
+    let n = 0;
+    for (const k of Object.keys(b.lang)) { if (n++ >= 140) break; lang[S(k, 80)] = S(b.lang[k], 80); }
+  }
+  const recipes = Array.isArray(b && b.recipes) ? b.recipes.slice(0, 30).map(x => S(typeof x === 'string' ? x : JSON.stringify(x), 420)) : [];
+  const classStrings = Array.isArray(b && b.classStrings) ? b.classStrings.slice(0, 160).map(x => S(x, 64)) : [];
+  const modelTextures = {};
+  if (b && b.modelTextures && typeof b.modelTextures === 'object') {
+    let n = 0;
+    for (const k of Object.keys(b.modelTextures)) { if (n++ >= 80) break; modelTextures[S(k, 60)] = S(b.modelTextures[k], 80); }
+  }
+  const m = b && b.mod && typeof b.mod === 'object' ? b.mod : {};
+  const texturePaths = {};
+  if (b && b.texturePaths && typeof b.texturePaths === 'object') {
+    let n = 0;
+    for (const k of Object.keys(b.texturePaths)) { if (n++ >= 80) break; texturePaths[S(k, 60)] = S(b.texturePaths[k], 100); }
+  }
+  const classFiles = Array.isArray(b && b.classFiles) ? b.classFiles.slice(0, 70).map(x => S(x, 100)) : [];
+  const info = {
+    id: cleanId,
+    jarName: S(b && b.jarName, 100),
+    loader: S(b && b.loader, 30),
+    mod: { id: S(m.id || cleanId, 40), name: S(m.name, 80), version: S(m.version, 32), author: S(m.author, 80), description: S(m.description, 300) },
+    summary: b && b.summary && typeof b.summary === 'object' ? b.summary : {},
+    textures, texturePaths, modelTextures, lang, recipes, classStrings, classFiles,
+    instruction: S(b && b.instruction, 260)
+  };
+  const schema = `严格只返回一个 JSON 对象（不要 markdown 代码块、不要解释），结构：
+{
+ "compatible": true,
+ "level": "full|partial|data_only|incompatible",
+ "confidence": 0到1的数字,
+ "summary": "50字内说明转换了什么",
+ "unsupported": ["没转换的原模组特性，每条20字内"],
+ "warnings": ["使用提示，每条30字内"],
+ "textureAliases": {"你想用的贴图名": "输入textures里真实存在的贴图名"},
+ "data": {
+  "name": "模组显示名",
+  "tab": {"name": "创造模式分类名"},
+  "textures": ["本模组实际用到的贴图名，必须来自输入 textures"],
+  "blocks": {
+   "${cleanId}_example_block": {"name":"中文名","shape":"cube|cross|model","texture":"贴图名","textures":{"all":"","top":"","bottom":"","side":"","north":"","east":"","south":"","west":"","up":"","down":""},"hardness":1.5,"tool":"pickaxe|axe|shovel|hoe|sword","level":0,"light":0,"needsTool":false,"replaceable":false,"climbable":false,"gravity":false,"transparent":false,"drops":"物品key|none|{item:min-max}","xp":0,"model":{"elements":[]},"stack":64,"noItem":false}
+  },
+  "items": {
+   "${cleanId}_example_item": {"name":"中文名","texture":"贴图名","stack":64,"durability":0,"tool":{"type":"pickaxe|axe|shovel|hoe|sword","level":2,"speed":6},"attack":0,"attackSpeed":1.6,"food":[0,0],"armor":{"slot":"head|chest|legs|feet","points":0,"toughness":0},"places":"","glint":false,"fuel":0,"alwaysEdible":false}
+  },
+  "recipes": [
+   {"type":"shaped","result":"${cleanId}_example_item","count":1,"pattern":["#","#","S"],"key":{"#":"${cleanId}_example_item","S":"stick"}},
+   {"type":"shapeless","result":"${cleanId}_example_item","ingredients":["${cleanId}_example_item","stick"]},
+   {"type":"smelting","input":"${cleanId}_example_ore","result":"${cleanId}_example_item","xp":0.5,"time":200}
+  ],
+  "ores": [{"block":"${cleanId}_example_block","dimension":"overworld|nether|end","minY":-64,"maxY":32,"size":6,"perChunk":4}],
+  "tags": {"planks":["${cleanId}_example_block"]}
+ },
+ "code": "TinyMC.code(\\"${cleanId}\\", function(api) { /* 可选，只写简单玩法 */ });"
+}`;
+  const sys = `你是 TinyMC 模组的资深移植工程师。TinyMC 是浏览器里的 Minecraft 风 JS 沙盒游戏，不能执行 Java 字节码；你要把 Minecraft Java 版 Fabric/Forge/NeoForge 模组的信息（JAR 元数据、贴图名、语言文件、模型映射、配方 JSON、class 常量池字符串）智能转换成 TinyMC 可直接运行的模组数据 data.js（TinyMC.data）和可选 code.js（TinyMC.code）。
+任务规则：
+1. 只生成 TinyMC 支持的内容：方块（cube/cross/model）、物品（工具/武器/盔甲/食物/可放置/耐久/附魔光效/燃料）、合成/无序合成/熔炼/高炉/烟熏/营火/切石配方、矿石生成、标签、简单事件玩法。
+2. 输出 id 必须是输入 id；所有 blocks / items 的 key 必须以输入 id + "_" 开头（小写字母、数字、下划线），例如 "${cleanId}_ruby"。
+3. 贴图：只能引用输入 textures 列表里的名字（不带 .png）或原版 "minecraft:stone" 这类；如果想把名字对应到已有贴图，填 textureAliases。没有合适贴图时方块用 "minecraft:stone"、物品用 "minecraft:iron_ingot"，不要编造不存在的贴图。
+4. 配方 result / key / ingredients 里：本模组物品用完整 key；原版物品直接写名字（如 stick、iron_ingot、oak_planks、#planks）；不要生成无效配方。
+5. data.blocks 的 shape 只能是 cube / cross / model；cube 可用 texture 或 textures{all,top,bottom,side}；物品必须有 texture。
+6. 可选 code：最多约 120 行，完整写成 TinyMC.code("${cleanId}", function(api) { ... }); 只能调用下面 API 白名单，禁止 fetch/document/window/localStorage/eval/XMLHttpRequest/WebSocket/Worker/import/setTimeout/setInterval/api.raw/网络与存储；没有把握就不输出 code（空字符串）。
+   API：
+   - api.on('tick'|'blockBreak'|'blockBroken'|'blockPlace'|'use'|'attack'|'entityDeath'|'playerDeath'|'worldLoad'|'hud', fn(ev))
+   - api.onUseBlock('${cleanId}_方块key', fn(ev))，api.onUseItem('${cleanId}_物品key', fn(ev))；ev 里可能有 x,y,z,block,item,held,target,entity；ev.cancel() 可取消
+   - api.every(ticks, fn)；api.message(text,color)；api.command(name,{description,usage},fn(args,ctx))
+   - api.player: x,y,z,health,maxHealth,food,held,target, mode；give(key,count), take(key,count), count(key), teleport(x,y,z), addEffect(effect,seconds,level), addXp(n), setVelocity(vx,vy,vz), damageHeld(n), consumeHeld(n)
+   - api.world: getBlock(x,y,z), setBlock(x,y,z,key), surfaceY(x,z), time, dimension, dropItem(x,y,z,key,count), explode(x,y,z,power), lightning(x,y,z), entities(x,y,z,r), particle(type,x,y,z,count), sound(event,x,y,z,volume,pitch)
+   - api.store 是可 JSON 持久化的对象；api.toast(title,sub,iconItem)；api.menu({title,lines,buttons})
+   事件里 blockBroken/blockPlace 有 x,y,z,block；tick 有 tick；entityDeath 有 entity,byPlayer；attack 有 entity,held。
+7. 没有足够信息或纯客户端渲染/复杂世界生成/网络/实体AI/自定义GUI/Mixin 的内容：写入 unsupported，不要编造；核心内容能转就尽量转，level 标 partial；只有完全无法转换时 compatible=false、level=incompatible 且 data 留空。
+8. 数量控制：方块+物品总共不超过 10 个，配方不超过 10 个，代码不超过 120 行，输出保持紧凑合法 JSON。`;
+  const user = `请把下面这个原版模组转换成 TinyMC .tinymc 模组，严格按系统给的 JSON 结构返回。资料：${JSON.stringify(info)}${info.instruction ? '\n作者额外要求：' + info.instruction : ''}`;
+  return deepseekChat([{ role: 'system', content: sys + '\n输出格式：\n' + schema }, { role: 'user', content: user }], 3600, { response_format: { type: 'json_object' }, temperature: 0.35 }).then(r => {
+    let txt = String(r.reply || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
     let data = null;
     try { data = JSON.parse(txt); } catch (e) {
       const i = txt.indexOf('{'), j = txt.lastIndexOf('}');
@@ -1755,7 +1866,7 @@ async function eventApi(p, req, res, url) {
   if (!who) return json(res, 401, { ok: false, error: '没有身份（先在游戏里填玩家名）' });
   const pl = commPlayer(who), now = Date.now();
   if (p === '/api/event/status' || p === '/api/event/heartbeat' || p === '/api/event/sign' || p === '/api/event/chest' || p === '/api/event/mile' || p === '/api/event/claimskin') {
-    if (p === '/api/event/status') { commSave(); return json(res, 200, commStatus(pl, now)); }
+    if (p === '/api/event/status') return json(res, 200, commStatus(pl, now));
     if (p === '/api/event/heartbeat') {
       const day = bjDayKey(now), d = evDay(pl, day);
       let sec = Math.max(0, Math.min(60, Number(b.sec) || 0));
@@ -2721,7 +2832,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
   // ---- 剪辑积分 + AI 智能剪辑（DeepSeek） ----
-  if (p === '/api/credits/status' || p === '/api/credits/signin' || p === '/api/ai/edit') {
+  if (p === '/api/credits/status' || p === '/api/credits/signin' || p === '/api/ai/edit' || p === '/api/ai/modconvert') {
     try {
       let rawCr = Buffer.alloc(0);
       if (req.method !== 'GET') { try { rawCr = await readBody(req, 256 * 1024); } catch (e) {} }
@@ -2734,6 +2845,35 @@ const server = http.createServer(async (req, res) => {
         const rSign = creditsSignIn(whoCr);
         if (!rSign.ok) return json(res, 200, Object.assign({}, rSign, creditsStatus(whoCr)));
         return json(res, 200, Object.assign({}, rSign, creditsStatus(whoCr)));
+      }
+      // /api/ai/modconvert：AI 把 Fabric/Forge/NeoForge 模组 JAR 信息转换成 .tinymc 模组
+      if (p === '/api/ai/modconvert') {
+        const costMod = CREDIT_COST_MOD;
+        if (!aiKeyRead()) return json(res, 503, { ok: false, error: '管理员还没有设置 DeepSeek API 密钥，请稍后再试' });
+        const limM = aiLimits(), usM = aiUsageLoad();
+        const dayBudgetM = limM.todayYuan !== null ? limM.todayYuan : limM.dayYuan;
+        if (dayBudgetM > 0 && usM.yuan >= dayBudgetM) return json(res, 200, { ok: false, error: '今天全服 AI 额度已用完，明天再来吧' });
+        if (limM.hourYuan > 0 && usM.hourYuan >= limM.hourYuan) return json(res, 200, { ok: false, error: '这个小时全服 AI 额度已用完，等会儿再来吧' });
+        const rateM = aiRateTake(whoCr, req, limM);
+        if (rateM) return json(res, 200, { ok: false, error: rateM.replace(/大肥鱼/g, 'AI 模组转换') });
+        const spendM = creditSpend(whoCr, costMod);
+        if (!spendM.ok) return json(res, 200, { ok: false, error: spendM.error, needSignin: true, credits: creditsStatus(whoCr) });
+        let aiOutM = null, aiErrM = null;
+        try { aiOutM = await aiModConvertCall(bCr || {}); } catch (e) { aiErrM = e; }
+        if (aiErrM || !aiOutM) {
+          creditAdd(whoCr, costMod);
+          if (aiErrM && aiErrM.dsStatus) log('模组 AI 转换失败：', aiErrM.dsStatus, String(aiErrM.message || '').slice(0, 160));
+          return json(res, 502, { ok: false, error: (aiErrM && aiErrM.userMessage) || 'AI 暂时没有返回可用结果，积分已退回，请重试', credits: creditsStatus(whoCr) });
+        }
+        const outM = aiOutM.data || {};
+        let refundedM = false;
+        if (!aiModHasContent(outM.data, outM.code)) { creditAdd(whoCr, costMod); refundedM = true; }
+        const costYuanM = aiCostYuan(aiOutM.usage);
+        usM.lines = (usM.lines | 0) + 1;
+        usM.yuan = +(+usM.yuan + costYuanM).toFixed(6);
+        usM.hourYuan = +(+usM.hourYuan + costYuanM).toFixed(6);
+        aiUsageSave(usM);
+        return json(res, 200, { ok: true, cost: refundedM ? 0 : costMod, refunded: refundedM, result: outM, credits: creditsStatus(whoCr) });
       }
       // /api/ai/edit：按次消耗积分调用 DeepSeek 做剪辑方案 / 标题简介标签 / 封面设计
       const modeCr = String(bCr.mode || 'plan') === 'meta' ? 'meta' : 'plan';

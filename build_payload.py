@@ -173,6 +173,7 @@ INJECT_BEFORE = {
     "js/mobitems.js": ["fa_data.js", "freshanim.js"],
     "js/specials.js": ["icex.js", "stairsx.js"],
     "js/onboard.js": ["bedrock.js", "screenrec.js", "videoedit.js"],
+    "YYMC 模组导入": ["modconvert.js"],
 }
 # 插到某个段之后（models_poplar 必须在 models.js 之后、vmodels.js 之前）
 INJECT_AFTER = {
