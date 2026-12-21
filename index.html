@@ -289,9 +289,9 @@
     try {
       setPhase('正在下载资源');
       // 可选分包清单（Cloudflare Pages 单文件 ≤25MB 时把 payload.bin 拆成多份）；没有清单就直接下 payload.bin
-      var partNames = ['payload.bin?v=20261221pm6'];
+      var partNames = ['payload.bin?v=20261221pm14'];
       try {
-        var mr = await fetch('payload-parts.json?v=20261221pm6', { cache: 'no-store' });
+        var mr = await fetch('payload-parts.json?v=20261221pm14', { cache: 'no-store' });
         if (mr.ok) {
           var mj = await mr.json();
           if (mj && Array.isArray(mj.parts) && mj.parts.length) partNames = mj.parts;
@@ -349,16 +349,15 @@
         meter.classList.remove('busy');
       }
 
-      setPct(97);
-      setPhase('正在进入世界…');
       var html = new TextDecoder('utf-8').decode(buf);
       if (html.indexOf('<html') < 0) throw new Error('页面数据格式不正确');
-      setPct(100);
+      // 不再显示第二个加载界面：停在同一套一级画面的 96%，交给内层同一套 UI 从 96% 接着走到标题画面
+      setPct(96);
+      setPhase('正在启动游戏…');
       clearTimeout(slowTimer);
-      await new Promise(function (r) { setTimeout(r, 160); });
-      app.style.transition = 'opacity .18s ease';
-      app.style.opacity = '0';
-      await new Promise(function (r) { setTimeout(r, 180); });
+      await new Promise(function (r) { setTimeout(r, 50); });
+      document.documentElement.style.background = '#080f1c';
+      document.body.style.background = '#080f1c';
       document.open();
       document.write(html);
       document.close();

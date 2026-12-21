@@ -35,16 +35,103 @@ SHELL_PATCHES = [
         '  #bootbar { width: min(320px, 70vw); height: 10px; border: 2px solid #fff; padding: 2px; box-sizing: content-box; }\n'
         '  #bootbar i { display: block; height: 100%; width: 0; background: #fff; }\n'
         '  #boottext { margin-top: 10px; font-size: 14px; }\n',
-        '  #boot { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #e6edf3; font: 16px "PingFang SC", "Microsoft YaHei", sans-serif; background: radial-gradient(120% 85% at 50% -10%, #16324d 0%, #0b1220 55%, #06090f 100%); }\n'
-        '  #boot b { font-size: clamp(30px, 9vw, 46px); letter-spacing: 6px; margin-bottom: 22px; color: #eaf8ff; text-shadow: 0 0 24px rgba(77,208,225,.45); }\n'
-        '  #bootbar { width: min(320px, 70vw); height: 6px; border-radius: 99px; background: rgba(255,255,255,.10); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }\n'
-        '  #bootbar i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #3aa6e0, #4dd0e1 60%, #a8f0f8); box-shadow: 0 0 10px rgba(77,208,225,.6); transition: width .2s ease; }\n'
-        '  #boottext { margin-top: 12px; font-size: 13px; letter-spacing: .04em; color: #9fb3c8; }\n',
+        '''  #boot{position:absolute;left:0;top:0;width:100vw;height:100vh;z-index:999999;overflow:hidden;background:#080f1c;color:#eaf6fb;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;transition:opacity .22s ease}
+  #boot *{box-sizing:border-box}
+  #boot .bt-bg{position:absolute;inset:0;overflow:hidden;background:radial-gradient(120% 95% at 50% -18%,#1a4264 0%,#0b1729 48%,#05080e 100%)}
+  #boot .bt-grid{position:absolute;inset:0;opacity:.55;background-image:linear-gradient(rgba(77,208,225,.065) 1px,transparent 1px),linear-gradient(90deg,rgba(77,208,225,.065) 1px,transparent 1px);background-size:32px 32px;-webkit-mask-image:radial-gradient(78% 72% at 50% 45%,#000 20%,transparent 100%);mask-image:radial-gradient(78% 72% at 50% 45%,#000 20%,transparent 100%)}
+  #boot .bt-orb{position:absolute;border-radius:50%;filter:blur(68px);pointer-events:none}
+  #boot .bt-o1{width:42vw;height:42vw;left:-10vw;top:-16vw;background:rgba(58,166,224,.18);animation:bt_drift1 12s ease-in-out infinite alternate}
+  #boot .bt-o2{width:36vw;height:36vw;right:-8vw;bottom:-16vw;background:rgba(77,208,225,.13);animation:bt_drift2 15s ease-in-out infinite alternate}
+  #boot .bt-vig{position:absolute;inset:0;background:radial-gradient(90% 90% at 50% 50%,transparent 52%,rgba(0,0,0,.55) 100%),linear-gradient(180deg,transparent 55%,rgba(0,0,0,.45) 100%)}
+  #boot .bt-app{position:absolute;inset:0;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:clamp(22px,5.5vw,72px);text-align:left;z-index:2;padding:calc(18px + env(safe-area-inset-top)) calc(46px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(46px + env(safe-area-inset-left))}
+  #boot .bt-brand{max-width:46vw;flex:0 0 auto;animation:bt_rise .7s cubic-bezier(.2,.7,.3,1) both}
+  #boot .bt-badge{display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border-radius:99px;border:1px solid rgba(77,208,225,.28);background:rgba(77,208,225,.08);font-size:10.5px;font-weight:700;letter-spacing:.2em;color:#9fe3ee;margin-bottom:12px}
+  #boot .bt-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:#4dd0e1;box-shadow:0 0 9px #4dd0e1;animation:bt_pulse 1.5s ease-in-out infinite}
+  #boot .bt-logo{font:800 clamp(40px,7.4vw,78px)/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.03em;background:linear-gradient(180deg,#ffffff 6%,#d6f7ff 46%,#48b6dc 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 10px 26px rgba(77,208,225,.32));padding-bottom:4px}
+  #boot .bt-tagline{margin-top:8px;font-size:clamp(13px,2.2vw,18px);font-weight:700;color:#ffd24a;letter-spacing:.06em;text-shadow:0 2px 10px rgba(0,0,0,.55);transform:rotate(-2.4deg);transform-origin:left center;display:inline-block}
+  #boot .bt-accent{width:48px;height:3px;border-radius:99px;margin-top:14px;background:linear-gradient(90deg,#4dd0e1,rgba(77,208,225,0))}
+  #boot .bt-chips{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+  #boot .bt-chips span{font-size:11px;padding:4px 10px;border-radius:99px;color:#b9d8e6;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.08)}
+  #boot .bt-panel{width:min(46vw,430px);flex:0 1 auto;animation:bt_rise .7s .07s cubic-bezier(.2,.7,.3,1) both}
+  #boot .bt-glass{position:relative;padding:18px 20px 17px;border-radius:16px;background:linear-gradient(180deg,rgba(14,30,50,.72),rgba(8,17,30,.62));border:1px solid rgba(77,208,225,.18);box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  #boot .bt-phaseRow{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  #boot .bt-left{display:flex;align-items:center;gap:8px;min-width:0}
+  #boot .bt-dot{width:7px;height:7px;border-radius:50%;background:#4dd0e1;box-shadow:0 0 10px rgba(77,208,225,.8);animation:bt_pulse 1.5s ease-in-out infinite;flex:0 0 auto}
+  #bt-phase{font-family:inherit;font-size:13px;font-weight:600;color:#d7f1f8;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #bt-pct{font:800 25px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#a8f0f8;font-variant-numeric:tabular-nums;text-shadow:0 0 18px rgba(77,208,225,.25)}
+  #boot .bt-meter{position:relative;margin-top:12px;width:100%;height:9px;border-radius:99px;background:#091422;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),inset 0 2px 5px rgba(0,0,0,.65)}
+  #boot .bt-meter>i{display:block;height:100%;width:96%;border-radius:99px;background:linear-gradient(90deg,#2f8fd0,#4dd0e1 62%,#a8f0f8);box-shadow:0 0 16px rgba(77,208,225,.55);transition:width .22s ease}
+  #bt-tip{margin:12px 0 0;min-height:2.9em;font-size:12px;line-height:1.55;color:#8da6ba}
+  #boot .bt-foot{position:absolute;right:calc(18px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));text-align:right;font-size:10.5px;color:#5f7890;letter-spacing:.04em;z-index:2}
+  #boot .bt-rotate{display:none;position:absolute;inset:0;z-index:5;background:radial-gradient(120% 95% at 50% -18%,#1a4264 0%,#0b1729 48%,#05080e 100%);color:#eaf6fb;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
+  #boot .bt-phone{width:54px;height:92px;border:3px solid #4dd0e1;border-radius:13px;position:relative;box-shadow:0 0 22px rgba(77,208,225,.25);animation:bt_tilt 1.8s ease-in-out infinite}
+  #boot .bt-phone::after{content:"";position:absolute;left:50%;bottom:6px;width:14px;height:2px;border-radius:2px;background:#4dd0e1;transform:translateX(-50%)}
+  #boot .bt-rotate b{font-size:15px;color:#dff8ff;letter-spacing:.05em}
+  #boot .bt-rotate p{margin:0;font-size:12.5px;color:#8fa6bb;letter-spacing:.04em}
+  @media (orientation:portrait){#boot .bt-app{display:none}#boot .bt-rotate{display:flex}#boot .bt-foot{display:none}}
+  @media (max-height:430px){
+    #boot .bt-app{gap:20px;padding-left:calc(30px + env(safe-area-inset-left));padding-right:calc(30px + env(safe-area-inset-right))}
+    #boot .bt-chips{display:none}
+    #boot .bt-glass{padding:13px 15px 12px}
+    #bt-pct{font-size:21px}
+    #bt-tip{min-height:0;margin-top:8px}
+  }
+  @keyframes bt_rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  @keyframes bt_pulse{0%,100%{opacity:.45}50%{opacity:1}}
+  @keyframes bt_tilt{0%,35%{transform:rotate(0)}65%,100%{transform:rotate(90deg)}}
+  @keyframes bt_drift1{from{transform:translate(0,0)}to{transform:translate(5vw,4vw)}}
+  @keyframes bt_drift2{from{transform:translate(0,0)}to{transform:translate(-4vw,-3vw)}}
+''',
     ),
     # 加载页文字：标题与底部提示
     ("<title>YYMC</title>", "<title>TinyMC</title>"),
-    ('<div id="boot"><b>YYMC</b>', '<div id="boot"><b>TinyMC</b>'),
-    ("非官方作品 · 如需侵权，请立即联系，我们将立刻整改。", "非官方作品 · 如果侵权，请联系删除"),
+    (
+        '<div id="boot"><b>YYMC</b><div id="bootbar"><i></i></div><div id="boottext">正在加载… 0%</div><div id="bootnote">非官方作品 · 如需侵权，请立即联系，我们将立刻整改。</div></div>',
+        '<div id="boot">'
+        "<script>(function(){function f(){var b=document.getElementById('boot');if(!b)return;var m='',sc=1;try{m=getComputedStyle(document.body).transform||''}catch(e){}if(m.indexOf('matrix(')===0){var a=parseFloat(m.slice(7));if(a>0)sc=a}var w=innerWidth,h=innerHeight;b.style.left='0px';b.style.top='0px';b.style.right='auto';b.style.bottom='auto';b.style.width=w+'px';b.style.height=h+'px';b.style.transformOrigin='0 0';b.style.transform=Math.abs(sc-1)>0.001?'scale('+(1/sc)+')':''}window.BOOT_FIT=f;f();addEventListener('resize',f);try{new MutationObserver(f).observe(document.body,{attributes:true,attributeFilter:['style','class']})}catch(e){};(function loop(){var b=document.getElementById('boot');if(!b||getComputedStyle(b).display==='none')return;f();requestAnimationFrame(loop)})()})();</script>"
+        '<div class="bt-bg"><div class="bt-orb bt-o1"></div><div class="bt-orb bt-o2"></div><div class="bt-grid"></div><div class="bt-vig"></div></div>'
+        '<main class="bt-app"><section class="bt-brand"><div class="bt-badge">TINYMC · WEB EDITION</div><div class="bt-logo">TinyMC</div><div class="bt-tagline">网页里的 Minecraft</div><div class="bt-accent"></div><div class="bt-chips"><span>纯网页运行</span><span>无需安装</span><span>多人联机</span></div></section>'
+        '<section class="bt-panel"><div class="bt-glass"><div class="bt-phaseRow"><div class="bt-left"><span class="bt-dot"></span><b id="bt-phase">正在启动游戏</b></div><span id="bt-pct">96%</span></div>'
+        '<div class="bt-meter" id="bt-meter" role="progressbar" aria-label="加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="96"><i id="bt-fill" style="width:96%"></i></div>'
+        '<p id="bt-tip">小提示：世界会自动保存在这台设备上。</p></div></section></main>'
+        '<div class="bt-foot">非官方 Minecraft 粉丝作品 · TinyMC</div>'
+        '<div class="bt-rotate"><div class="bt-phone"></div><b>请把设备横过来</b><p>TinyMC 是横屏游戏</p></div></div>'
+    ),
+    # 内层加载脚本：从外层 96% 无缝接上，用同一套一级加载界面直到标题画面出现
+    (
+        "    var bar = document.querySelector('#bootbar i'), txt = document.getElementById('boottext'), total = 90, got = 0, shown = 0;",
+        "    var fixBootFit = self.BOOT_FIT = function () {\n"
+        "      var b = document.getElementById('boot'); if (!b) return;\n"
+        "      var m = '', sc = 1;\n"
+        "      try { m = getComputedStyle(document.body).transform || ''; } catch (e) {}\n"
+        "      if (m && m.indexOf('matrix(') === 0) { var a = parseFloat(m.slice(7)); if (a > 0) sc = a; }\n"
+        "      var w = window.innerWidth || document.documentElement.clientWidth || 0;\n"
+        "      var h = window.innerHeight || document.documentElement.clientHeight || 0;\n"
+        "      b.style.left = '0px'; b.style.top = '0px'; b.style.right = 'auto'; b.style.bottom = 'auto';\n"
+        "      b.style.width = w + 'px'; b.style.height = h + 'px';\n"
+        "      b.style.transformOrigin = '0 0';\n"
+        "      b.style.transform = Math.abs(sc - 1) > 0.001 ? ('scale(' + (1 / sc) + ')') : '';\n"
+        "    };\n"
+        "    fixBootFit(); addEventListener('resize', fixBootFit);\n"
+        "    var bar = document.querySelector('#bt-fill'), txt = document.getElementById('bt-phase'), pctEl = document.getElementById('bt-pct'), meterEl = document.getElementById('bt-meter'), total = 90, got = 0, shown = 96;",
+    ),
+    (
+        "      var want = more ? 85 * got / all : 85 + 14 * (1 - Math.exp(-(performance.now() - (t0 || (t0 = performance.now()))) / 4000));\n"
+        "      shown = Math.max(shown, Math.min(99, want));\n"
+        "      bar.style.width = shown.toFixed(1) + '%';\n"
+        "      txt.textContent = (more ? '正在加载… ' : (self.BOOT_STEP || '正在准备世界') + '… ') + Math.floor(shown) + '%';",
+        "      var want = more ? 96 * got / all : 96 + 3.4 * (1 - Math.exp(-(performance.now() - (t0 || (t0 = performance.now()))) / 3500));\n"
+        "      shown = Math.max(shown, Math.min(99, want));\n"
+        "      bar.style.width = shown.toFixed(1) + '%';\n"
+        "      txt.textContent = (more ? '正在启动游戏' : (self.BOOT_STEP || '正在启动游戏')) + '…';\n"
+        "      if (pctEl) pctEl.textContent = Math.floor(shown) + '%';\n"
+        "      if (meterEl) meterEl.setAttribute('aria-valuenow', String(Math.floor(shown)));",
+    ),
+    # 内层页面 body 会被手机端自适应脚本整体缩放（1280 宽设计稿），#boot 需要反向缩放才能和一级加载界面同尺寸
+    (
+        "      var b = document.getElementById('boot'); if (!b || b.style.display === 'none') return false;",
+        "      var b = document.getElementById('boot'); if (!b || b.style.display === 'none') return false;\n      fixBootFit();",
+    ),
 ]
 
 # 页面里 misc 段的标记是中文/描述性文字，按出现顺序对应 src/misc 的文件
