@@ -132,6 +132,27 @@ SHELL_PATCHES = [
         "      var b = document.getElementById('boot'); if (!b || b.style.display === 'none') return false;",
         "      var b = document.getElementById('boot'); if (!b || b.style.display === 'none') return false;\n      fixBootFit();",
     ),
+    # 手机横屏预览适配脚本：画布类游戏固定按视口高度缩放，不能被 canvas 自身高度撑高导致底部被裁掉
+    (
+        "      var real = layoutAtDesignWidth(H);\n"
+        "      var s = vw / W;\n"
+        "      b.style.setProperty('width', W + 'px', 'important');\n"
+        "      b.style.setProperty('height', real + 'px', 'important');\n"
+        "      b.style.setProperty('transform-origin', 'top left', 'important');\n"
+        "      b.style.setProperty('transform', 'scale(' + s + ')', 'important');\n"
+        "      b.style.setProperty('left', '0', 'important');\n"
+        "      b.style.setProperty('top', '0', 'important');\n"
+        "      d.style.setProperty('overflow-y', real > H ? 'auto' : 'hidden', 'important');",
+        "      layoutAtDesignWidth(H);\n"
+        "      var s = vw / W;\n"
+        "      b.style.setProperty('width', W + 'px', 'important');\n"
+        "      b.style.setProperty('height', H + 'px', 'important');\n"
+        "      b.style.setProperty('transform-origin', 'top left', 'important');\n"
+        "      b.style.setProperty('transform', 'scale(' + s + ')', 'important');\n"
+        "      b.style.setProperty('left', '0', 'important');\n"
+        "      b.style.setProperty('top', '0', 'important');\n"
+        "      d.style.setProperty('overflow-y', 'hidden', 'important');",
+    ),
 ]
 
 # 页面里 misc 段的标记是中文/描述性文字，按出现顺序对应 src/misc 的文件
