@@ -914,6 +914,8 @@ async function openTutorial(g, m) {
 // on the way (unfollowed, it's asked again). A super administrator, and a page without a room service (a test page),
 // go straight in. Only past this does the 模组 screen open - and give its gift (ModsScreen.takeGift)
 async function modsGate(g, then, parent) {
+  // 离线账号（包括通行证「不登录直接玩」的 Steve_编号）不需要 B站 登录 / 三连，直接可玩模组
+  if (typeof Account !== 'undefined' && (!Account.data || !Account.data.bili)) return then();
   const gate = await Account.loadGate();
   if (!gate.requireAccount && !gate.follow && !gate.triple) return then();
   if (!Account.loggedIn) {

@@ -276,6 +276,40 @@ const Account = {
     if (typeof game !== 'undefined' && game) { game.playerName = n; if (game.player) game.player.name = n; }
     return n;
   },
+  // 通行证「不登录直接玩」：直接使用一个稳定的离线账号 Steve_编号（同一浏览器固定，换设备会新建）
+  useGuestOffline() {
+    let n = '';
+    try { n = String(localStorage.getItem('mcjs-guest-name') || ''); } catch (e) {}
+    try { sessionStorage.setItem('tmc-gate-skip', '1'); } catch (e) {}
+    if (!/^Steve_\d{4}$/.test(n)) {
+      let tries = 0;
+      do {
+        n = 'Steve_' + String(Math.floor(1000 + Math.random() * 9000));
+        tries++;
+      } while (tries < 8 && this.data && (this.data.name === n || this.data.tokenName === n) && this.data.bili);
+      try { localStorage.setItem('mcjs-guest-name', n); } catch (e) {}
+    }
+    if (this.data && this.data.name === n && this.data.tokenName === n && !this.data.bili) {
+      this.syncToken();
+      this.save();
+      if (typeof game !== 'undefined' && game) { game.playerName = n; if (game.player) game.player.name = n; }
+      return n;
+    }
+    if (!this.data) this.data = {};
+    this.data.name = n;
+    this.data.tokenName = n;
+    this.data.bili = null;
+    this.data.unlocks = { follow: false, triple: false, like: false, coin: false, fav: false, video: ACCOUNT_VIDEO_ID };
+    delete this.data.admin;
+    delete this.data.super;
+    delete this.data.charge;
+    this._tripleParts = null;
+    this.syncToken();
+    this.save();
+    this.appliedFor = '';
+    if (typeof game !== 'undefined' && game) { game.playerName = n; if (game.player) game.player.name = n; }
+    return n;
+  },
 
   // ---- 皮肤 ----
   get skin() {
@@ -1110,9 +1144,9 @@ class FollowGateScreen extends MenuScreen {
 
 // 单人模式不设门槛（保持原来的一直开放）
 async function singleGate(g, then) { return then(); }
-// 联机 / 模组：需要 关注 UP 主 + 三连（Toy SDK 实时读取）
+// 联机 / 模组：B站 登录账号需要关注 UP 主 + 三连；离线账号（如通行证游客 Steve_编号）直接可玩
 async function onlineGate(g, then, parent) {
-  if (!Account.loggedIn) return then();
+  if (!Account.loggedIn || !Account.data || !Account.data.bili) return then();
   try { await Account.checkUnlocks(true); } catch (e) {}
   if (Account.has('online')) return then();
   g.ui.open(new UnlockScreen(g, parent, '联机需要关注 UP 主并给视频三连（在「TinyMC 通行证」Toy 里完成后用识别码登录）', then));
@@ -1139,6 +1173,9 @@ class UnlockSparks { static draw() {} }
 const PassBridge = {
   candidate: false,
   active: false,
+  guest: false,
+  guestName: '',
+  _guestNotice: '',
   state: null,
   auth: null,
   safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
@@ -1206,9 +1243,27 @@ const PassBridge = {
     const st = (d && d.state) || d || {};
     this.state = st;
     if (d && d.safeArea) this.applySafeArea(d);
+    this.guest = !!(st.guest || st.mode === 'guest');
     const a = st.auth || (d && d.auth);
+    if (this.guest && !a) {
+      let gname = '';
+      try {
+        if (typeof Account !== 'undefined' && Account.useGuestOffline) gname = Account.useGuestOffline();
+      } catch (e) {}
+      this.guestName = gname || (Account && Account.name) || 'Steve';
+      this.auth = null;
+      if (gname && this._guestNotice !== gname) {
+        this._guestNotice = gname;
+        const g = this.game();
+        if (g && g.ui && g.ui.toast) g.ui.toast('离线账号已就绪', '正在使用 ' + gname + ' 游玩（未登录 B站）');
+        this.post({ type: 'status', guest: true, loggedIn: false, name: gname });
+      }
+      this.refreshScreen();
+      return;
+    }
     if (a) {
       this.auth = a;
+      this.guest = false;
       if (this.loginPending || this.sameAccount(a)) {
         const info = this.applyAuthData(a, this.loginPending);
         if (this.loginPending) {
@@ -1285,6 +1340,7 @@ const PassBridge = {
       const wasSame = this.sameAccount(auth);
       const info = this.applyAuthData(auth, true);
       this.auth = auth;
+      this.guest = false;
       this.loginPending = false;
       this.afterLoginUI();
       const g = this.game();
@@ -1360,7 +1416,7 @@ const PassBridge = {
   statusText() {
     if (!this.active) return '';
     const a = this.auth || (this.state && this.state.auth);
-    if (!a) return '通行证：正在检测 B站 状态…';
+    if (!a) return this.guest ? ('离线账号：' + (this.guestName || 'Steve') + '（未登录 B站）') : '通行证：正在检测 B站 状态…';
     const u = a.unlocks || {};
     const mark = (b) => (b ? '✓' : '✗');
     let s = '通行证：赞' + mark(u.like) + ' 币' + mark(u.coin) + ' 藏' + mark(u.fav) + ' 关注' + mark(u.follow);

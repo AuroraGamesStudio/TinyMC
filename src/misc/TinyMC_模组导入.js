@@ -1622,7 +1622,10 @@
         var bili = Account.data && Account.data.bili;
         var skip = '';
         try { skip = sessionStorage.getItem('tmc-gate-skip') || ''; } catch (e) {}
-        if (!bili && !skip) game.ui.open(new LoginGateScreen(game));
+        // 通行证内嵌（?pass=1）：登录/离线账号由通行证父页面全权处理，不再弹自己的登录引导
+        var inPass = false;
+        try { inPass = typeof PassBridge !== 'undefined' && PassBridge.active; } catch (e) {}
+        if (!bili && !skip && !inPass) game.ui.open(new LoginGateScreen(game));
       }
     } catch (e) {}
   }, 500);

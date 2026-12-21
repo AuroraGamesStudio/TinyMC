@@ -433,6 +433,7 @@ class TitleScreen extends MenuScreen {
     // the account (top left) and, until everything is unlocked, the way to unlock it (top right)
     const bili = Account.data && Account.data.bili;
     const embeddedPass = typeof PassBridge !== 'undefined' && PassBridge.active;
+    const embeddedGuest = embeddedPass && !!PassBridge.guest && !bili;
     if (Account.loggedIn && bili) this.widgets.push({
       x: 4,
       y: 4,
@@ -441,7 +442,30 @@ class TitleScreen extends MenuScreen {
       label: fitText(bili.nickname || Account.name, 110),
       tip: ['账号：B站 授权昵称（不能自己改名）'],
       onClick: () => g.ui.open(new AccountScreen(g, this))
-    });else if (embeddedPass) {
+    }); else if (embeddedGuest) {
+      // 通行证「不登录直接玩」：使用离线账号 Steve_编号，左上角显示账号入口，旁边可随时切到 B站登录
+      const aw = Math.min(120, Math.max(84, Font.width(Account.name) + 12));
+      this.widgets.push({
+        x: 4,
+        y: 4,
+        w: aw,
+        h: 18,
+        label: fitText(Account.name, 112),
+        tip: ['离线账号（未登录 B站）：点这里查看账号 / 皮肤 / 云存档'],
+        onClick: () => g.ui.open(new AccountScreen(g, this))
+      }, {
+        x: 4 + aw + 4,
+        y: 4,
+        w: 74,
+        h: 18,
+        gold: true,
+        label: 'B站登录',
+        tip: ['用通行证一键登录 B站 账号，同步关注 / 三连 / 充电状态'],
+        onClick: () => {
+          if (typeof PassBridge === 'undefined' || !PassBridge.requestLogin()) g.ui.open(new LoginScreen(g, () => g.ui.open(new TitleScreen(g))));
+        }
+      });
+    } else if (embeddedPass) {
       // 内嵌在「TinyMC 通行证」里：左侧直接一键用通行证里的 B站 账号登录；旁边仍保留识别码登录入口
       this.widgets.push({
         x: 4,
@@ -473,7 +497,7 @@ class TitleScreen extends MenuScreen {
       tip: ['粘贴「TinyMC 识别码」Toy 里生成的识别码登录'],
       onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new TitleScreen(g))))
     });
-    if (Account.loggedIn && !Account.allUnlocked()) this.widgets.push({
+    if (Account.loggedIn && !Account.allUnlocked() && !embeddedGuest) this.widgets.push({
       x: u.w - 112,
       y: 4,
       w: 108,
