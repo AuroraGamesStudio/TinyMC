@@ -1667,6 +1667,12 @@ function aiEditCall(b, mode, who) {
   const userPrompt = String(b.prompt || '').slice(0, 300);
   const srcName = String(b.name || '录屏').slice(0, 80);
   const W = Math.round(Number(b.width) || 1920), H = Math.round(Number(b.height) || 1080);
+  const aeBlock = (mode === 'plan' || mode === 'ae') ? `,
+ "ae": {
+   "effects": [
+     {"type": "zoom|shake|rotate|rgb|glitch|flash|scanlines|vignette|grain|bars|speedlines|blur 之一", "start": 成片开始秒, "end": 成片结束秒, "intensity": 0.1到1.5的数字, "fade": true, "cx": 0.5, "cy": 0.5, "keyframes": [{"t": 成片秒, "v": 0到2之间的倍率}]}
+   ]
+ }` : '';
   const schema = `严格只返回一个 json 对象（不要 markdown 代码块、不要解释），字段如下：
 {
  "title": "B站视频标题，20字以内，有吸引力，可带1个emoji",
@@ -1680,12 +1686,13 @@ function aiEditCall(b, mode, who) {
    "clips": [{"start": 源视频开始秒数, "end": 源视频结束秒数, "speed": 0.5到2之间的数字, "filter": "none|vivid|warm|cool|bw|film|cyber|pop 之一"}],
    "texts": [{"start": 成片时间开始秒, "end": 成片时间结束秒, "text": "屏幕花字/字幕，15字以内", "x": 0.1到0.9, "y": 0.1到0.9, "size": 4到12, "color": "#RRGGBB"}],
    "stickers": [{"start": 成片时间开始秒, "end": 成片时间结束秒, "emoji": "一个emoji", "x": 0.1到0.9, "y": 0.1到0.9, "size": 8到24}]
- }` : ''}
+ }` : ''}${aeBlock}
 }`;
-  const sys = `你是 B站 UP 主「猫猫虫出动喵」的短视频剪辑助手，擅长把《TinyMC Online》（沙盒游戏，类似 Minecraft）的录屏剪成 B站爆款。现在是 ${bjDayKey(Date.now())}。请根据视频时长、分辨率、运动/亮度采样（motion 越高画面动作越大，适合卡点或高光），给出一套可直接落地的短视频剪辑方案。规则：${mode === 'plan' ? 'clips 是从源视频截取的片段，按成片顺序排列，start<end 且都在 0 到源时长之间；最多 6 段；成片总时长建议 12~45 秒（源视频较短时可接近原时长）；每段至少 0.8 秒；避免每段都太长；speed 默认 1；合理利用动作高峰做高燃卡点或保留完整过程；texts 和 stickers 的时间基于成片时间（从 0 开始），不要超出成片总时长；texts 最多 5 条，stickers 最多 4 个；花字要贴合游戏画面，可用 B站常见梗但健康友善。' : '只生成发布信息与封面文案，不需要剪辑片段。'}视频内容健康积极，不输出违法、色情、暴力、自伤、侮辱或敏感政治内容。必须返回合法 json。`;
-  const user = `源文件：${srcName}；源视频时长：${dur.toFixed(1)} 秒；分辨率：${W}x${H}。画面运动/亮度采样（JSON）：${JSON.stringify(samples)}。${userPrompt ? 'UP主想要的风格/要求：' + userPrompt : 'UP主没有指定风格，请根据画面运动自动判断。'}`
+  const aeRule = mode === 'meta' ? '' : `AE 特效（ae.effects）：模拟 After Effects 合成，最多 8 个；type 只能用 zoom（冲击缩放，intensity 0.1~1.2，0.5约放大17%）、shake（镜头震动 0.1~1.5）、rotate（旋转 0.5~20，单位度）、rgb（RGB色散 0.1~1.5）、glitch（故障错位 0.1~1.5）、flash（闪白 0.1~1）、scanlines（扫描线 0.1~1）、vignette（暗角 0.1~1）、grain（胶片颗粒 0.1~1）、bars（电影黑边 0.05~0.3）、speedlines（速度线 0.1~1.2）、blur（画面模糊 0.1~1.5）。start/end 是成片时间，必须 0<=start<end<=${mode === 'ae' ? Math.min(180, dur) : 45}；想自然淡入淡出设 fade:true；关键动作可用 keyframes 做倍率动画（t 在 start~end 之间，v=0 到 2，0.5 表示半强度、1.5 表示 1.5 倍），最多 4 个关键帧，按 t 升序；zoom/rotate 可给 cx/cy 焦点（0.1~0.9，默认 0.5）；冲击缩放、闪白、震动适合放在动作高峰（motion 高）的 0.25~1.2 秒；整段可加轻微 vignette/grain/bars；不要每段都加满屏强震，保持节奏和可读性。`;
+  const sys = `你是 B站 UP 主「猫猫虫出动喵」的短视频剪辑与 AE 动效合成助手，擅长把《TinyMC Online》（沙盒游戏，类似 Minecraft）的录屏剪成 B站爆款。现在是 ${bjDayKey(Date.now())}。请根据视频时长、分辨率、运动/亮度采样（motion 越高画面动作越大，适合卡点或高光），给出一套可直接落地的方案。规则：${mode === 'plan' ? 'clips 是从源视频截取的片段，按成片顺序排列，start<end 且都在 0 到源时长之间；最多 6 段；成片总时长建议 12~45 秒（源视频较短时可接近原时长）；每段至少 0.8 秒；避免每段都太长；speed 默认 1；合理利用动作高峰做高燃卡点或保留完整过程；texts 和 stickers 的时间基于成片时间（从 0 开始），不要超出成片总时长；texts 最多 5 条，stickers 最多 4 个；花字要贴合游戏画面，可用 B站常见梗但健康友善。' : mode === 'ae' ? `这次只生成 AE 特效合成（ae.effects），不改动源视频片段，成片时间轴就是源视频的 0~${Math.min(180, dur)} 秒；特效要错落有致、和 motion 高峰卡点，适合游戏录屏合成。` : '只生成发布信息与封面文案，不需要剪辑片段或特效。'} ${aeRule}视频内容健康积极，不输出违法、色情、暴力、自伤、侮辱或敏感政治内容。必须返回合法 json。`;
+  const user = `源文件：${srcName}；源视频时长：${dur.toFixed(1)} 秒；分辨率：${W}x${H}。画面运动/亮度采样（JSON）：${JSON.stringify(samples)}。${userPrompt ? 'UP主想要的风格/要求：' + userPrompt : 'UP主没有指定风格，请根据画面运动自动判断。'}`;
   const msgs = [{ role: 'system', content: sys + '\n输出格式要求：\n' + schema }, { role: 'user', content: user }];
-  return deepseekChat(msgs, mode === 'plan' ? 1600 : 700, { response_format: { type: 'json_object' }, temperature: 0.9 }).then(r => {
+  return deepseekChat(msgs, mode === 'plan' ? 3000 : (mode === 'meta' ? 700 : 2200), { response_format: { type: 'json_object' }, temperature: 0.85 }).then(r => {
     let txt = String(r.reply || '').trim();
     txt = txt.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
     let data = null;
@@ -1697,6 +1704,7 @@ function aiEditCall(b, mode, who) {
     return { data, usage: r.usage };
   });
 }
+
 function aiModHasContent(data, code) {
   try {
     if (String(code || '').trim()) return true;
@@ -2876,7 +2884,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true, cost: refundedM ? 0 : costMod, refunded: refundedM, result: outM, credits: creditsStatus(whoCr) });
       }
       // /api/ai/edit：按次消耗积分调用 DeepSeek 做剪辑方案 / 标题简介标签 / 封面设计
-      const modeCr = String(bCr.mode || 'plan') === 'meta' ? 'meta' : 'plan';
+      const modeCr = String(bCr.mode || 'plan') === 'meta' ? 'meta' : (String(bCr.mode || 'plan') === 'ae' ? 'ae' : 'plan');
       const costCr = modeCr === 'meta' ? CREDIT_COST_META : CREDIT_COST_PLAN;
       if (!aiKeyRead()) return json(res, 503, { ok: false, error: '管理员还没有设置 DeepSeek API 密钥，请稍后再试' });
       const limCr = aiLimits(), usCr = aiUsageLoad();
@@ -2900,11 +2908,16 @@ const server = http.createServer(async (req, res) => {
       usCr.hourYuan = +(+usCr.hourYuan + costYuanCr).toFixed(6);
       aiUsageSave(usCr);
       const outCr = aiOutCr.data || {};
+      if (modeCr === 'ae' && (!outCr.ae || !Array.isArray(outCr.ae.effects) || !outCr.ae.effects.length)) {
+        creditAdd(whoCr, costCr);
+        return json(res, 200, { ok: false, error: 'AI 没有生成有效 AE 特效，积分已退回，请重试', credits: creditsStatus(whoCr) });
+      }
       return json(res, 200, {
         ok: true, mode: modeCr, cost: costCr,
         title: outCr.title || '', desc: outCr.desc || '', tags: Array.isArray(outCr.tags) ? outCr.tags : [],
         cover: outCr.cover && typeof outCr.cover === 'object' ? outCr.cover : {},
         plan: modeCr === 'plan' && outCr.plan && typeof outCr.plan === 'object' ? outCr.plan : null,
+        ae: (modeCr === 'plan' || modeCr === 'ae') && outCr.ae && typeof outCr.ae === 'object' ? outCr.ae : null,
         summary: outCr.summary || '', credits: creditsStatus(whoCr)
       });
     } catch (e) { return json(res, 500, { ok: false, error: e && e.message || 'AI 剪辑服务出错' }); }

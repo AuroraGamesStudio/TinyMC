@@ -33,7 +33,21 @@ const VEBgmPresets = {
   funny: { name: '搞笑整活', bpm: 136, root: 60, chords: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]], style: 'funny', drums: 2 },
   calm: { name: '治愈安静', bpm: 72, root: 62, chords: [[0, 4, 7, 11], [9, 12, 16, 19], [5, 9, 12, 16], [7, 11, 14, 17]], style: 'calm', drums: 0 }
 };
-const VE_SIGN_REWARD = 20, VE_COST_PLAN = 10, VE_COST_META = 5;
+const VE_SIGN_REWARD = 20, VE_COST_PLAN = 10, VE_COST_META = 5, VE_COST_AE = 10;
+const VEEffects = [
+  { id: 'zoom', name: '冲击缩放', def: 0.5, max: 1.2, step: 0.05, desc: '焦点瞬间放大' },
+  { id: 'shake', name: '镜头震动', def: 0.6, max: 1.5, step: 0.05, desc: '手持抖动冲击' },
+  { id: 'rotate', name: '旋转', def: 5, max: 20, step: 0.5, desc: '旋转倾斜画面' },
+  { id: 'flash', name: '闪白', def: 0.65, max: 1, step: 0.05, desc: '瞬间闪白转场' },
+  { id: 'rgb', name: 'RGB 色散', def: 0.6, max: 1.5, step: 0.05, desc: '红蓝通道错位' },
+  { id: 'glitch', name: '故障错位', def: 0.6, max: 1.5, step: 0.05, desc: '横向切片故障' },
+  { id: 'scanlines', name: '扫描线', def: 0.45, max: 1, step: 0.05, desc: 'CRT 扫描线' },
+  { id: 'vignette', name: '电影暗角', def: 0.55, max: 1, step: 0.05, desc: '四周压暗聚焦中心' },
+  { id: 'grain', name: '胶片颗粒', def: 0.45, max: 1, step: 0.05, desc: '复古胶片噪点' },
+  { id: 'bars', name: '电影黑边', def: 0.18, max: 0.3, step: 0.01, desc: '上下黑边遮幅' },
+  { id: 'speedlines', name: '速度线', def: 0.65, max: 1.2, step: 0.05, desc: '漫画放射速度线' },
+  { id: 'blur', name: '画面模糊', def: 0.45, max: 1.5, step: 0.05, desc: '动态模糊' }
+];
 const VEMIME = (() => { try { return ScreenRec.pickMime(); } catch (e) { return ''; } })();
 
 const EditApi = {
@@ -112,6 +126,7 @@ const EditApi = {
 
 function veUid() { return 'x' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3); }
 function veClamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function veRnd(seed) { const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 function veNum(v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; }
 function veTime(s) {
   s = Math.max(0, Number(s) || 0);
@@ -123,6 +138,7 @@ function veTimeShort(s) {
   const m = Math.floor(s / 60), ss = Math.floor(s % 60);
   return String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
 }
+function veFxSec(s) { s = Math.max(0, Number(s) || 0); return (Math.round(s * 100) / 100).toFixed(2).replace(/0+$/, '').replace(/\.$/, '') + 's'; }
 function veDownload(blob, name) {
   const u = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -262,12 +278,12 @@ class VideoEditor {
     this.duration = Math.max(0.2, Number(opts.duration) || 0);
     this.srcW = 1920; this.srcH = 1080;
     this.state = {
-      clips: [], texts: [], stickers: [],
+      clips: [], texts: [], stickers: [], effects: [],
       music: { name: '', mood: '', buffer: null, volume: 0.22, enabled: false },
       title: '', desc: '', tags: '',
       cover: { time: 0, headline: '', subtitle: '', theme: 'neon', position: 'bottom' }
     };
-    this.selectedClipId = null; this.selectedTextId = null; this.selectedStickerId = null;
+    this.selectedClipId = null; this.selectedTextId = null; this.selectedStickerId = null; this.selectedEffectId = null;
     this.playhead = 0; this.playing = false; this.zoom = 1;
     this.quality = '1080';
     this.points = null; this.credits = null; this.creditsErr = '';
@@ -355,7 +371,7 @@ class VideoEditor {
 .tme-ai-status.err{color:#ffaaaa;border-color:#000;box-shadow:inset 2px 2px 0 #6b2020}
 .tme-ai-status.ok{color:#a8f0b8;box-shadow:inset 2px 2px 0 #23553a}
 .tme-ai-status.busy{color:#ffe08a;box-shadow:inset 2px 2px 0 #5e4a20}
-.tme-timeline-wrap{flex:0 0 auto;background:#181818;border-top:3px solid #000;box-shadow:inset 0 2px 0 #484848;display:flex;flex-direction:column;height:174px}
+.tme-timeline-wrap{flex:0 0 auto;background:#181818;border-top:3px solid #000;box-shadow:inset 0 2px 0 #484848;display:flex;flex-direction:column;height:206px}
 .tme-toolbar{height:32px;flex:0 0 32px;display:flex;align-items:center;gap:5px;padding:0 8px;overflow-x:auto;white-space:nowrap;border-bottom:2px solid #000;background:#2a2a2a;box-shadow:inset 0 -2px 0 #444}
 .tme-toolbar .tme-btn{padding:3px 8px;min-height:24px;font-size:11px}
 .tme-toolbar .tme-sep{width:2px;height:16px;background:#000;box-shadow:1px 0 0 #555;flex:0 0 2px;margin:0 2px}
@@ -366,10 +382,10 @@ class VideoEditor {
 .tme-tick{position:absolute;top:0;height:16px;border-left:1px solid #666;padding-left:3px;font-size:9px;color:#c0c0c0;line-height:15px;white-space:nowrap;text-shadow:none}
 .tme-track{position:absolute;left:0;right:0;height:28px;border-bottom:1px solid #333}
 .tme-track-label{position:absolute;left:0;top:0;width:40px;height:100%;background:#2b2b2b;border-right:2px solid #000;box-shadow:inset -1px 0 0 #444;color:#e0e0e0;font-size:10px;display:flex;align-items:center;justify-content:center;z-index:3;pointer-events:none}
-.tme-track-video{top:18px;height:34px}
-.tme-track-text{top:54px}.tme-track-sticker{top:84px}.tme-track-audio{top:114px}
-.tme-clips,.tme-texts,.tme-stickers,.tme-audio{position:absolute;left:42px;top:0;height:100%;right:0}
-.tme-clip{position:absolute;top:3px;height:28px;border:2px solid #000;box-shadow:inset 2px 2px 0 rgba(255,255,255,.28),inset -2px -2px 0 rgba(0,0,0,.35);background:var(--c1,#3b5b86);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;cursor:pointer;touch-action:none;min-width:8px}
+.tme-track-video{top:18px;height:30px}
+.tme-track-text{top:50px;height:24px}.tme-track-sticker{top:76px;height:24px}.tme-track-fx{top:102px;height:24px}.tme-track-audio{top:128px;height:22px}
+.tme-clips,.tme-texts,.tme-stickers,.tme-effects,.tme-audio{position:absolute;left:42px;top:0;height:100%;right:0}
+.tme-clip{position:absolute;top:3px;height:24px;border:2px solid #000;box-shadow:inset 2px 2px 0 rgba(255,255,255,.28),inset -2px -2px 0 rgba(0,0,0,.35);background:var(--c1,#3b5b86);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;cursor:pointer;touch-action:none;min-width:8px}
 .tme-clip span{pointer-events:none;padding:0 8px;overflow:hidden;text-overflow:ellipsis;text-shadow:1px 1px 0 rgba(0,0,0,.8);font-weight:700}
 .tme-clip.on{outline:2px solid #ffe066;outline-offset:-2px;z-index:2;box-shadow:inset 0 0 0 2px #ffe066}
 .tme-trim{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize;touch-action:none;z-index:4}
@@ -379,6 +395,12 @@ class VideoEditor {
 .tme-block{position:absolute;top:3px;height:22px;font-size:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;cursor:grab;touch-action:none;border:2px solid #000;box-shadow:inset 1px 1px 0 rgba(255,255,255,.25),inset -1px -1px 0 rgba(0,0,0,.35);padding:0 5px;min-width:10px;text-shadow:1px 1px 0 rgba(0,0,0,.7)}
 .tme-text-block{background:#6b45a8;color:#f4ecff}
 .tme-sticker-block{background:#b05a22;color:#fff4e0}
+.tme-fx-block{background:#2b6b9e;color:#e4f6ff}
+.tme-fx-block:before{content:"◆ ";color:#ffd95e;font-size:8px}
+.tme-fx-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-bottom:7px}
+.tme-fx-grid .tme-chip{padding:5px 1px;text-align:center;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tme-fx-edit{transition:opacity .15s}
+.tme-fx-edit .tme-info{margin-bottom:6px}
 .tme-block.on{outline:2px solid #ffe066;outline-offset:-2px;z-index:2}
 .tme-audio-block{position:absolute;top:3px;height:22px;left:0;right:0;background:#1f7764;color:#e3fff8;font-size:10px;display:flex;align-items:center;padding:0 8px;overflow:hidden;white-space:nowrap;pointer-events:none;border:2px solid #000;box-shadow:inset 1px 1px 0 rgba(255,255,255,.22);text-shadow:1px 1px 0 #0c332b}
 .tme-playhead{position:absolute;top:0;bottom:0;width:2px;background:#ff5a5a;left:42px;pointer-events:none;z-index:6;box-shadow:1px 0 0 #5a0000}
@@ -411,10 +433,10 @@ class VideoEditor {
  .tme-credits{padding:4px 8px;font-size:11px;min-height:25px}
  .tme-panel{width:248px;max-width:248px;flex-basis:248px}
  .tme-panel-body{padding:7px 8px 12px}
- .tme-timeline-wrap{height:148px}
  .tme-toolbar{height:29px;flex-basis:29px}
- .tme-track-video{top:18px;height:30px}.tme-clip{height:24px;top:3px}
- .tme-track-text{top:50px;height:25px}.tme-track-sticker{top:76px;height:25px}.tme-track-audio{top:102px;height:25px}
+ .tme-timeline-wrap{height:174px}
+ .tme-track-video{top:18px;height:28px}.tme-clip{height:22px;top:3px}
+ .tme-track-text{top:47px;height:23px}.tme-track-sticker{top:71px;height:23px}.tme-track-fx{top:94px;height:22px}.tme-track-audio{top:117px;height:22px}
  .tme-block{height:19px;top:3px}
  .tme-canvas-wrap{width:auto;height:calc(100% - 31px);max-width:100%;max-height:none;margin:0 auto}
  .tme-stage{padding:4px 6px 2px;gap:3px}
@@ -428,11 +450,11 @@ class VideoEditor {
  .tme-stage{flex:0 0 auto;height:calc(56.25vw + 34px);max-height:42vh}
  .tme-canvas-wrap{width:100%;height:auto;max-height:calc(100% - 32px);margin:0}
  .tme-panel{width:100%;max-width:none;flex:1 1 auto;border-left:none;border-top:3px solid #000;min-height:120px}
- .tme-timeline-wrap{height:136px}
+ .tme-timeline-wrap{height:170px}
  .tme-toolbar{height:28px;flex-basis:28px}
  .tme-track-video{top:16px;height:26px}.tme-ruler{height:14px}
- .tme-track-text{top:43px;height:22px}.tme-track-sticker{top:66px;height:22px}.tme-track-audio{top:89px;height:22px}
- .tme-clip{height:21px}.tme-block{height:17px;top:2px}.tme-audio-block{height:17px;top:2px}
+ .tme-track-text{top:43px;height:21px}.tme-track-sticker{top:65px;height:21px}.tme-track-fx{top:87px;height:21px}.tme-track-audio{top:109px;height:21px}
+ .tme-clip{height:20px}.tme-block{height:17px;top:2px}.tme-audio-block{height:17px;top:2px}
  .tme-tabs button{padding:5px 7px;font-size:11px}
  .tme-root .tme-cover-canvas{width:auto!important;max-width:100%!important;max-height:150px!important;height:auto!important;margin-left:auto;margin-right:auto}
 }
@@ -480,6 +502,7 @@ class VideoEditor {
         <button data-tab="basic" class="on">画面</button>
         <button data-tab="text">文字</button>
         <button data-tab="sticker">贴纸</button>
+        <button data-tab="ae">AE 特效</button>
         <button data-tab="music">音乐</button>
         <button data-tab="cover">封面/发布</button>
         <button data-tab="ai">AI/积分</button>
@@ -536,6 +559,24 @@ class VideoEditor {
           <div class="tme-hint">橙色贴纸块可以拖动平移时间；拖动预览区贴纸？用上面的 X / Y 滑块即可定位。</div>
         </section>
 
+        <section class="tme-sec" data-panel="ae">
+          <h4>AE 动效合成（点击添加）</h4>
+          <div class="tme-fx-grid tme-fx-add"><button class="tme-chip" data-fx="zoom">冲击缩放</button><button class="tme-chip" data-fx="shake">镜头震动</button><button class="tme-chip" data-fx="rotate">旋转</button><button class="tme-chip" data-fx="flash">闪白</button><button class="tme-chip" data-fx="rgb">RGB 色散</button><button class="tme-chip" data-fx="glitch">故障错位</button><button class="tme-chip" data-fx="scanlines">扫描线</button><button class="tme-chip" data-fx="vignette">电影暗角</button><button class="tme-chip" data-fx="grain">胶片颗粒</button><button class="tme-chip" data-fx="bars">电影黑边</button><button class="tme-chip" data-fx="speedlines">速度线</button><button class="tme-chip" data-fx="blur">画面模糊</button></div>
+          <h4>选中的特效层</h4>
+          <div class="tme-info tme-fx-info">还没有特效，点上面的按钮在当前播放头添加</div>
+          <div class="tme-fx-edit">
+            <div class="tme-row"><label>强度</label><input type="range" class="tme-fx-intensity" min="0" max="2" step="0.05" style="flex:1"><span class="tme-fx-intensity-v">--</span></div>
+            <div class="tme-row"><label>开始</label><input type="number" class="tme-fx-t0" step="0.1" min="0" style="width:62px"><label>结束</label><input type="number" class="tme-fx-t1" step="0.1" min="0" style="width:62px"><button class="tme-btn tme-fx-set0" title="起点=当前播放头">起点=当前</button></div>
+            <div class="tme-row"><label><input type="checkbox" class="tme-fx-fade"> 入出场淡入淡出</label></div>
+            <h4>关键帧动画</h4>
+            <div class="tme-row"><label>倍率</label><input type="range" class="tme-fx-kf-val" min="0" max="2" step="0.05" value="1" style="flex:1"><span class="tme-fx-kf-val-v">1.00</span></div>
+            <div class="tme-row"><button class="tme-btn tme-fx-kf-add" style="flex:1">+ 在播放头加关键帧</button><button class="tme-btn tme-fx-kf-clear">清空</button></div>
+            <div class="tme-info tme-fx-kf-info">没有关键帧：用强度滑块固定值；在播放头点「+ 在播放头加关键帧」做 0→1 倍率动画</div>
+            <div class="tme-row"><button class="tme-btn tme-danger tme-fx-del">删除这个特效</button></div>
+          </div>
+          <div class="tme-hint">蓝色特效块可拖动时间；多个特效叠加，关键帧控制强度倍率；导出 MP4 同步合成。</div>
+        </section>
+
         <section class="tme-sec" data-panel="music">
           <h4>内置背景音乐（离线合成，免费商用不侵权）</h4>
           <div class="tme-music-presets">
@@ -587,10 +628,11 @@ class VideoEditor {
             <button class="tme-btn tme-primary tme-signin" style="margin-left:auto">签到 +${VE_SIGN_REWARD}</button>
           </div>
           <div class="tme-info tme-credits-note">每日签到 +20 积分，连续第 7 天额外 +30。AI 一键成片消耗 ${VE_COST_PLAN} 积分，AI 生成标题和封面消耗 ${VE_COST_META} 积分；调用失败自动退还积分。</div>
-          <h4>AI 一键成片 / 生成标题封面</h4>
+          <h4>AI 一键成片 / AE 特效 / 生成标题封面</h4>
           <div class="tme-field"><span>想剪成什么风格？（可选）</span><textarea class="tme-ai-prompt" rows="2" maxlength="300" placeholder="例如：高燃卡点、搞笑整活、教程解说；不填就由 AI 根据画面自动决定"></textarea></div>
           <div class="tme-row">
             <button class="tme-btn tme-ai tme-ai-plan">AI 一键成片（${VE_COST_PLAN}积分）</button>
+            <button class="tme-btn tme-ai tme-ai-ae">AI 生成 AE 特效（${VE_COST_AE}积分）</button>
             <button class="tme-btn tme-btn tme-ai-meta2">生成标题+封面（${VE_COST_META}积分）</button>
           </div>
           <div class="tme-ai-status tme-ai-status-box">AI 会分析画面运动节奏，自动裁出高光片段、调节速度/滤镜、加花字和贴纸、选背景音乐，并生成 B站标题、简介、标签和封面文案。使用管理员在服务器配置的 DeepSeek API。</div>
@@ -618,6 +660,7 @@ class VideoEditor {
         <div class="tme-track tme-track-video"><div class="tme-track-label">视频</div><div class="tme-clips"></div></div>
         <div class="tme-track tme-track-text"><div class="tme-track-label">文字</div><div class="tme-texts"></div></div>
         <div class="tme-track tme-track-sticker"><div class="tme-track-label">贴纸</div><div class="tme-stickers"></div></div>
+        <div class="tme-track tme-track-fx"><div class="tme-track-label">特效</div><div class="tme-effects"></div></div>
         <div class="tme-track tme-track-audio"><div class="tme-track-label">音乐</div><div class="tme-audio"></div></div>
         <div class="tme-playhead"></div>
       </div>
@@ -646,12 +689,13 @@ class VideoEditor {
       clipInfo: q('.tme-clip-info'), speeds: qa('.tme-spd'), filters: qa('.tme-flt'),
       textInfo: q('.tme-text-info'), textEdit: q('.tme-text-edit'), textContent: q('.tme-text-content'), textSize: q('.tme-text-size'), textSizeV: q('.tme-text-size-v'), textColor: q('.tme-text-color'), textPos: qa('.tme-text-pos'), textX: q('.tme-text-x'), textXV: q('.tme-text-x-v'), textY: q('.tme-text-y'), textYV: q('.tme-text-y-v'), textT0: q('.tme-text-t0'), textT1: q('.tme-text-t1'),
       stickerInfo: q('.tme-sticker-info'), stickerEdit: q('.tme-sticker-edit'), stickerSize: q('.tme-sticker-size'), stickerSizeV: q('.tme-sticker-size-v'), stickerX: q('.tme-sticker-x'), stickerXV: q('.tme-sticker-x-v'), stickerY: q('.tme-sticker-y'), stickerYV: q('.tme-sticker-y-v'), stickerT0: q('.tme-sticker-t0'), stickerT1: q('.tme-sticker-t1'),
+      fxInfo: q('.tme-fx-info'), fxEdit: q('.tme-fx-edit'), fxIntensity: q('.tme-fx-intensity'), fxIntensityV: q('.tme-fx-intensity-v'), fxT0: q('.tme-fx-t0'), fxT1: q('.tme-fx-t1'), fxFade: q('.tme-fx-fade'), fxKfVal: q('.tme-fx-kf-val'), fxKfValV: q('.tme-fx-kf-val-v'), fxKfInfo: q('.tme-fx-kf-info'), fxAddBtns: qa('.tme-fx-add .tme-chip'),
       musicInfo: q('.tme-music-info'), musicVol: q('.tme-music-vol'), musicVolV: q('.tme-music-vol-v'), moods: qa('.tme-mood'),
       coverHeadline: q('.tme-cover-headline'), coverSubtitle: q('.tme-cover-subtitle'), coverTheme: q('.tme-cover-theme'), coverTime: q('.tme-cover-time'), coverRefresh: q('.tme-cover-refresh'),
       pubTitle: q('.tme-pub-title'), pubDesc: q('.tme-pub-desc'), pubTags: q('.tme-pub-tags'),
       aiStatus: q('.tme-ai-status-box'), aiPrompt: q('.tme-ai-prompt'),
       modalWrap: q('.tme-modal-wrap'), modalTitle: q('.tme-modal-title'), modalBody: q('.tme-modal-body'), modalX: q('.tme-modal-x'),
-      toast: q('.tme-toast'), timelineScroll: q('.tme-timeline-scroll'), timeline: q('.tme-timeline'), ruler: q('.tme-ruler'), clipsEl: q('.tme-clips'), textsEl: q('.tme-texts'), stickersEl: q('.tme-stickers'), audioEl: q('.tme-audio'), playheadEl: q('.tme-playhead'),
+      toast: q('.tme-toast'), timelineScroll: q('.tme-timeline-scroll'), timeline: q('.tme-timeline'), ruler: q('.tme-ruler'), clipsEl: q('.tme-clips'), textsEl: q('.tme-texts'), stickersEl: q('.tme-stickers'), effectsEl: q('.tme-effects'), audioEl: q('.tme-audio'), playheadEl: q('.tme-playhead'),
       quality: q('.tme-quality')
     };
   }
@@ -801,6 +845,19 @@ class VideoEditor {
     this.dom.stickerT1.onchange = () => { const it = this.selectedSticker(); if (!it) return; let v = veNum(this.dom.stickerT1.value, it.t1); it.t1 = veClamp(v, it.t0 + 0.2, Math.max(0.3, this.timelineDur())); this.syncStickerControls(); this.renderTimeline(); this.drawPreview(); };
     q('.tme-sticker-del').onclick = () => this.deleteSelected();
 
+    // AE 特效
+    this.dom.fxAddBtns.forEach(b => b.onclick = () => this.addEffect(b.getAttribute('data-fx')));
+    this.dom.fxIntensity.oninput = () => { const it = this.selectedEffect(); if (!it) return; it.intensity = veClamp(veNum(this.dom.fxIntensity.value, 0.5), 0.02, this.fxMax(it.type)); this.dom.fxIntensityV.textContent = (+it.intensity).toFixed(2); this.drawPreview(); };
+    this.dom.fxIntensity.onchange = () => { this.pushHistory(); };
+    this.dom.fxT0.onchange = () => { const it = this.selectedEffect(); if (!it) return; let v = veNum(this.dom.fxT0.value, it.t0); it.t0 = +veClamp(v, 0, Math.max(0, it.t1 - 0.15)).toFixed(2); this.dom.fxT0.value = it.t0.toFixed(1); this.syncAeControls(); this.renderTimeline(); this.drawPreview(); };
+    this.dom.fxT1.onchange = () => { const it = this.selectedEffect(); if (!it) return; let v = veNum(this.dom.fxT1.value, it.t1); it.t1 = +veClamp(v, it.t0 + 0.15, Math.max(0.3, this.timelineDur())).toFixed(2); this.dom.fxT1.value = it.t1.toFixed(1); this.syncAeControls(); this.renderTimeline(); this.drawPreview(); };
+    q('.tme-fx-set0').onclick = () => { const it = this.selectedEffect(); if (!it) return; const dur = Math.max(0.3, this.timelineDur()); const len = Math.max(0.2, it.t1 - it.t0); it.t0 = +veClamp(this.playhead, 0, Math.max(0, dur - 0.15)).toFixed(2); it.t1 = +Math.min(dur, it.t0 + len).toFixed(2); this.syncAeControls(); this.renderTimeline(); this.drawPreview(); };
+    this.dom.fxFade.onchange = () => { const it = this.selectedEffect(); if (!it) return; this.pushHistory(); it.fade = !!this.dom.fxFade.checked; this.drawPreview(); };
+    this.dom.fxKfVal.oninput = () => { this.dom.fxKfValV.textContent = veNum(this.dom.fxKfVal.value, 1).toFixed(2); };
+    q('.tme-fx-kf-add').onclick = () => this.addKeyframe();
+    q('.tme-fx-kf-clear').onclick = () => { const it = this.selectedEffect(); if (!it) return; this.pushHistory(); it.keyframes = []; this.syncAeControls(); this.drawPreview(); this.toast('已清空关键帧'); };
+    q('.tme-fx-del').onclick = () => this.deleteSelected();
+
     // 音乐
     this.dom.moods.forEach(b => b.onclick = () => this.chooseMood(b.getAttribute('data-mood')));
     q('.tme-music-file').onchange = (e) => this.uploadMusic(e.target);
@@ -829,6 +886,7 @@ class VideoEditor {
     // AI / 积分
     this.dom.signin.onclick = () => this.signIn();
     q('.tme-ai-plan').onclick = () => this.runAi('plan');
+    this.qa('.tme-ai-ae').forEach(b => b.onclick = () => { this.switchTab('ai'); this.runAi('ae'); });
     this.qa('.tme-ai-meta, .tme-ai-meta2').forEach(b => b.onclick = () => { this.switchTab('ai'); this.runAi('meta'); });
 
     // 时间轴点击 / 拖动
@@ -849,6 +907,9 @@ class VideoEditor {
   selectedClip() { return this.state.clips.find(c => c.id === this.selectedClipId) || this.state.clips[0] || null; }
   selectedText() { return this.state.texts.find(x => x.id === this.selectedTextId) || null; }
   selectedSticker() { return this.state.stickers.find(x => x.id === this.selectedStickerId) || null; }
+  selectedEffect() { return (this.state.effects || []).find(x => x.id === this.selectedEffectId) || null; }
+  fxDef(type) { return VEEffects.find(e => e.id === type) || VEEffects[0]; }
+  fxMax(type) { const d = this.fxDef(type); return d ? d.max : 1.5; }
   filterName(id) { return (VEFilters.find(f => f.id === id) || VEFilters[0]).name; }
   clipAt(t) {
     const clips = this.state.clips; let acc = 0;
@@ -866,7 +927,7 @@ class VideoEditor {
   // ---------- 历史 ----------
   snapshot() {
     return JSON.stringify({
-      clips: this.state.clips, texts: this.state.texts, stickers: this.state.stickers,
+      clips: this.state.clips, texts: this.state.texts, stickers: this.state.stickers, effects: this.state.effects,
       title: this.state.title, desc: this.state.desc, tags: this.state.tags, cover: this.state.cover
     });
   }
@@ -884,13 +945,14 @@ class VideoEditor {
   restoreSnapshot(snap) {
     try {
       const o = JSON.parse(snap);
-      this.state.clips = o.clips || []; this.state.texts = o.texts || []; this.state.stickers = o.stickers || [];
+      this.state.clips = o.clips || []; this.state.texts = o.texts || []; this.state.stickers = o.stickers || []; this.state.effects = Array.isArray(o.effects) ? o.effects : [];
       this.state.title = o.title || ''; this.state.desc = o.desc || ''; this.state.tags = o.tags || '';
       this.state.cover = Object.assign({ time: 0, headline: '', subtitle: '', theme: 'neon', position: 'bottom' }, o.cover || {});
       if (!this.state.clips.length) { this.state.clips = [{ id: veUid(), start: 0, end: this.duration, speed: 1, filter: 'none' }]; }
       if (!this.state.clips.find(c => c.id === this.selectedClipId)) this.selectedClipId = this.state.clips[0].id;
       if (!this.state.texts.find(x => x.id === this.selectedTextId)) this.selectedTextId = null;
       if (!this.state.stickers.find(x => x.id === this.selectedStickerId)) this.selectedStickerId = null;
+      if (!this.state.effects.find(x => x.id === this.selectedEffectId)) this.selectedEffectId = null;
       this.playhead = veClamp(this.playhead, 0, this.timelineDur());
       this.syncCoverInputs(); this.refreshAll(); this.seek(this.playhead); this.scheduleCover();
     } catch (e) { }
@@ -907,7 +969,7 @@ class VideoEditor {
 
   // ---------- 刷新 UI ----------
   refreshAll() {
-    this.renderTimeline(); this.syncBasicControls(); this.syncTextControls(); this.syncStickerControls(); this.syncMusicControls(); this.syncCoverInputs(); this.updateCreditsUI(); this.drawPreview(); this.updateTimeUI(); this.updateHistoryBtns();
+    this.renderTimeline(); this.syncBasicControls(); this.syncTextControls(); this.syncStickerControls(); this.syncAeControls(); this.syncMusicControls(); this.syncCoverInputs(); this.updateCreditsUI(); this.drawPreview(); this.updateTimeUI(); this.updateHistoryBtns();
   }
   updateTimeUI() {
     const dur = this.timelineDur();
@@ -956,6 +1018,27 @@ class VideoEditor {
     d.stickerY.value = it.y; d.stickerYV.textContent = (+it.y).toFixed(2);
     d.stickerT0.value = (+it.t0).toFixed(1); d.stickerT1.value = (+it.t1).toFixed(1);
   }
+  syncAeControls() {
+    const it = this.selectedEffect(), d = this.dom;
+    if (!d || !d.fxInfo) return;
+    const on = !!it;
+    d.fxEdit.style.opacity = on ? '1' : '.45';
+    d.fxEdit.style.pointerEvents = on ? 'auto' : 'none';
+    if (!it) {
+      d.fxInfo.textContent = this.state.effects.length ? ('在时间轴上点选一个特效层来编辑（共 ' + this.state.effects.length + ' 个）') : '还没有特效，点上面的按钮在当前播放头添加';
+      d.fxKfInfo.textContent = '没有关键帧：用强度滑块固定值；在播放头点「+关键帧」做 0→1 倍率动画';
+      return;
+    }
+    const def = this.fxDef(it.type);
+    d.fxInfo.textContent = `已选中：${def.name} · ${veFxSec(it.t0)} → ${veFxSec(it.t1)} · ${def.desc}`;
+    d.fxIntensity.min = '0.02'; d.fxIntensity.max = String(def.max); d.fxIntensity.step = String(def.step || 0.05);
+    d.fxIntensity.value = it.intensity; d.fxIntensityV.textContent = (+it.intensity).toFixed(2);
+    if (document.activeElement !== d.fxT0) d.fxT0.value = (+it.t0).toFixed(1);
+    if (document.activeElement !== d.fxT1) d.fxT1.value = (+it.t1).toFixed(1);
+    d.fxFade.checked = it.fade !== false;
+    const kfs = Array.isArray(it.keyframes) ? it.keyframes : [];
+    d.fxKfInfo.textContent = kfs.length ? ('关键帧 ' + kfs.length + ' 个：' + kfs.map(k => veFxSec(k.t) + '×' + (+k.v).toFixed(2).replace(/0+$/, '').replace(/\.$/, '')).join(' → ')) : '没有关键帧：用强度滑块固定值；在播放头点「+ 在播放头加关键帧」做 0→1 倍率动画';
+  }
   syncMusicControls() {
     const m = this.state.music, d = this.dom;
     d.musicInfo.textContent = m.enabled && m.buffer ? `正在使用：${m.name || '背景音乐'} · 音量 ${Math.round(m.volume * 100)}%` : (m.mood === 'none' || !m.enabled ? '背景音乐已关闭（导出只保留视频原声）' : (m.mood ? '正在合成背景音乐…' : '还没有背景音乐，选一个上面的风格试试'));
@@ -987,7 +1070,7 @@ class VideoEditor {
     if (cr) {
       d.signin.disabled = !!cr.signedToday || this.signBusy;
       d.signin.textContent = this.signBusy ? '签到中…' : (cr.signedToday ? '今日已签到' : `签到 +${cr.signReward || VE_SIGN_REWARD}`);
-      d.creditsNote.textContent = `每日签到 +${cr.signReward || VE_SIGN_REWARD} 积分，连续第 7 天额外 +${cr.streakBonus || 30}。当前连续 ${cr.streak || 0} 天。AI 一键成片 ${cr.costPlan || VE_COST_PLAN} 积分/次，AI 标题封面 ${cr.costMeta || VE_COST_META} 积分/次；失败自动退积分。`;
+      d.creditsNote.textContent = `每日签到 +${cr.signReward || VE_SIGN_REWARD} 积分，连续第 7 天额外 +${cr.streakBonus || 30}。当前连续 ${cr.streak || 0} 天。AI 一键成片 / AE 特效 ${cr.costPlan || VE_COST_PLAN} 积分/次，AI 标题封面 ${cr.costMeta || VE_COST_META} 积分/次；失败自动退积分。`;
     } else if (this.creditsErr) {
       d.creditsNote.textContent = '积分读取失败：' + this.creditsErr;
       d.signin.disabled = true;
@@ -1035,6 +1118,13 @@ class VideoEditor {
       sh += `<div class="tme-block tme-sticker-block${x.id === this.selectedStickerId ? ' on' : ''}" data-sid="${x.id}" style="left:${x.t0 * pps}px;width:${w}px" title="贴纸 ${x.emoji}">${x.emoji} ${veTimeShort(x.t1 - x.t0)}</div>`;
     }
     this.dom.stickersEl.innerHTML = sh;
+    let fh = '';
+    for (const x of (this.state.effects || [])) {
+      const w = Math.max(8, (x.t1 - x.t0) * pps);
+      const def = this.fxDef(x.type);
+      fh += `<div class="tme-block tme-fx-block${x.id === this.selectedEffectId ? ' on' : ''}" data-fid="${x.id}" style="left:${x.t0 * pps}px;width:${w}px" title="AE 特效：${def.name}">FX ${def.name}${Array.isArray(x.keyframes) && x.keyframes.length ? ' ◆' + x.keyframes.length : ''}</div>`;
+    }
+    if (this.dom.effectsEl) this.dom.effectsEl.innerHTML = fh;
     this.dom.audioEl.innerHTML = (this.state.music.enabled && this.state.music.buffer) ? `<div class="tme-audio-block">${String(this.state.music.name || '背景音乐')} · 循环 · 音量 ${Math.round(this.state.music.volume * 100)}%</div>` : '';
     this.updatePlayheadUI();
     this.updateTimeUI();
@@ -1054,7 +1144,7 @@ class VideoEditor {
     if (trim) {
       e.preventDefault(); e.stopPropagation();
       const c = this.state.clips.find(x => x.id === trim.getAttribute('data-id')); if (!c) return;
-      this.selectedClipId = c.id; this.selectedTextId = null; this.selectedStickerId = null;
+      this.selectedClipId = c.id; this.selectedTextId = null; this.selectedStickerId = null; this.selectedEffectId = null;
       this.pushHistory();
       this.tlDrag = { kind: 'trim', side: trim.getAttribute('data-side'), clip: c, x0: e.clientX, start0: c.start, end0: c.end, pps0: this.pps };
       try { this.dom.timelineScroll.setPointerCapture(e.pointerId); } catch (er) { }
@@ -1064,8 +1154,8 @@ class VideoEditor {
     const clipEl = target.closest && target.closest('.tme-clip');
     if (clipEl) {
       this.pause();
-      this.selectedClipId = clipEl.getAttribute('data-id'); this.selectedTextId = null; this.selectedStickerId = null;
-      this.syncBasicControls(); this.syncTextControls(); this.syncStickerControls(); this.renderTimeline();
+      this.selectedClipId = clipEl.getAttribute('data-id'); this.selectedTextId = null; this.selectedStickerId = null; this.selectedEffectId = null;
+      this.syncBasicControls(); this.syncTextControls(); this.syncStickerControls(); this.syncAeControls(); this.renderTimeline();
       return;
     }
     const tEl = target.closest && target.closest('.tme-text-block');
@@ -1073,7 +1163,7 @@ class VideoEditor {
       this.pause();
       const id = tEl.getAttribute('data-tid'), it = this.state.texts.find(x => x.id === id);
       if (!it) return;
-      this.selectedTextId = id; this.selectedStickerId = null;
+      this.selectedTextId = id; this.selectedStickerId = null; this.selectedEffectId = null;
       this.pushHistory();
       this.tlDrag = { kind: 'text', item: it, x0: e.clientX, t00: it.t0, t10: it.t1, pps0: this.pps, moved: false };
       try { this.dom.timelineScroll.setPointerCapture(e.pointerId); } catch (er) { }
@@ -1085,11 +1175,24 @@ class VideoEditor {
       this.pause();
       const id = sEl.getAttribute('data-sid'), it = this.state.stickers.find(x => x.id === id);
       if (!it) return;
-      this.selectedStickerId = id; this.selectedTextId = null;
+      this.selectedStickerId = id; this.selectedTextId = null; this.selectedEffectId = null;
       this.pushHistory();
       this.tlDrag = { kind: 'sticker', item: it, x0: e.clientX, t00: it.t0, t10: it.t1, pps0: this.pps, moved: false };
       try { this.dom.timelineScroll.setPointerCapture(e.pointerId); } catch (er) { }
       this.switchTab('sticker'); this.syncStickerControls(); this.renderTimeline();
+      return;
+    }
+    const fEl = target.closest && target.closest('.tme-fx-block');
+    if (fEl) {
+      e.preventDefault(); e.stopPropagation();
+      this.pause();
+      const id = fEl.getAttribute('data-fid'), it = (this.state.effects || []).find(x => x.id === id);
+      if (!it) return;
+      this.selectedEffectId = id; this.selectedTextId = null; this.selectedStickerId = null;
+      this.pushHistory();
+      this.tlDrag = { kind: 'effect', item: it, x0: e.clientX, t00: it.t0, t10: it.t1, pps0: this.pps, moved: false };
+      try { this.dom.timelineScroll.setPointerCapture(e.pointerId); } catch (er) { }
+      this.switchTab('ae'); this.syncTextControls(); this.syncStickerControls(); this.syncAeControls(); this.renderTimeline(); this.drawPreview();
       return;
     }
     // 点空白 / 刻度 / 轨道背景：跳转播放头
@@ -1109,13 +1212,13 @@ class VideoEditor {
       c.start = Math.round(c.start * 100) / 100; c.end = Math.round(c.end * 100) / 100;
       this.renderTimeline(); this.syncBasicControls(); this.drawPreview();
       this.updateTimeUI();
-    } else if (d.kind === 'text' || d.kind === 'sticker') {
+    } else if (d.kind === 'text' || d.kind === 'sticker' || d.kind === 'effect') {
       const dtt = (e.clientX - d.x0) / (d.pps0 || this.pps || 20);
       if (Math.abs(e.clientX - d.x0) > 2) d.moved = true;
       const len = d.t10 - d.t00, max = this.timelineDur();
       const nt0 = veClamp(d.t00 + dtt, 0, Math.max(0, max - Math.min(len, max)));
       d.item.t0 = Math.round(nt0 * 100) / 100; d.item.t1 = Math.round((nt0 + len) * 100) / 100;
-      this.renderTimeline(); if (d.kind === 'text') this.syncTextControls(); else this.syncStickerControls();
+      this.renderTimeline(); if (d.kind === 'text') this.syncTextControls(); else if (d.kind === 'sticker') this.syncStickerControls(); else this.syncAeControls();
       this.drawPreview();
     } else if (d.kind === 'seek') {
       this.seek(this.timelineTimeFromEvent(e));
@@ -1157,6 +1260,10 @@ class VideoEditor {
     if (this.selectedStickerId) {
       this.pushHistory(); this.state.stickers = this.state.stickers.filter(x => x.id !== this.selectedStickerId); this.selectedStickerId = null;
       this.refreshAll(); this.toast('已删除贴纸'); return;
+    }
+    if (this.selectedEffectId) {
+      this.pushHistory(); this.state.effects = (this.state.effects || []).filter(x => x.id !== this.selectedEffectId); this.selectedEffectId = null;
+      this.refreshAll(); this.toast('已删除 AE 特效'); return;
     }
     const c = this.selectedClip(); if (!c) return;
     if (this.state.clips.length <= 1) { this.toast('至少要保留一个视频片段；想剪短可以拖片段两端裁剪', 'err'); return; }
@@ -1210,6 +1317,85 @@ class VideoEditor {
     const it = { id: veUid(), emoji: String(emoji || '🔥'), t0, t1: Math.max(t0 + 0.3, t1), x: 0.8, y: 0.25, size: 14, fade: true };
     this.pushHistory(); this.state.stickers.push(it); this.selectedStickerId = it.id; this.selectedTextId = null;
     this.refreshAll(); this.toast('已添加贴纸 ' + it.emoji, 'ok');
+  }
+
+  // ---------- AE 特效合成 ----------
+  addEffect(type) {
+    const def = VEEffects.find(e => e.id === type); if (!def) return;
+    this.pause();
+    const dur = Math.max(0.3, this.timelineDur());
+    let t0 = veClamp(this.playhead, 0, Math.max(0, dur - 0.15));
+    let t1 = Math.min(dur, t0 + 2.5);
+    if (t1 - t0 < 0.3) { t0 = Math.max(0, dur - 2.5); t1 = dur; }
+    const it = { id: veUid(), type: def.id, t0: +t0.toFixed(2), t1: +t1.toFixed(2), intensity: def.def, fade: true, cx: 0.5, cy: 0.5, keyframes: [] };
+    this.pushHistory(); this.state.effects.push(it);
+    this.selectedEffectId = it.id; this.selectedTextId = null; this.selectedStickerId = null;
+    this.switchTab('ae'); this.refreshAll(); this.drawPreview();
+    this.toast('已添加 AE 特效「' + def.name + '」，可在时间轴上拖动调整', 'ok');
+  }
+  addKeyframe() {
+    const it = this.selectedEffect(); if (!it) return;
+    const raw = veClamp(veNum(this.dom.fxKfVal.value, 1), 0, 2);
+    const t = +veClamp(this.playhead, it.t0, it.t1).toFixed(2);
+    this.pushHistory();
+    if (!Array.isArray(it.keyframes)) it.keyframes = [];
+    const ex = it.keyframes.find(k => Math.abs(k.t - t) < 0.06);
+    if (ex) ex.v = +raw.toFixed(2); else it.keyframes.push({ t, v: +raw.toFixed(2) });
+    it.keyframes.sort((a, b) => a.t - b.t);
+    this.syncAeControls(); this.renderTimeline(); this.drawPreview();
+    this.toast('关键帧：' + veFxSec(t) + ' ×' + raw.toFixed(2), 'ok');
+  }
+  fxAmountAt(e, t) {
+    if (!e || t < e.t0 - 0.001 || t > e.t1 + 0.001) return 0;
+    let mult = 1; const kfs = Array.isArray(e.keyframes) ? e.keyframes : [];
+    if (kfs.length === 1) mult = veClamp(veNum(kfs[0].v, 1), 0, 2);
+    else if (kfs.length >= 2) {
+      if (t <= kfs[0].t) mult = veNum(kfs[0].v, 1);
+      else if (t >= kfs[kfs.length - 1].t) mult = veNum(kfs[kfs.length - 1].v, 1);
+      else {
+        for (let i = 0; i < kfs.length - 1; i++) {
+          const a = kfs[i], b = kfs[i + 1];
+          if (t >= a.t && t <= b.t) { const u = (t - a.t) / Math.max(0.001, b.t - a.t); mult = veNum(a.v, 1) + (veNum(b.v, 1) - veNum(a.v, 1)) * u; break; }
+        }
+      }
+    }
+    let env = 1;
+    if (e.fade !== false) {
+      const pad = Math.min(0.18, (e.t1 - e.t0) * 0.25);
+      if (pad > 0.001) env = veClamp(Math.min((t - e.t0) / pad, (e.t1 - t) / pad), 0, 1);
+    }
+    return veClamp(veNum(e.intensity, 0.5) * veClamp(mult, 0, 2) * env, 0, 12);
+  }
+  applyAiAe(ae) {
+    if (!ae || !Array.isArray(ae.effects)) return false;
+    const dur = Math.max(0.3, this.timelineDur());
+    const out = [];
+    for (const raw of ae.effects.slice(0, 10)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const def = VEEffects.find(e => e.id === String(raw.type || '').toLowerCase()); if (!def) continue;
+      let s = veClamp(veNum(raw.start, 0), 0, dur);
+      let e = veClamp(veNum(raw.end, s + 1), 0, dur);
+      if (e - s < 0.15) continue;
+      const intensity = +veClamp(veNum(raw.intensity, def.def), 0.05, def.max).toFixed(2);
+      const kfs = [];
+      if (Array.isArray(raw.keyframes)) {
+        for (const k of raw.keyframes.slice(0, 6)) {
+          if (!k || typeof k !== 'object') continue;
+          kfs.push({ t: +veClamp(veNum(k.t, s), s, e).toFixed(2), v: +veClamp(veNum(k.v, 1), 0, 2).toFixed(2) });
+        }
+        kfs.sort((a, b) => a.t - b.t);
+      }
+      out.push({
+        id: veUid(), type: def.id, t0: +s.toFixed(2), t1: +e.toFixed(2), intensity, fade: raw.fade !== false,
+        cx: +veClamp(veNum(raw.cx, 0.5), 0.05, 0.95).toFixed(2), cy: +veClamp(veNum(raw.cy, 0.5), 0.05, 0.95).toFixed(2),
+        keyframes: kfs
+      });
+      if (out.length >= 8) break;
+    }
+    this.state.effects = out;
+    this.selectedEffectId = out[0] ? out[0].id : null;
+    this.selectedTextId = null; this.selectedStickerId = null;
+    return out.length > 0;
   }
 
   // ---------- 音乐 ----------
@@ -1378,20 +1564,129 @@ class VideoEditor {
 
   // ---------- 画面绘制 ----------
   drawFrame(ctx, W, H, t, vid) {
-    ctx.save();
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    // 1) 先把当前视频帧（含滤镜）画到离屏画布，AE 特效都基于这张干净底图合成
+    let fx = this._fxCanvas;
+    if (!fx) { fx = this._fxCanvas = document.createElement('canvas'); }
+    if (fx.width !== W || fx.height !== H) { fx.width = W; fx.height = H; }
+    const fctx = fx.getContext('2d');
+    fctx.save(); fctx.fillStyle = '#000'; fctx.fillRect(0, 0, W, H);
     const info = this.clipAt(t);
     if (info && vid && vid.readyState >= 2) {
       const flt = VEFilters.find(f => f.id === info.clip.filter) || VEFilters[0];
       const vw = vid.videoWidth || 16, vh = vid.videoHeight || 9;
       const sc = Math.min(W / vw, H / vh), dw = vw * sc, dh = vh * sc, dx = (W - dw) / 2, dy = (H - dh) / 2;
-      try { ctx.filter = flt.css || 'none'; ctx.drawImage(vid, dx, dy, dw, dh); } catch (e) { }
-      ctx.filter = 'none';
+      try { fctx.filter = flt.css || 'none'; fctx.drawImage(vid, dx, dy, dw, dh); } catch (e) { }
+      fctx.filter = 'none';
     }
+    fctx.restore();
+
+    // 2) 收集当前时间点生效的 AE 特效层
+    const ev = {};
+    for (const e of (this.state.effects || [])) {
+      const a = this.fxAmountAt(e, t);
+      if (a > 0.0005) { (ev[e.type] || (ev[e.type] = [])).push({ e, a }); }
+    }
+    let scale = 1, rot = 0, shx = 0, shy = 0, focusX = 0.5, focusY = 0.5, blurAmt = 0;
+    for (const { e, a } of (ev.zoom || [])) { scale *= (1 + 0.35 * a); focusX = veClamp(veNum(e.cx, 0.5), 0.05, 0.95); focusY = veClamp(veNum(e.cy, 0.5), 0.05, 0.95); }
+    for (const { a } of (ev.rotate || [])) rot += a;
+    for (const { a } of (ev.shake || [])) {
+      const seed = Math.floor(t * 30);
+      shx += (veRnd(seed * 13 + 7) * 2 - 1) * W * 0.02 * a;
+      shy += (veRnd(seed * 13 + 11) * 2 - 1) * W * 0.02 * a;
+    }
+    for (const { a } of (ev.blur || [])) blurAmt += a;
+
+    ctx.save();
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    const ax = W * focusX, ay = H * focusY;
+    ctx.translate(ax + shx, ay + shy); ctx.rotate(rot * Math.PI / 180); ctx.scale(scale, scale); ctx.translate(-ax, -ay);
+    if (blurAmt > 0) { try { ctx.filter = 'blur(' + (H * 0.009 * Math.min(1.5, blurAmt)).toFixed(1) + 'px)'; } catch (e) { } }
+    try { ctx.drawImage(fx, 0, 0, W, H); } catch (e) { }
+    ctx.filter = 'none';
     ctx.restore();
+
+    // 3) RGB 色散 / 故障切片 / 速度线（叠在视频画面上、文字贴纸下方）
+    const applyBaseTf = () => { ctx.translate(ax + shx, ay + shy); ctx.rotate(rot * Math.PI / 180); ctx.scale(scale, scale); ctx.translate(-ax, -ay); };
+    for (const { a } of (ev.rgb || [])) {
+      const shift = W * 0.012 * a;
+      ctx.save(); applyBaseTf();
+      ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = Math.min(0.5, 0.2 + 0.26 * a);
+      try { ctx.filter = 'sepia(1) saturate(10) hue-rotate(-55deg)'; ctx.drawImage(fx, -shift, 0, W, H); } catch (e) { }
+      try { ctx.filter = 'sepia(1) saturate(10) hue-rotate(130deg)'; ctx.drawImage(fx, shift, 0, W, H); } catch (e) { }
+      ctx.filter = 'none'; ctx.restore();
+    }
+    for (const { a } of (ev.glitch || [])) {
+      const seed = Math.floor(t * 18) + 1; let rnd = seed * 9301 + 49297;
+      const next = () => { rnd = (rnd * 9301 + 49297) % 233280; return rnd / 233280; };
+      ctx.save(); applyBaseTf();
+      for (let i = 0; i < 7; i++) {
+        const y = Math.floor(next() * H), h = Math.max(4, Math.floor(next() * H * 0.08));
+        const dx = (next() * 2 - 1) * W * 0.06 * a;
+        try { ctx.drawImage(fx, 0, y, W, h, dx, y, W, h); } catch (e) { }
+      }
+      ctx.restore();
+    }
+    for (const { a } of (ev.speedlines || [])) {
+      const seed = Math.floor(t * 15) + 3; let rnd = seed * 1103515245 + 12345;
+      const next = () => { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; };
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,' + Math.min(0.65, 0.12 + 0.3 * a).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1.5, W / 620);
+      for (let i = 0; i < 26; i++) {
+        const ang = next() * Math.PI * 2;
+        const r0 = Math.max(W, H) * (0.42 + next() * 0.24), r1 = r0 + Math.max(W, H) * (0.12 + next() * 0.26);
+        ctx.beginPath();
+        ctx.moveTo(W / 2 + Math.cos(ang) * r0, H / 2 + Math.sin(ang) * r0 * 0.72);
+        ctx.lineTo(W / 2 + Math.cos(ang) * r1, H / 2 + Math.sin(ang) * r1 * 0.72);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 4) 文字、贴纸保持正向叠加
     this.drawTextsAt(ctx, W, H, t);
     this.drawStickersAt(ctx, W, H, t);
-    // 片尾轻微黑场淡出（片头不做黑场，暂停在 0 秒时也能看到第一帧）
+
+    // 5) 画面后期层：扫描线 / 暗角 / 胶片颗粒 / 电影黑边 / 闪白
+    for (const { a } of (ev.scanlines || [])) {
+      const sp = Math.max(2, Math.round(H / 180));
+      ctx.save(); ctx.fillStyle = 'rgba(0,0,0,' + Math.min(0.62, 0.42 * a).toFixed(3) + ')';
+      for (let y = 0; y < H; y += sp) ctx.fillRect(0, y, W, Math.max(1, Math.floor(sp / 2)));
+      ctx.restore();
+    }
+    for (const { a } of (ev.vignette || [])) {
+      ctx.save();
+      const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.28, W / 2, H / 2, Math.max(W, H) * 0.72);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.6, 'rgba(0,0,0,' + Math.min(0.45, 0.32 * a).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(0,0,0,' + Math.min(0.94, 0.88 * a).toFixed(3) + ')');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore();
+    }
+    for (const { a } of (ev.grain || [])) {
+      try {
+        if (!this._grainCanvas) {
+          const gc = document.createElement('canvas'); gc.width = 96; gc.height = 96;
+          const g2 = gc.getContext('2d'), im = g2.createImageData(96, 96);
+          for (let i = 0; i < 96 * 96; i++) { const v = Math.floor(veRnd(i * 3.17 + 0.7) * 255); im.data[i * 4] = v; im.data[i * 4 + 1] = v; im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; }
+          g2.putImageData(im, 0, 0); this._grainCanvas = gc;
+        }
+        const pat = ctx.createPattern(this._grainCanvas, 'repeat');
+        if (pat) {
+          const fr = Math.floor(t * 24);
+          ctx.save(); ctx.globalAlpha = Math.min(0.5, 0.28 * a + 0.04);
+          ctx.translate(-Math.floor(veRnd(fr * 7.3) * 96), -Math.floor(veRnd(fr * 11.7) * 96));
+          ctx.fillStyle = pat; ctx.fillRect(0, 0, W + 96, H + 96); ctx.restore();
+        }
+      } catch (e) { }
+    }
+    for (const { a } of (ev.bars || [])) {
+      const bh = Math.min(H * 0.28, H * a * 0.5);
+      ctx.save(); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh); ctx.restore();
+    }
+    for (const { a } of (ev.flash || [])) {
+      ctx.save(); ctx.fillStyle = 'rgba(255,255,255,' + Math.min(0.96, a).toFixed(3) + ')'; ctx.fillRect(0, 0, W, H); ctx.restore();
+    }
+
+    // 6) 片尾轻微黑场淡出（片头不做黑场，暂停在 0 秒时也能看到第一帧）
     const dur = this.timelineDur();
     if (dur > 0.5 && dur - t < 0.32) {
       ctx.save(); ctx.fillStyle = 'rgba(0,0,0,' + (1 - Math.max(0, dur - t) / 0.32).toFixed(3) + ')'; ctx.fillRect(0, 0, W, H); ctx.restore();
@@ -1604,6 +1899,7 @@ class VideoEditor {
   updateAiBusyUi() {
     try {
       this.qa('.tme-ai-plan').forEach(b => { b.disabled = this.aiBusy || this.exporting; b.textContent = this.aiBusy ? 'AI 正在剪辑…' : ('AI 一键成片（' + VE_COST_PLAN + '积分）'); });
+      this.qa('.tme-ai-ae').forEach(b => { b.disabled = this.aiBusy || this.exporting; b.textContent = this.aiBusy ? 'AI 正在生成 AE 特效…' : ('AI 生成 AE 特效（' + VE_COST_AE + '积分）'); });
       this.qa('.tme-ai-meta, .tme-ai-meta2').forEach(b => { b.disabled = this.aiBusy || this.exporting; b.textContent = this.aiBusy ? '请稍候…' : ('AI 生成标题和封面（' + VE_COST_META + '积分）'); });
       this.qa('.tme-ai-open, .tme-ai-open2').forEach(b => { b.disabled = this.aiBusy || this.exporting; });
       this.qa('.tme-signin').forEach(b => { if (this.credits) b.disabled = this.signBusy || !!this.credits.signedToday; });
@@ -1644,11 +1940,11 @@ class VideoEditor {
     return samples;
   }
   async runAi(mode) {
-    mode = mode === 'meta' ? 'meta' : 'plan';
+    mode = mode === 'meta' ? 'meta' : (mode === 'ae' ? 'ae' : 'plan');
     if (this.aiBusy || this.exporting) return;
     if (!EditApi.token()) { this.switchTab('ai'); this.setAiStatus('请先在「皮肤与装饰」里设置玩家名，才能使用 AI 剪辑积分。', 'err'); this.toast('请先在「皮肤与装饰」里设置玩家名', 'err'); return; }
     if (!this.credits) { await this.loadCredits(); }
-    const cost = mode === 'meta' ? VE_COST_META : VE_COST_PLAN;
+    const cost = mode === 'meta' ? VE_COST_META : (mode === 'ae' ? VE_COST_AE : VE_COST_PLAN);
     if (!this.credits) { this.setAiStatus('积分读取失败：' + (this.creditsErr || '请检查网络'), 'err'); return; }
     if (this.credits.points < cost) {
       this.setAiStatus('积分不够啦：需要 ' + cost + ' 积分，当前 ' + this.credits.points + ' 积分。点上面的「签到 +' + (this.credits.signReward || VE_SIGN_REWARD) + '」领取每日积分。', 'err');
@@ -1658,19 +1954,19 @@ class VideoEditor {
     this.aiBusy = true; this.updateAiBusyUi(); this.switchTab('ai');
     try {
       let samples = [];
-      if (mode === 'plan') {
-        this.setAiStatus('AI 正在分析录屏画面（采样运动与亮度）…', 'busy');
+      if (mode === 'plan' || mode === 'ae') {
+        this.setAiStatus(mode === 'ae' ? 'AI 正在分析画面动作，寻找适合加特效的卡点…' : 'AI 正在分析录屏画面（采样运动与亮度）…', 'busy');
         samples = await this.analyzeSamples();
       } else {
         this.setAiStatus('AI 正在根据视频信息和现有文案生成标题与封面…', 'busy');
         // meta 也采少量样本方便封面选帧
         try { samples = await this.analyzeSamples(); } catch (e) { }
       }
-      this.setAiStatus('AI 正在想剪辑方案和 B站爆款标题（约 5~15 秒）…', 'busy');
+      this.setAiStatus(mode === 'ae' ? 'AI 正在编排 AE 特效层和关键帧（约 5~15 秒）…' : (mode === 'plan' ? 'AI 正在想剪辑方案、AE 动效和 B站爆款标题（约 5~15 秒）…' : 'AI 正在整理标题、简介和封面文案（约 3~10 秒）…'), 'busy');
       const prompt = this.dom.aiPrompt ? this.dom.aiPrompt.value.trim() : '';
       const r = await EditApi.aiEdit({
         mode, prompt, duration: this.duration, width: this.srcW, height: this.srcH, name: this.srcName, samples,
-        current: mode === 'plan' ? null : { title: this.state.title, desc: this.state.desc, tags: this.state.tags, cover: this.state.cover }
+        current: mode === 'meta' ? { title: this.state.title, desc: this.state.desc, tags: this.state.tags, cover: this.state.cover } : null
       });
       if (this.closed) return;
       if (r.credits) { this.credits = Object.assign({}, this.credits, r.credits); this.points = r.credits.points; this.updateCreditsUI(); }
@@ -1681,18 +1977,31 @@ class VideoEditor {
       }
       this.pushHistory();
       this.applyAiMeta(r);
+      let msg = '';
       if (mode === 'plan' && r.plan) {
         this.applyAiPlan(r.plan);
+        if (r.ae) this.applyAiAe(r.ae); else { this.state.effects = []; this.selectedEffectId = null; }
         this.switchTab('basic');
+        msg = 'AI 一键成片完成！已把剪辑片段、花字、贴纸、BGM' + ((this.state.effects || []).length ? '和 ' + this.state.effects.length + ' 个 AE 特效层' : '') + ' 应用到时间轴，消耗 ' + (r.cost || cost) + ' 积分，可继续手动微调。';
+      } else if (mode === 'ae') {
+        const okAe = this.applyAiAe(r.ae);
+        if (okAe) {
+          this.switchTab('ae');
+          msg = 'AI 已生成 ' + this.state.effects.length + ' 个 AE 特效层（含关键帧动画）并叠加到时间轴，消耗 ' + (r.cost || cost) + ' 积分，可继续拖动时间块或改强度、关键帧。';
+        } else {
+          msg = 'AI 没有返回可用的 AE 特效，积分已退回（可刷新积分查看），请重试或换一种描述。';
+          this.switchTab('ai');
+        }
       } else {
         this.switchTab('cover');
+        msg = 'AI 已生成标题、简介、标签和封面文案，消耗 ' + (r.cost || cost) + ' 积分。';
       }
       this.refreshAll();
-      this.seek(0);
+      if (mode === 'ae' && !(this.state.effects || []).length) { /* 没有有效特效时不强制跳 0 秒 */ }
+      else this.seek(0);
       this.scheduleCover(true);
-      const msg = mode === 'plan' ? ('AI 一键成片完成！已消耗 ' + (r.cost || cost) + ' 积分，时间轴已更新，可继续手动微调。') : ('AI 已生成标题、简介、标签和封面文案，消耗 ' + (r.cost || cost) + ' 积分。');
-      this.setAiStatus((r.summary ? '剪辑思路：' + r.summary + '\n' : '') + msg, 'ok');
-      this.toast(mode === 'plan' ? 'AI 智能剪辑完成，已应用到时间轴' : 'AI 标题和封面已生成', 'ok');
+      this.setAiStatus((r.summary ? 'AI 思路：' + r.summary + '\n' : '') + msg, 'ok');
+      this.toast(mode === 'plan' ? 'AI 智能剪辑完成，已应用到时间轴' : (mode === 'ae' ? ((this.state.effects || []).length ? 'AI AE 特效已应用到时间轴' : 'AI 没有返回可用特效') : 'AI 标题和封面已生成'), (mode === 'ae' && !(this.state.effects || []).length) ? 'err' : 'ok');
     } catch (e) {
       if (!this.closed) {
         const m = e && e.message || String(e);
