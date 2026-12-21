@@ -289,112 +289,120 @@ class VideoEditor {
     if (document.getElementById('tme-style')) return;
     const st = document.createElement('style'); st.id = 'tme-style';
     st.textContent = `
-.tme-root{position:fixed;inset:0;z-index:2147483000;background:#0d0f15;color:#eef1f7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:13px;display:flex;flex-direction:column;line-height:1.35;-webkit-user-select:none;user-select:none;overflow:hidden}
-.tme-root *{box-sizing:border-box}
+.tme-root{position:fixed;inset:0;z-index:2147483000;background-color:#1a1a1a;background-image:linear-gradient(90deg,rgba(255,255,255,.028) 50%,transparent 50%),linear-gradient(rgba(0,0,0,.2) 50%,transparent 50%);background-size:8px 8px;color:#f2f2f2;font-family:"Courier New","Lucida Console","Microsoft YaHei","PingFang SC",monospace;font-size:13px;font-weight:700;display:flex;flex-direction:column;line-height:1.35;-webkit-user-select:none;user-select:none;overflow:hidden;text-shadow:1px 1px 0 #0d0d0d}
+.tme-root *{box-sizing:border-box;border-radius:0!important}
 .tme-root canvas{position:static!important;left:auto!important;top:auto!important;image-rendering:auto!important}
-.tme-root input,.tme-root textarea{-webkit-user-select:text;user-select:text}
-.tme-head{height:46px;flex:0 0 46px;display:flex;align-items:center;gap:8px;padding:0 10px;background:#141821;border-bottom:1px solid #252b3a}
-.tme-title{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:28vw}
-.tme-title small{font-weight:400;color:#8d97ad;font-size:11px;margin-left:6px}
+.tme-root input,.tme-root textarea{-webkit-user-select:text;user-select:text;text-shadow:none;font-weight:600}
+.tme-head{height:46px;flex:0 0 46px;display:flex;align-items:center;gap:8px;padding:0 10px;background:#2b2b2b;border-bottom:3px solid #000;box-shadow:inset 0 2px 0 #555,inset 0 -2px 0 #171717}
+.tme-title{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:28vw;color:#fff;text-shadow:2px 2px 0 #3a3a3a}
+.tme-title small{font-weight:400;color:#b9b9b9;font-size:11px;margin-left:6px}
 .tme-head-right{margin-left:auto;display:flex;align-items:center;gap:6px}
-.tme-btn{background:#242a39;color:#eef1f7;border:1px solid #343d52;border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;white-space:nowrap;line-height:1.25;font-family:inherit;min-height:28px}
-.tme-btn:hover{background:#2e3648}
-.tme-btn:active{transform:translateY(1px)}
-.tme-btn:disabled{opacity:.45;cursor:default}
-.tme-btn.tme-primary{background:linear-gradient(135deg,#ffb52e,#ff7a18);border-color:#ffb52e;color:#1b1200;font-weight:700}
-.tme-btn.tme-ai{background:linear-gradient(135deg,#7c5cff,#2ea8ff);border-color:#8ba7ff;color:#fff;font-weight:700}
-.tme-btn.tme-danger{background:#4a2027;border-color:#7c303b;color:#ffb3bd}
-.tme-credits{background:#1d2433;border:1px solid #3c4a66;color:#ffe08a;border-radius:99px;padding:5px 11px;font-size:12px;cursor:pointer;white-space:nowrap;min-height:28px}
+.tme-btn{background:#777;color:#fff;border:2px solid #000;box-shadow:inset 2px 2px 0 #aaa,inset -2px -2px 0 #454545;padding:5px 10px;font-size:12px;cursor:pointer;white-space:nowrap;line-height:1.25;font-family:inherit;font-weight:700;min-height:28px;text-shadow:1px 1px 0 #2c2c2c}
+.tme-btn:hover:not(:disabled){background:#8d8d8d;color:#ffffa0}
+.tme-btn:active:not(:disabled){transform:translateY(1px);box-shadow:inset 2px 2px 0 #454545,inset -2px -2px 0 #aaa}
+.tme-btn:disabled{opacity:.42;cursor:default}
+.tme-btn.tme-primary{background:#c39123;box-shadow:inset 2px 2px 0 #ffe27a,inset -2px -2px 0 #785210;color:#fff;text-shadow:1px 1px 0 #4b3200}
+.tme-btn.tme-primary:hover:not(:disabled){background:#d6a330;color:#fff}
+.tme-btn.tme-ai{background:#2f789f;box-shadow:inset 2px 2px 0 #82d6f5,inset -2px -2px 0 #174862;color:#fff;text-shadow:1px 1px 0 #103245}
+.tme-btn.tme-ai:hover:not(:disabled){background:#3a8db8;color:#fff}
+.tme-btn.tme-danger{background:#8c3f3f;box-shadow:inset 2px 2px 0 #cf7b7b,inset -2px -2px 0 #4d1d1d;color:#fff;text-shadow:1px 1px 0 #3a1010}
+.tme-credits{background:#262626;border:2px solid #000;box-shadow:inset 2px 2px 0 #555,inset -2px -2px 0 #111;color:#ffe08a;padding:5px 11px;font-size:12px;cursor:pointer;white-space:nowrap;min-height:28px;font-family:inherit;font-weight:700}
 .tme-credits b{color:#ffd24a;font-size:13px}
 .tme-body{flex:1;min-height:0;display:flex;flex-direction:column}
 .tme-main{flex:1;min-height:0;display:flex;overflow:hidden}
-.tme-stage{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 10px 4px;gap:6px;background:#0a0c11}
-.tme-canvas-wrap{position:relative;width:100%;max-width:100%;aspect-ratio:16/9;max-height:calc(100% - 36px);background:#000;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.tme-stage{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 10px 4px;gap:6px;background:#111;box-shadow:inset 0 0 0 2px #000}
+.tme-canvas-wrap{position:relative;width:100%;max-width:100%;aspect-ratio:16/9;max-height:calc(100% - 36px);background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;border:2px solid #555;box-shadow:0 0 0 2px #000,inset 0 0 0 2px #000}
 .tme-root .tme-preview{width:100%!important;height:100%!important;max-width:100%;max-height:100%;object-fit:contain;display:block;background:#000}
-.tme-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);color:#cfd6e6;font-size:13px;text-align:center;padding:12px}
-.tme-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;font-size:12px;color:#aab4c8;width:100%}
-.tme-controls .tme-time{font-variant-numeric:tabular-nums;color:#e8edf7;min-width:96px}
-.tme-controls select,.tme-panel select,.tme-panel input[type=number],.tme-panel input[type=text],.tme-panel textarea,.tme-toolbar select{background:#181e2b;color:#e9eef8;border:1px solid #344059;border-radius:6px;padding:4px 6px;font-size:12px;font-family:inherit;outline:none}
-.tme-panel{width:302px;max-width:302px;min-width:0;flex:0 0 302px;background:#111520;border-left:1px solid #252b3a;display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.tme-tabs{display:flex;gap:3px;padding:6px 6px 0;flex-wrap:nowrap;overflow-x:auto;border-bottom:1px solid #252b3a}
-.tme-tabs button{background:transparent;border:none;color:#98a4bb;padding:6px 8px 7px;font-size:12px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;font-family:inherit}
-.tme-tabs button.on{color:#ffd24a;border-bottom-color:#ffb52e;font-weight:700}
+.tme-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.65);color:#e0e0e0;font-size:13px;text-align:center;padding:12px}
+.tme-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;font-size:12px;color:#c8c8c8;width:100%}
+.tme-controls .tme-time{font-variant-numeric:tabular-nums;color:#fff;min-width:96px;background:#111;border:2px solid #000;box-shadow:inset 1px 1px 0 #333;padding:3px 6px;text-align:center}
+.tme-controls select,.tme-panel select,.tme-panel input[type=number],.tme-panel input[type=text],.tme-panel textarea,.tme-toolbar select{background:#111;color:#ededed;border:2px solid #000;box-shadow:inset 2px 2px 0 #050505,inset -1px -1px 0 #555;padding:4px 6px;font-size:12px;font-family:inherit;font-weight:600;outline:none;text-shadow:none}
+.tme-panel select:focus,.tme-panel input:focus,.tme-panel textarea:focus,.tme-toolbar select:focus{border-color:#ffe066;box-shadow:inset 2px 2px 0 #050505,0 0 0 3px #000}
+.tme-panel{width:302px;max-width:302px;min-width:0;flex:0 0 302px;background:#1e1e1e;border-left:3px solid #000;box-shadow:inset 2px 0 0 #444;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.tme-tabs{display:flex;gap:2px;padding:6px 6px 0;flex-wrap:nowrap;overflow-x:auto;background:#262626;border-bottom:3px solid #000}
+.tme-tabs button{background:#666;border:2px solid #000;border-bottom:none;box-shadow:inset 1px 1px 0 #9a9a9a,inset -1px 0 0 #3d3d3d;color:#e8e8e8;padding:5px 8px 6px;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit;font-weight:700;text-shadow:1px 1px 0 #2d2d2d}
+.tme-tabs button.on{background:#c39123;box-shadow:inset 1px 1px 0 #ffe27a,inset -1px 0 0 #785210;color:#fff;text-shadow:1px 1px 0 #4b3200}
 .tme-panel-body{flex:1;overflow-y:auto;overflow-x:hidden;padding:9px 10px 14px;min-height:0;min-width:0}
 .tme-sec{display:none}.tme-sec.on{display:block}
-.tme-sec h4{margin:0 0 6px;font-size:12px;color:#aeb9cd;font-weight:600}
+.tme-sec h4{margin:0 0 6px;font-size:12px;color:#ffe066;font-weight:700;text-shadow:1px 1px 0 #3a2a00}
 .tme-sec h4:not(:first-child){margin-top:11px}
 .tme-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:5px 0}
-.tme-row label{color:#93a0b7;font-size:11px;white-space:nowrap}
+.tme-row label{color:#c8c8c8;font-size:11px;white-space:nowrap}
 .tme-chips{display:flex;gap:5px;flex-wrap:wrap}
-.tme-chip{background:#1a2130;border:1px solid #303a50;color:#c8d2e3;border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;font-family:inherit}
-.tme-chip.on{background:#3a2c10;border-color:#ffb52e;color:#ffd66b;font-weight:700}
+.tme-chip{background:#6d6d6d;border:2px solid #000;box-shadow:inset 2px 2px 0 #9f9f9f,inset -2px -2px 0 #3f3f3f;color:#fff;padding:5px 8px;font-size:12px;cursor:pointer;font-family:inherit;font-weight:700;text-shadow:1px 1px 0 #2c2c2c}
+.tme-chip:hover{background:#838383;color:#ffffa0}
+.tme-chip.on{background:#c39123;box-shadow:inset 2px 2px 0 #ffe27a,inset -2px -2px 0 #785210;color:#fff;text-shadow:1px 1px 0 #4b3200}
 .tme-flt-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
 .tme-flt{padding:7px 2px;font-size:11px}
-.tme-hint{color:#76839b;font-size:11px;line-height:1.5;margin-top:5px}
-.tme-info{background:#171d2b;border:1px solid #293248;border-radius:7px;padding:7px 8px;color:#c5d0e2;font-size:12px;line-height:1.5}
+.tme-hint{color:#b0b0b0;font-size:11px;line-height:1.5;margin-top:5px;text-shadow:none}
+.tme-info{background:#111;border:2px solid #000;box-shadow:inset 2px 2px 0 #333,inset -1px -1px 0 #555;padding:7px 8px;color:#e0e0e0;font-size:12px;line-height:1.5;text-shadow:none}
 .tme-panel textarea{width:100%;min-height:56px;resize:vertical;line-height:1.45}
 .tme-panel input[type=text]{width:100%}
-.tme-panel input[type=range]{accent-color:#ffb52e;vertical-align:middle}
-.tme-panel input[type=color]{width:34px;height:26px;padding:0;border:1px solid #344059;background:#181e2b;border-radius:5px}
+.tme-panel input[type=range]{accent-color:#d6a330;vertical-align:middle}
+.tme-panel input[type=color]{width:34px;height:26px;padding:0;border:2px solid #000;background:#111}
 .tme-field{display:flex;flex-direction:column;gap:3px;margin:6px 0}
-.tme-field span{font-size:11px;color:#93a0b7}
+.tme-field span{font-size:11px;color:#c8c8c8}
 .tme-emoji-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
-.tme-emoji-grid button{background:#1a2130;border:1px solid #303a50;border-radius:6px;font-size:18px;padding:3px 0;cursor:pointer;line-height:1.2}
+.tme-emoji-grid button{background:#666;border:2px solid #000;box-shadow:inset 1px 1px 0 #999,inset -1px -1px 0 #3a3a3a;font-size:18px;padding:3px 0;cursor:pointer;line-height:1.2}
+.tme-emoji-grid button:hover{background:#7e7e7e}
 .tme-music-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
 .tme-music-presets .tme-chip{padding:7px 4px;text-align:center}
-.tme-root .tme-cover-canvas{width:100%!important;max-width:100%!important;height:auto!important;display:block;border-radius:7px;border:1px solid #2c3650;background:#000;margin-bottom:7px}
-.tme-credits-box{display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#2a2210,#171c2a);border:1px solid #665126;border-radius:10px;padding:10px 12px;margin-bottom:8px}
-.tme-credits-num{font-size:26px;font-weight:800;color:#ffd24a;line-height:1;font-variant-numeric:tabular-nums}
-.tme-credits-box small{color:#b8a77c;font-size:11px}
-.tme-ai-status{font-size:12px;line-height:1.55;color:#b9c6dc;background:#161c2a;border:1px solid #29334a;border-radius:7px;padding:7px 8px;margin-top:7px;white-space:pre-wrap;word-break:break-word}
-.tme-ai-status.err{color:#ff9aa8;border-color:#5c2a35;background:#24141a}
-.tme-ai-status.ok{color:#9ff0b5;border-color:#23553a;background:#11251c}
-.tme-ai-status.busy{color:#ffe08a;border-color:#5e4a20;background:#241d0e}
-.tme-timeline-wrap{flex:0 0 auto;background:#10141e;border-top:1px solid #252b3a;display:flex;flex-direction:column;height:174px}
-.tme-toolbar{height:32px;flex:0 0 32px;display:flex;align-items:center;gap:5px;padding:0 8px;overflow-x:auto;white-space:nowrap;border-bottom:1px solid #222938}
+.tme-root .tme-cover-canvas{width:100%!important;max-width:100%!important;height:auto!important;display:block;border:2px solid #000;box-shadow:0 0 0 2px #555;background:#000;margin-bottom:7px}
+.tme-credits-box{display:flex;align-items:center;gap:10px;background:#151515;border:2px solid #000;box-shadow:inset 2px 2px 0 #665126,inset -2px -2px 0 #111;padding:10px 12px;margin-bottom:8px}
+.tme-credits-num{font-size:26px;font-weight:800;color:#ffd24a;line-height:1;font-variant-numeric:tabular-nums;text-shadow:2px 2px 0 #5a3e00}
+.tme-credits-box small{color:#d8c690;font-size:11px}
+.tme-ai-status{font-size:12px;line-height:1.55;color:#d0d0d0;background:#111;border:2px solid #000;box-shadow:inset 2px 2px 0 #333;padding:7px 8px;margin-top:7px;white-space:pre-wrap;word-break:break-word;text-shadow:none}
+.tme-ai-status.err{color:#ffaaaa;border-color:#000;box-shadow:inset 2px 2px 0 #6b2020}
+.tme-ai-status.ok{color:#a8f0b8;box-shadow:inset 2px 2px 0 #23553a}
+.tme-ai-status.busy{color:#ffe08a;box-shadow:inset 2px 2px 0 #5e4a20}
+.tme-timeline-wrap{flex:0 0 auto;background:#181818;border-top:3px solid #000;box-shadow:inset 0 2px 0 #484848;display:flex;flex-direction:column;height:174px}
+.tme-toolbar{height:32px;flex:0 0 32px;display:flex;align-items:center;gap:5px;padding:0 8px;overflow-x:auto;white-space:nowrap;border-bottom:2px solid #000;background:#2a2a2a;box-shadow:inset 0 -2px 0 #444}
 .tme-toolbar .tme-btn{padding:3px 8px;min-height:24px;font-size:11px}
-.tme-toolbar .tme-sep{width:1px;height:16px;background:#2d374c;flex:0 0 1px;margin:0 2px}
+.tme-toolbar .tme-sep{width:2px;height:16px;background:#000;box-shadow:1px 0 0 #555;flex:0 0 2px;margin:0 2px}
 .tme-toolbar select{padding:2px 4px;font-size:11px;min-height:24px}
-.tme-timeline-scroll{flex:1;min-height:0;overflow-x:auto;overflow-y:hidden;position:relative;cursor:pointer;touch-action:pan-x;-webkit-overflow-scrolling:touch}
+.tme-timeline-scroll{flex:1;min-height:0;overflow-x:auto;overflow-y:hidden;position:relative;cursor:pointer;touch-action:pan-x;-webkit-overflow-scrolling:touch;background:#151515}
 .tme-timeline{position:relative;height:100%;min-width:100%}
-.tme-ruler{position:absolute;left:42px;right:0;top:0;height:16px;border-bottom:1px solid #232b3a;pointer-events:none}
-.tme-tick{position:absolute;top:0;height:16px;border-left:1px solid #3b465d;padding-left:3px;font-size:9px;color:#8896ae;line-height:15px;white-space:nowrap}
-.tme-track{position:absolute;left:0;right:0;height:28px;border-bottom:1px solid rgba(255,255,255,.045)}
-.tme-track-label{position:absolute;left:0;top:0;width:40px;height:100%;background:#111622;border-right:1px solid #232b3a;color:#7e8ca5;font-size:10px;display:flex;align-items:center;justify-content:center;z-index:3;pointer-events:none}
+.tme-ruler{position:absolute;left:42px;right:0;top:0;height:16px;background:#242424;border-bottom:2px solid #000;pointer-events:none}
+.tme-tick{position:absolute;top:0;height:16px;border-left:1px solid #666;padding-left:3px;font-size:9px;color:#c0c0c0;line-height:15px;white-space:nowrap;text-shadow:none}
+.tme-track{position:absolute;left:0;right:0;height:28px;border-bottom:1px solid #333}
+.tme-track-label{position:absolute;left:0;top:0;width:40px;height:100%;background:#2b2b2b;border-right:2px solid #000;box-shadow:inset -1px 0 0 #444;color:#e0e0e0;font-size:10px;display:flex;align-items:center;justify-content:center;z-index:3;pointer-events:none}
 .tme-track-video{top:18px;height:34px}
 .tme-track-text{top:54px}.tme-track-sticker{top:84px}.tme-track-audio{top:114px}
 .tme-clips,.tme-texts,.tme-stickers,.tme-audio{position:absolute;left:42px;top:0;height:100%;right:0}
-.tme-clip{position:absolute;top:3px;height:28px;border-radius:5px;border:1px solid rgba(255,255,255,.18);background:linear-gradient(135deg,var(--c1,#26344f),var(--c2,#3c557f));color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2);touch-action:none;min-width:8px}
-.tme-clip span{pointer-events:none;padding:0 8px;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.7);font-weight:600}
-.tme-clip.on{outline:2px solid #ffcf4a;outline-offset:-1px;z-index:2;box-shadow:0 0 0 2px rgba(255,207,74,.25)}
+.tme-clip{position:absolute;top:3px;height:28px;border:2px solid #000;box-shadow:inset 2px 2px 0 rgba(255,255,255,.28),inset -2px -2px 0 rgba(0,0,0,.35);background:var(--c1,#3b5b86);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;cursor:pointer;touch-action:none;min-width:8px}
+.tme-clip span{pointer-events:none;padding:0 8px;overflow:hidden;text-overflow:ellipsis;text-shadow:1px 1px 0 rgba(0,0,0,.8);font-weight:700}
+.tme-clip.on{outline:2px solid #ffe066;outline-offset:-2px;z-index:2;box-shadow:inset 0 0 0 2px #ffe066}
 .tme-trim{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize;touch-action:none;z-index:4}
-.tme-trim:before{content:"";position:absolute;top:5px;bottom:5px;width:4px;border-radius:3px;background:#ffe08a;box-shadow:0 0 4px rgba(0,0,0,.5)}
+.tme-trim:before{content:"";position:absolute;top:5px;bottom:5px;width:4px;background:#ffe066;border:1px solid #000;box-shadow:1px 1px 0 rgba(0,0,0,.5)}
 .tme-trim-l{left:0}.tme-trim-l:before{left:2px}
 .tme-trim-r{right:0}.tme-trim-r:before{right:2px}
-.tme-block{position:absolute;top:3px;height:22px;border-radius:5px;font-size:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;cursor:grab;touch-action:none;border:1px solid rgba(255,255,255,.16);padding:0 5px;min-width:10px}
-.tme-text-block{background:linear-gradient(135deg,#4a2d7a,#7b4fd0);color:#f1e9ff}
-.tme-sticker-block{background:linear-gradient(135deg,#7a3a1a,#c96a2a);color:#fff2dd}
-.tme-block.on{outline:2px solid #ffcf4a;outline-offset:-1px;z-index:2}
-.tme-audio-block{position:absolute;top:3px;height:22px;left:0;right:0;border-radius:5px;background:linear-gradient(135deg,#154d44,#1f8a72);color:#d7fff4;font-size:10px;display:flex;align-items:center;padding:0 8px;overflow:hidden;white-space:nowrap;pointer-events:none;border:1px solid rgba(255,255,255,.13)}
-.tme-playhead{position:absolute;top:0;bottom:0;width:2px;background:#ff4d5a;left:42px;pointer-events:none;z-index:6;box-shadow:0 0 5px rgba(255,77,90,.6)}
-.tme-playhead:before{content:"";position:absolute;left:-5px;top:0;border:6px solid transparent;border-top-color:#ff4d5a;border-bottom:none}
-.tme-modal-wrap{position:absolute;inset:0;background:rgba(4,6,12,.72);z-index:30;display:flex;align-items:center;justify-content:center;padding:14px}
+.tme-block{position:absolute;top:3px;height:22px;font-size:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;cursor:grab;touch-action:none;border:2px solid #000;box-shadow:inset 1px 1px 0 rgba(255,255,255,.25),inset -1px -1px 0 rgba(0,0,0,.35);padding:0 5px;min-width:10px;text-shadow:1px 1px 0 rgba(0,0,0,.7)}
+.tme-text-block{background:#6b45a8;color:#f4ecff}
+.tme-sticker-block{background:#b05a22;color:#fff4e0}
+.tme-block.on{outline:2px solid #ffe066;outline-offset:-2px;z-index:2}
+.tme-audio-block{position:absolute;top:3px;height:22px;left:0;right:0;background:#1f7764;color:#e3fff8;font-size:10px;display:flex;align-items:center;padding:0 8px;overflow:hidden;white-space:nowrap;pointer-events:none;border:2px solid #000;box-shadow:inset 1px 1px 0 rgba(255,255,255,.22);text-shadow:1px 1px 0 #0c332b}
+.tme-playhead{position:absolute;top:0;bottom:0;width:2px;background:#ff5a5a;left:42px;pointer-events:none;z-index:6;box-shadow:1px 0 0 #5a0000}
+.tme-playhead:before{content:"";position:absolute;left:-5px;top:0;border:5px solid transparent;border-top-color:#ff5a5a;border-bottom:none}
+.tme-modal-wrap{position:absolute;inset:0;background:rgba(0,0,0,.72);z-index:30;display:flex;align-items:center;justify-content:center;padding:14px}
 .tme-modal-wrap[hidden]{display:none}
-.tme-modal{width:min(560px,96vw);max-height:90vh;background:#151a26;border:1px solid #34405a;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
-.tme-modal-head{display:flex;align-items:center;padding:9px 12px;border-bottom:1px solid #293349;font-weight:700;font-size:14px}
-.tme-modal-x{margin-left:auto;background:transparent;border:none;color:#aab5c8;font-size:16px;cursor:pointer;padding:2px 6px}
-.tme-modal-body{padding:11px 13px 13px;overflow-y:auto;font-size:12px;color:#cbd5e6}
-.tme-modal-body video{width:100%;max-height:230px;background:#000;border-radius:8px;margin:6px 0 9px;display:block}
-.tme-progress{height:9px;background:#0d1119;border-radius:99px;overflow:hidden;margin:8px 0;border:1px solid #283249}
-.tme-progress i{display:block;height:100%;background:linear-gradient(90deg,#ffb52e,#ff6a1a);width:0%;transition:width .15s linear}
+.tme-modal{width:min(560px,96vw);max-height:90vh;background:#262626;border:3px solid #000;box-shadow:inset 2px 2px 0 #666,inset -2px -2px 0 #171717,0 12px 0 rgba(0,0,0,.4);display:flex;flex-direction:column;overflow:hidden}
+.tme-modal-head{display:flex;align-items:center;padding:9px 12px;background:#343434;border-bottom:2px solid #000;box-shadow:inset 0 2px 0 #5a5a5a;font-weight:700;font-size:14px;color:#fff;text-shadow:2px 2px 0 #222}
+.tme-modal-x{margin-left:auto;background:#777;border:2px solid #000;box-shadow:inset 1px 1px 0 #aaa,inset -1px -1px 0 #444;color:#fff;font-size:14px;cursor:pointer;padding:1px 7px;font-family:inherit;font-weight:700}
+.tme-modal-body{padding:11px 13px 13px;overflow-y:auto;font-size:12px;color:#e0e0e0;text-shadow:none}
+.tme-modal-body video{width:100%;max-height:230px;background:#000;border:2px solid #000;box-shadow:0 0 0 2px #555;margin:6px 0 9px;display:block}
+.tme-progress{height:12px;background:#111;overflow:hidden;margin:8px 0;border:2px solid #000;box-shadow:inset 1px 1px 0 #444}
+.tme-progress i{display:block;height:100%;background:#d6a330;border-right:2px solid #7a5310;width:0%;transition:width .15s linear}
 .tme-modal-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.tme-cloud-box{margin-top:8px;padding:8px;background:#111a25;border:1px solid #25435a;border-radius:8px;color:#9fd8ff;display:none}
+.tme-cloud-box{margin-top:8px;padding:8px;background:#111;border:2px solid #000;box-shadow:inset 2px 2px 0 #25435a;color:#9fd8ff;display:none}
 .tme-cloud-box.on{display:block}
-.tme-toast{position:absolute;left:50%;top:54px;transform:translateX(-50%) translateY(-8px);background:rgba(15,20,32,.95);border:1px solid #44516d;color:#fff;padding:7px 14px;border-radius:99px;font-size:12px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:40;max-width:86vw;text-align:center;pointer-events:none}
+.tme-toast{position:absolute;left:50%;top:54px;transform:translateX(-50%) translateY(-8px);background:#262626;border:2px solid #000;box-shadow:inset 2px 2px 0 #666,inset -2px -2px 0 #171717;color:#fff;padding:7px 14px;font-size:12px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:40;max-width:86vw;text-align:center}
 .tme-toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
-.tme-toast.err{border-color:#7c303b;color:#ffb3bd}
-.tme-toast.ok{border-color:#2d6d4c;color:#b8f5cc}
+.tme-toast.err{color:#ffb3bd;box-shadow:inset 2px 2px 0 #7c303b}
+.tme-toast.ok{color:#b8f5cc;box-shadow:inset 2px 2px 0 #2d6d4c}
 .tme-pts-inline{color:#ffd24a;font-weight:700}
+.tme-root ::-webkit-scrollbar{width:9px;height:9px}
+.tme-root ::-webkit-scrollbar-track{background:#111;border-left:1px solid #000}
+.tme-root ::-webkit-scrollbar-thumb{background:#777;border:1px solid #000;box-shadow:inset 1px 1px 0 #aaa,inset -1px -1px 0 #444}
 @media (max-width:820px),(max-height:520px){
  .tme-head{height:40px;flex-basis:40px;padding:0 6px;gap:4px}
  .tme-title{font-size:13px}
@@ -419,7 +427,7 @@ class VideoEditor {
  .tme-main{flex-direction:column}
  .tme-stage{flex:0 0 auto;height:calc(56.25vw + 34px);max-height:42vh}
  .tme-canvas-wrap{width:100%;height:auto;max-height:calc(100% - 32px);margin:0}
- .tme-panel{width:100%;max-width:none;flex:1 1 auto;border-left:none;border-top:1px solid #252b3a;min-height:120px}
+ .tme-panel{width:100%;max-width:none;flex:1 1 auto;border-left:none;border-top:3px solid #000;min-height:120px}
  .tme-timeline-wrap{height:136px}
  .tme-toolbar{height:28px;flex-basis:28px}
  .tme-track-video{top:16px;height:26px}.tme-ruler{height:14px}
@@ -428,7 +436,7 @@ class VideoEditor {
  .tme-tabs button{padding:5px 7px;font-size:11px}
  .tme-root .tme-cover-canvas{width:auto!important;max-width:100%!important;max-height:150px!important;height:auto!important;margin-left:auto;margin-right:auto}
 }
- @media (max-width:480px){.tme-title{display:none}}
+@media (max-width:480px){.tme-title{display:none}}
 `;
     document.head.appendChild(st);
   }
@@ -443,12 +451,12 @@ class VideoEditor {
     root.innerHTML = `
 <header class="tme-head">
   <button class="tme-btn tme-back">← 返回</button>
-  <div class="tme-title">✂ 录屏剪辑 <small class="tme-sub"></small></div>
+  <div class="tme-title">录屏剪辑 <small class="tme-sub"></small></div>
   <div class="tme-head-right">
     <button class="tme-btn tme-undo" title="撤销 (Ctrl+Z)">↶</button>
     <button class="tme-btn tme-redo" title="重做 (Ctrl+Shift+Z)">↷</button>
     <button class="tme-credits" title="剪辑积分：点击查看 / 签到">积分 <b>--</b></button>
-    <button class="tme-btn tme-ai tme-ai-open">✨ AI 智能剪辑</button>
+    <button class="tme-btn tme-ai tme-ai-open">AI 智能剪辑</button>
     <button class="tme-btn tme-primary tme-export">导出 MP4</button>
   </div>
 </header>
@@ -460,10 +468,10 @@ class VideoEditor {
         <div class="tme-loading">正在加载视频…</div>
       </div>
       <div class="tme-controls">
-        <button class="tme-btn tme-play" title="播放/暂停 (空格)">▶ 播放</button>
+        <button class="tme-btn tme-play" title="播放/暂停 (空格)">播放</button>
         <span class="tme-time">00:00.0 / 00:00.0</span>
         <label>画质 <select class="tme-quality"><option value="1080">1080P</option><option value="720">720P</option></select></label>
-        <button class="tme-btn tme-ai tme-ai-open2">✨ AI 一键成片</button>
+        <button class="tme-btn tme-ai tme-ai-open2">AI 一键成片</button>
         <span class="tme-hint">空格 播放/暂停 · 时间轴点一下跳转</span>
       </div>
     </div>
@@ -486,7 +494,7 @@ class VideoEditor {
           <div class="tme-flt-grid tme-filters">${filterChips}</div>
           <h4>操作</h4>
           <div class="tme-row">
-            <button class="tme-btn tme-act" data-act="split">✂ 在播放头分割</button>
+            <button class="tme-btn tme-act" data-act="split">在播放头分割</button>
             <button class="tme-btn tme-danger tme-act" data-act="del">删除片段</button>
           </div>
           <div class="tme-row">
@@ -498,7 +506,7 @@ class VideoEditor {
 
         <section class="tme-sec" data-panel="text">
           <h4>文字 / 花字 / 字幕</h4>
-          <div class="tme-row"><button class="tme-btn tme-primary tme-add-text">＋ 在播放头添加文字</button></div>
+          <div class="tme-row"><button class="tme-btn tme-primary tme-add-text">+ 在播放头添加文字</button></div>
           <div class="tme-info tme-text-info">还没有选中文字</div>
           <div class="tme-text-edit">
             <div class="tme-field"><span>文字内容（回车可换行）</span><textarea class="tme-text-content" rows="2" placeholder="输入花字或字幕…"></textarea></div>
@@ -531,12 +539,12 @@ class VideoEditor {
         <section class="tme-sec" data-panel="music">
           <h4>内置背景音乐（离线合成，免费商用不侵权）</h4>
           <div class="tme-music-presets">
-            <button class="tme-chip tme-mood" data-mood="upbeat">🎵 轻快卡点</button>
-            <button class="tme-chip tme-mood" data-mood="epic">🔥 高燃战歌</button>
-            <button class="tme-chip tme-mood" data-mood="chill">☕ 慵懒下午</button>
-            <button class="tme-chip tme-mood" data-mood="funny">🤪 搞笑整活</button>
-            <button class="tme-chip tme-mood" data-mood="calm">🌙 治愈安静</button>
-            <button class="tme-chip tme-mood" data-mood="none">🔇 关闭音乐</button>
+            <button class="tme-chip tme-mood" data-mood="upbeat">轻快卡点</button>
+            <button class="tme-chip tme-mood" data-mood="epic">高燃战歌</button>
+            <button class="tme-chip tme-mood" data-mood="chill">慵懒下午</button>
+            <button class="tme-chip tme-mood" data-mood="funny">搞笑整活</button>
+            <button class="tme-chip tme-mood" data-mood="calm">治愈安静</button>
+            <button class="tme-chip tme-mood" data-mood="none">关闭音乐</button>
           </div>
           <h4>上传自己的音乐</h4>
           <div class="tme-row"><input type="file" class="tme-music-file" accept="audio/*" style="font-size:11px;max-width:100%"></div>
@@ -550,7 +558,7 @@ class VideoEditor {
           <h4>封面预览（1280×720，可直接传 B站）</h4>
           <canvas class="tme-cover-canvas" width="1280" height="720"></canvas>
           <div class="tme-row">
-            <button class="tme-btn tme-cover-refresh">🔄 刷新封面</button>
+            <button class="tme-btn tme-cover-refresh">刷新封面</button>
             <button class="tme-btn tme-cover-cur">用当前画面</button>
             <button class="tme-btn tme-primary tme-cover-dl">下载封面 PNG</button>
           </div>
@@ -558,7 +566,7 @@ class VideoEditor {
           <div class="tme-field"><span>封面大字</span><input type="text" class="tme-cover-headline" maxlength="16" placeholder="例如：开局就遇到大肥鱼！"></div>
           <div class="tme-field"><span>封面副标题</span><input type="text" class="tme-cover-subtitle" maxlength="28" placeholder="副标题 / 补充说明"></div>
           <div class="tme-row"><label>主题</label><select class="tme-cover-theme"></select></div>
-          <div class="tme-row"><button class="tme-btn tme-ai tme-ai-meta">✨ AI 生成标题和封面（${VE_COST_META}积分）</button></div>
+          <div class="tme-row"><button class="tme-btn tme-ai tme-ai-meta">AI 生成标题和封面（${VE_COST_META}积分）</button></div>
           <h4>B站发布信息</h4>
           <div class="tme-field"><span>标题</span><input type="text" class="tme-pub-title" maxlength="60" placeholder="视频标题（AI 可自动生成）"></div>
           <div class="tme-field"><span>简介</span><textarea class="tme-pub-desc" rows="3" placeholder="视频简介"></textarea></div>
@@ -579,10 +587,10 @@ class VideoEditor {
             <button class="tme-btn tme-primary tme-signin" style="margin-left:auto">签到 +${VE_SIGN_REWARD}</button>
           </div>
           <div class="tme-info tme-credits-note">每日签到 +20 积分，连续第 7 天额外 +30。AI 一键成片消耗 ${VE_COST_PLAN} 积分，AI 生成标题和封面消耗 ${VE_COST_META} 积分；调用失败自动退还积分。</div>
-          <h4>✨ AI 一键成片 / 生成标题封面</h4>
+          <h4>AI 一键成片 / 生成标题封面</h4>
           <div class="tme-field"><span>想剪成什么风格？（可选）</span><textarea class="tme-ai-prompt" rows="2" maxlength="300" placeholder="例如：高燃卡点、搞笑整活、教程解说；不填就由 AI 根据画面自动决定"></textarea></div>
           <div class="tme-row">
-            <button class="tme-btn tme-ai tme-ai-plan">✨ AI 一键成片（${VE_COST_PLAN}积分）</button>
+            <button class="tme-btn tme-ai tme-ai-plan">AI 一键成片（${VE_COST_PLAN}积分）</button>
             <button class="tme-btn tme-btn tme-ai-meta2">生成标题+封面（${VE_COST_META}积分）</button>
           </div>
           <div class="tme-ai-status tme-ai-status-box">AI 会分析画面运动节奏，自动裁出高光片段、调节速度/滤镜、加花字和贴纸、选背景音乐，并生成 B站标题、简介、标签和封面文案。使用管理员在服务器配置的 DeepSeek API。</div>
@@ -593,8 +601,8 @@ class VideoEditor {
   </div>
   <div class="tme-timeline-wrap">
     <div class="tme-toolbar">
-      <button class="tme-btn tme-act" data-act="split">✂ 分割</button>
-      <button class="tme-btn tme-act" data-act="del">🗑 删除片段</button>
+      <button class="tme-btn tme-act" data-act="split">分割</button>
+      <button class="tme-btn tme-act" data-act="del">删除片段</button>
       <button class="tme-btn tme-act" data-act="left">← 前移</button>
       <button class="tme-btn tme-act" data-act="right">后移 →</button>
       <span class="tme-sep"></span>
@@ -1027,7 +1035,7 @@ class VideoEditor {
       sh += `<div class="tme-block tme-sticker-block${x.id === this.selectedStickerId ? ' on' : ''}" data-sid="${x.id}" style="left:${x.t0 * pps}px;width:${w}px" title="贴纸 ${x.emoji}">${x.emoji} ${veTimeShort(x.t1 - x.t0)}</div>`;
     }
     this.dom.stickersEl.innerHTML = sh;
-    this.dom.audioEl.innerHTML = (this.state.music.enabled && this.state.music.buffer) ? `<div class="tme-audio-block">🎵 ${String(this.state.music.name || '背景音乐')} · 循环 · 音量 ${Math.round(this.state.music.volume * 100)}%</div>` : '';
+    this.dom.audioEl.innerHTML = (this.state.music.enabled && this.state.music.buffer) ? `<div class="tme-audio-block">${String(this.state.music.name || '背景音乐')} · 循环 · 音量 ${Math.round(this.state.music.volume * 100)}%</div>` : '';
     this.updatePlayheadUI();
     this.updateTimeUI();
   }
@@ -1299,7 +1307,7 @@ class VideoEditor {
     this.playing = true; this.playStartWall = performance.now(); this.playStartT = this.playhead; this.previewClipIdx = -1;
     this.startMusicAt(this.playhead);
     this.syncPreviewVideo(true);
-    this.dom.play.textContent = '⏸ 暂停';
+    this.dom.play.textContent = '暂停';
     this.loopPreview();
   }
   pause(keepTime) {
@@ -1311,13 +1319,13 @@ class VideoEditor {
       try { this.video.pause(); } catch (e) { }
       this.stopMusicNode();
     } else if (!this.exporting) { try { this.video.pause(); } catch (e) { } }
-    if (this.dom) { this.dom.play.textContent = '▶ 播放'; }
+    if (this.dom) { this.dom.play.textContent = '播放'; }
     this.updateTimeUI(); this.drawPreview();
   }
   finishPreviewEnd() {
     this.playing = false; cancelAnimationFrame(this.raf); this.playhead = this.timelineDur();
     try { this.video.pause(); } catch (e) { }
-    this.stopMusicNode(); this.dom.play.textContent = '▶ 播放'; this.updateTimeUI(); this.drawPreview();
+    this.stopMusicNode(); this.dom.play.textContent = '播放'; this.updateTimeUI(); this.drawPreview();
   }
   currentTimelineT() { return this.playStartT + (performance.now() - this.playStartWall) / 1000; }
   loopPreview() {
@@ -1595,8 +1603,8 @@ class VideoEditor {
   }
   updateAiBusyUi() {
     try {
-      this.qa('.tme-ai-plan').forEach(b => { b.disabled = this.aiBusy || this.exporting; b.textContent = this.aiBusy ? 'AI 正在剪辑…' : ('✨ AI 一键成片（' + VE_COST_PLAN + '积分）'); });
-      this.qa('.tme-ai-meta, .tme-ai-meta2').forEach(b => { b.disabled = this.aiBusy || this.exporting; b.textContent = this.aiBusy ? '请稍候…' : ('✨ AI 生成标题和封面（' + VE_COST_META + '积分）'); });
+      this.qa('.tme-ai-plan').forEach(b => { b.disabled = this.aiBusy || this.exporting; b.textContent = this.aiBusy ? 'AI 正在剪辑…' : ('AI 一键成片（' + VE_COST_PLAN + '积分）'); });
+      this.qa('.tme-ai-meta, .tme-ai-meta2').forEach(b => { b.disabled = this.aiBusy || this.exporting; b.textContent = this.aiBusy ? '请稍候…' : ('AI 生成标题和封面（' + VE_COST_META + '积分）'); });
       this.qa('.tme-ai-open, .tme-ai-open2').forEach(b => { b.disabled = this.aiBusy || this.exporting; });
       this.qa('.tme-signin').forEach(b => { if (this.credits) b.disabled = this.signBusy || !!this.credits.signedToday; });
     } catch (e) { }
@@ -1940,7 +1948,7 @@ class VideoEditor {
     const sizeMb = (res.blob.size / 1048576).toFixed(1);
     const isMp4 = res.ext === 'mp4';
     const title = this.state.title || '未命名';
-    this.showModal('导出完成 🎉', `
+    this.showModal('导出完成', `
       <div><b>${isMp4 ? 'MP4' : 'WebM'}</b> · ${res.width}×${res.height} · ${veTimeShort(res.duration)} · ${sizeMb} MB</div>
       <div class="tme-hint">点「下载 B站标准 MP4」会转成 H.264 + AAC（推荐，可直接投稿 B站）；也可以下载浏览器录制的原文件，或先上传云端（保留 7 天）。</div>
       <video controls playsinline src="${this.lastExport.url}"></video>
@@ -1948,7 +1956,7 @@ class VideoEditor {
       <div class="tme-modal-actions">
         <button class="tme-btn tme-primary tme-dl-std">下载 B站标准 MP4</button>
         <button class="tme-btn tme-dl-export">下载原文件</button>
-        <button class="tme-btn tme-upload-export">☁ 上传到云端（保留7天）</button>
+        <button class="tme-btn tme-upload-export">上传到云端（保留7天）</button>
         <button class="tme-btn tme-result-edit">继续编辑</button>
       </div>
       <div class="tme-progress tme-up-progress" style="display:none"><i></i></div>
@@ -2021,7 +2029,7 @@ class VideoEditor {
       note.style.color = '#9ff0b5'; note.textContent = '已上传云端，保留 7 天（' + RecCloud.expireText(rec.expiresAt) + '）' + coverMsg + '；现在可下载 B站标准 MP4 / MP3';
       btn.disabled = false; btn.textContent = '已上传云端';
       box.classList.add('on');
-      box.innerHTML = `<div>☁ 云端录像已保存 · ${RecCloud.expireText(rec.expiresAt)}后自动删除 · ${RecCloud.fmtSize(rec.size)}</div>
+      box.innerHTML = `<div>云端录像已保存 · ${RecCloud.expireText(rec.expiresAt)}后自动删除 · ${RecCloud.fmtSize(rec.size)}</div>
         <div class="tme-modal-actions">
           <button class="tme-btn tme-cloud-mp4">下载云端 MP4</button>
           <button class="tme-btn tme-cloud-mp3">下载 MP3</button>
