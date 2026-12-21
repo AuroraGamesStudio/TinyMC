@@ -137,6 +137,7 @@ const ScreenRec = {
       // (只在真要缩小时才走显卡 FBO：源画面本来就不比录像大时，blit 一趟纯属浪费 -
       //  软件渲染 / 弱显卡上一次 blit 能吃掉 90 ms 以上，12-11 实测)
       const canScale = (this.scaled !== false) && w < sw && typeof gl.blitFramebuffer === 'function' && typeof gl.READ_FRAMEBUFFER === 'number';
+      let readFbo = null;
       if (canScale) {
         this.ensureFbo(gl, w, h);
         if (this.fbo) {
@@ -144,24 +145,30 @@ const ScreenRec = {
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
             gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fbo);
             gl.blitFramebuffer(0, 0, sw, sh, 0, h, w, 0, gl.COLOR_BUFFER_BIT, gl.LINEAR); // 目标 y 反过来 = 顺便上下翻转
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fbo);
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
             if (this.scaled === null) this.scaled = (gl.getError() === gl.NO_ERROR);
+            if (this.scaled !== false) readFbo = this.fbo;
           } catch (e) { this.scaled = false; }
           finally {
             try { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); } catch (e) { }
           }
         } else this.scaled = false;
       }
-      const scaled = this.scaled !== false && !!this.fbo;
+      const scaled = this.scaled !== false && !!this.fbo && !!readFbo;
       const rw = scaled ? w : sw, rh = scaled ? h : sh;   // 没缩放时按原始尺寸读，再让 canvas 缩下去
       if (!this.buf || this.buf.length !== rw * rh * 4 || this.bw !== rw || this.bh !== rh) {
         this.buf = new Uint8Array(rw * rh * 4); this.bw = rw; this.bh = rh;
         this.ts = document.createElement('canvas'); this.ts.width = rw; this.ts.height = rh;
         this.tctx = this.ts.getContext('2d'); this.img = this.tctx.createImageData(rw, rh);
       }
-      if (scaled) gl.readPixels(0, 0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, this.buf);
-      else gl.readPixels(0, 0, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, this.buf);
+      if (scaled) {
+        // 从翻转好的 FBO 读（不能从默认帧缓冲读：那会读到屏幕左下角一小块未翻转的画面，游戏内容就倒了）
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo);
+        gl.readPixels(0, 0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, this.buf);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      } else {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.readPixels(0, 0, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, this.buf);
+      }
       // 黑帧（缓冲刚被清掉 / 世界没重画）就跳过：别让录像闪黑
       let lit = false;
       for (let i = 0; i < this.buf.length; i += 4096) { if (this.buf[i] | this.buf[i + 1] | this.buf[i + 2]) { lit = true; break; } }

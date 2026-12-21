@@ -8,7 +8,7 @@
   if (window.__TinyMC_MODCONVERT__) return;
   window.__TinyMC_MODCONVERT__ = true;
   var MOD_KEY = 'tinymc-usermods', OFF_KEY = 'tinymc-usermods-off', COST_MOD = 10;
-  var state = null;
+  var activeScreen = null;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -109,7 +109,7 @@
       throw new Error('连不上 AI 转换服务器，检查网络后再试');
     }).catch(function (e) {
       if (timer) clearTimeout(timer);
-      if (e && e.data && e.data.credits && state) applyCredits(e.data.credits);
+      if (e && e.data && e.data.credits && activeScreen) activeScreen.applyCredits(e.data.credits);
       throw e;
     });
   }
@@ -713,341 +713,422 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
   }
 
-  // ---- 弹窗界面 ----
-  var CSS = `
-.tmc-conv-root{position:fixed;inset:0;z-index:2147483600;background:rgba(3,7,16,.82);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:10px;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#e8f4fa;font-size:12px;line-height:1.45;-webkit-user-select:none;user-select:none}
-.tmc-conv-root *{box-sizing:border-box}
-.tmc-conv-card{width:min(760px,96vw);max-height:min(94vh,560px);background:linear-gradient(160deg,#0b1a2c 0%,#081321 55%,#07101d 100%);border:1px solid rgba(77,208,225,.32);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.06);display:flex;flex-direction:column;overflow:hidden;transform:scale(var(--tmc-conv-scale,1));transform-origin:center center}
-.tmc-conv-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid rgba(77,208,225,.16);background:rgba(5,14,26,.55);flex:0 0 auto}
-.tmc-conv-title{font-weight:800;font-size:15px;letter-spacing:.02em;white-space:nowrap;display:flex;align-items:center;gap:6px}
-.tmc-conv-title em{font-style:normal;color:#4dd0e1;font-size:11px;font-weight:600;background:rgba(77,208,225,.12);border:1px solid rgba(77,208,225,.25);padding:1px 7px;border-radius:99px}
-.tmc-conv-credits{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:#a9c6d8;white-space:nowrap}
-.tmc-conv-credits b{color:#ffe066;font-size:13px;font-variant-numeric:tabular-nums}
-.tmc-conv-x{width:26px;height:26px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#d8eaf4;font-size:14px;cursor:pointer;flex:0 0 auto}
-.tmc-conv-x:hover{background:rgba(255,80,90,.25)}
-.tmc-conv-body{padding:12px 14px;overflow-y:auto;flex:1 1 auto;min-height:0;-webkit-overflow-scrolling:touch}
-.tmc-conv-intro{color:#9cb8ca;font-size:11.5px;margin-bottom:8px}
-.tmc-conv-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:7px 0}
-.tmc-conv-file{color:#9fb8c8;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;flex:1 1 160px}
-.tmc-conv-btn{border:1px solid rgba(120,200,225,.35);background:rgba(20,48,74,.75);color:#e4f5fc;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;transition:.15s;white-space:nowrap}
-.tmc-conv-btn:hover:not(:disabled){background:rgba(35,86,126,.9);border-color:rgba(120,220,245,.65)}
-.tmc-conv-btn.primary{background:linear-gradient(135deg,#159bb8,#1a6fa8);border-color:rgba(120,230,250,.6);color:#fff;box-shadow:0 4px 16px rgba(20,150,190,.25)}
-.tmc-conv-btn.gold{background:linear-gradient(135deg,#d69d22,#a96c12);border-color:rgba(255,220,130,.6);color:#fff}
-.tmc-conv-btn:disabled{opacity:.42;cursor:not-allowed}
-.tmc-conv-btn.sm{padding:4px 9px;font-size:11px;border-radius:7px}
-.tmc-conv-hint{color:#7f9cb0;font-size:11px}
-.tmc-conv-box{border:1px solid rgba(77,208,225,.18);background:rgba(6,18,32,.6);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:11.5px}
-.tmc-conv-box .kv{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:4px}
-.tmc-conv-box .kv span{color:#9bb7c9}
-.tmc-conv-box .kv b{color:#e6f6fd;font-weight:600}
-.tmc-conv-label{display:block;color:#8faec2;font-size:11px;margin-top:8px}
-.tmc-conv-input{width:100%;margin-top:4px;padding:7px 9px;border-radius:8px;border:1px solid rgba(120,200,225,.25);background:rgba(4,13,24,.8);color:#eaf6fc;font-size:12px;outline:none;-webkit-user-select:text;user-select:text}
-.tmc-conv-input:focus{border-color:#4dd0e1}
-.tmc-conv-prog{margin:9px 0 4px}
-.tmc-conv-bar{height:8px;border-radius:99px;background:#0a1a2a;overflow:hidden;border:1px solid rgba(255,255,255,.08)}
-.tmc-conv-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2f8fd0,#4dd0e1,#a8f0f8);border-radius:99px;transition:width .25s ease}
-.tmc-conv-bar i.indet{width:38%!important;animation:tmcConvIndet 1.2s ease-in-out infinite}
-@keyframes tmcConvIndet{0%{margin-left:-38%}100%{margin-left:100%}}
-.tmc-conv-step{color:#b9d7e6;font-size:11.5px;margin-top:5px}
-.tmc-conv-msg{font-size:11.5px;margin-top:6px;min-height:16px;white-space:pre-wrap}
-.tmc-conv-msg.err{color:#ff7d7d}.tmc-conv-msg.ok{color:#7fe08e}.tmc-conv-msg.warn{color:#ffd35c}
-.tmc-conv-result{margin-top:8px;border-top:1px dashed rgba(77,208,225,.22);padding-top:8px}
-.tmc-conv-badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700}
-.tmc-conv-badge.full{background:rgba(70,200,110,.18);color:#87ef9b;border:1px solid rgba(90,220,130,.4)}
-.tmc-conv-badge.partial{background:rgba(255,205,70,.16);color:#ffe072;border:1px solid rgba(255,210,90,.4)}
-.tmc-conv-badge.data_only{background:rgba(90,170,255,.16);color:#9bd1ff;border:1px solid rgba(90,170,255,.4)}
-.tmc-conv-badge.incompatible{background:rgba(255,90,90,.16);color:#ff9b9b;border:1px solid rgba(255,90,90,.4)}
-.tmc-conv-stats{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
-.tmc-conv-stats span{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.09);padding:2px 7px;border-radius:6px;color:#c9e2f0;font-size:11px}
-.tmc-conv-list{margin:4px 0 0;padding-left:16px;color:#a9c1d2;font-size:11px}
-.tmc-conv-list li{margin:1px 0}
-.tmc-conv-pre{background:#050d17;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:7px;margin:5px 0;max-height:120px;overflow:auto;font:10.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#b8dce9;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text}
-.tmc-conv-foot{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid rgba(77,208,225,.14);background:rgba(5,14,26,.5);flex:0 0 auto}
-.tmc-conv-foot>span{color:#7795aa;font-size:10.5px;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tmc-conv-foot>div{display:flex;gap:6px;flex:0 0 auto}
-@media (max-height:430px){.tmc-conv-root{padding:4px}.tmc-conv-card{max-height:98vh;border-radius:11px}.tmc-conv-head{padding:7px 10px}.tmc-conv-body{padding:8px 11px}.tmc-conv-foot{padding:6px 10px}.tmc-conv-title{font-size:13.5px}.tmc-conv-intro{font-size:10.5px;margin-bottom:4px}.tmc-conv-row{margin:5px 0}.tmc-conv-box{padding:6px 8px;margin:6px 0}.tmc-conv-foot>span{display:none}}
-`;
-  function injectCss() {
-    if (document.getElementById('tmc-conv-style')) return;
-    var st = document.createElement('style'); st.id = 'tmc-conv-style'; st.textContent = CSS;
-    document.head.appendChild(st);
+// ---- 游戏内原生界面（TinyMC 像素风格 MenuScreen，不用网页弹窗）----
+  var fileInputEl = null;
+  function clipText(s, w) {
+    s = String(s == null ? '' : s);
+    if (Font.width(s) <= w) return s;
+    while (s.length && Font.width(s + '…') > w) s = s.slice(0, -1);
+    return s + '…';
   }
-
-  function stateInit(game, presetFile) {
-    return {
-      game: game || null, open: true, root: null, credits: null, signedToday: false,
-      file: null, fileName: '', jar: null, aiResult: null, converted: null, zipBytes: null, zipSize: 0,
-      busy: false, refunded: false, stepTimer: null, presetFile: presetFile || null, keyHandler: null, keyupHandler: null
+  function wrapCanvasText(text, maxW, maxLines) {
+    var s = String(text == null ? '' : text), lines = [], line = '', i, ch;
+    for (i = 0; i < s.length; i++) {
+      ch = s[i];
+      if (ch === '\n') { lines.push(line); line = ''; if (lines.length >= maxLines) break; continue; }
+      if (line && Font.width(line + ch) > maxW) {
+        lines.push(line); line = ch;
+        if (lines.length >= maxLines) { line = ''; break; }
+      } else line += ch;
+    }
+    if (line && lines.length < maxLines) lines.push(line);
+    if (lines.length === maxLines && s.length > lines.join('').length) {
+      var last = lines[maxLines - 1];
+      while (last && Font.width(last + '…') > maxW) last = last.slice(0, -1);
+      lines[maxLines - 1] = last + '…';
+    }
+    return lines;
+  }
+  function pickJarViaInput(screen) {
+    if (fileInputEl && fileInputEl.parentNode) { try { fileInputEl.parentNode.removeChild(fileInputEl); } catch (e) {} }
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.jar,application/java-archive';
+    inp.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0';
+    inp.onchange = function () {
+      var f = inp.files && inp.files[0];
+      if (inp.parentNode) inp.parentNode.removeChild(inp);
+      if (fileInputEl === inp) fileInputEl = null;
+      if (f && screen && !screen.closed) screen.pickFile(f);
     };
+    document.documentElement.appendChild(inp);
+    fileInputEl = inp;
+    inp.click();
   }
 
-  function applyCredits(c) {
-    if (!c || !state) return;
-    state.credits = c;
-    var pts = document.getElementById('tmcConvPts'), sign = document.getElementById('tmcConvSign'), cost = document.getElementById('tmcConvCost');
-    if (pts) pts.textContent = String(c.points != null ? c.points : '--');
-    if (sign) {
-      state.signedToday = !!c.signedToday;
-      sign.disabled = state.signedToday;
-      sign.textContent = state.signedToday ? '已签到' : ('签到 +' + (c.signReward || 20));
-    }
-    if (cost) cost.textContent = '每次 ' + (c.costMod || COST_MOD) + ' 积分 · 每日签到 +' + (c.signReward || 20);
-  }
-  function openUI(game, presetFile) {
-    if (state && state.open) { if (presetFile && state.pickFile) state.pickFile(presetFile); return; }
-    injectCss();
-    state = stateInit(game, presetFile);
-    var root = document.createElement('div');
-    root.className = 'tmc-conv-root';
-    root.innerHTML = `
-<div class="tmc-conv-card" id="tmcConvCard">
-  <div class="tmc-conv-head">
-    <div class="tmc-conv-title">🤖 AI 转换原版模组 <em>.tinymc</em></div>
-    <div class="tmc-conv-credits"><span>积分：<b id="tmcConvPts">--</b></span><button class="tmc-conv-btn sm" id="tmcConvSign" disabled>签到</button></div>
-    <button class="tmc-conv-x" id="tmcConvClose" aria-label="关闭">✕</button>
-  </div>
-  <div class="tmc-conv-body">
-    <div class="tmc-conv-intro">选择 Fabric / Forge / NeoForge 的原版模组 <b>.jar</b>：自动解析元数据、贴图、语言、模型、配方和 class 特征，AI 转换成 TinyMC 的 <b>data.js + code.js</b> 并打包成 <b>.tinymc</b>；不能运行的 Java/Mixin 会在结果里列出。</div>
-    <div class="tmc-conv-row">
-      <button class="tmc-conv-btn primary" id="tmcConvPick">选择 .jar 文件</button>
-      <span class="tmc-conv-file" id="tmcConvFile">还没有选择文件</span>
-    </div>
-    <div class="tmc-conv-box" id="tmcConvJarInfo" hidden></div>
-    <label class="tmc-conv-label" for="tmcConvPrompt">额外要求（可选）</label>
-    <input class="tmc-conv-input" id="tmcConvPrompt" maxlength="200" placeholder="例如：重点保留红石工具和矿石；不需要自定义实体">
-    <div class="tmc-conv-row">
-      <button class="tmc-conv-btn gold" id="tmcConvGo" disabled>开始 AI 转换</button>
-      <span class="tmc-conv-hint" id="tmcConvCost">每次 10 积分 · 每日签到 +20</span>
-    </div>
-    <div class="tmc-conv-prog" id="tmcConvProg" hidden><div class="tmc-conv-bar"><i id="tmcConvBar"></i></div><div class="tmc-conv-step" id="tmcConvStep">准备中…</div></div>
-    <div class="tmc-conv-msg" id="tmcConvMsg"></div>
-    <div class="tmc-conv-result" id="tmcConvResult" hidden></div>
-  </div>
-  <div class="tmc-conv-foot">
-    <span id="tmcConvFootHint">原版 JAR 不会执行 Java 字节码；只生成 TinyMC 能运行的数据和简单玩法代码</span>
-    <div>
-      <button class="tmc-conv-btn" id="tmcConvAgain" hidden>再转一个</button>
-      <button class="tmc-conv-btn" id="tmcConvDownload" hidden>下载 .tinymc</button>
-      <button class="tmc-conv-btn primary" id="tmcConvReload" hidden>重新加载生效</button>
-    </div>
-  </div>
-</div>
-<input type="file" id="tmcConvInput" accept=".jar,application/java-archive" style="display:none">`;
-    document.documentElement.appendChild(root);
-    state.root = root;
-
-    // 小屏自适应缩放卡片，避免内容溢出
-    function fitCard() {
-      var card = document.getElementById('tmcConvCard');
-      if (!card) return;
-      var w = window.innerWidth, h = window.innerHeight;
-      var targetW = Math.min(760, w * 0.96), targetH = Math.min(560, h * 0.94);
-      card.style.width = targetW + 'px';
-      card.style.maxHeight = targetH + 'px';
-    }
-    fitCard();
-    window.addEventListener('resize', fitCard);
-
-    var $ = function (id) { return document.getElementById(id); };
-    var fileInput = $('tmcConvInput');
-    var msg = $('tmcConvMsg');
-    function say(text, cls) { msg.className = 'tmc-conv-msg' + (cls ? ' ' + cls : ''); msg.textContent = text || ''; }
-    function setProgress(show, pct, step, indet) {
-      var box = $('tmcConvProg'), bar = $('tmcConvBar'), st = $('tmcConvStep');
-      if (box) box.hidden = !show;
-      if (bar) {
-        bar.className = indet ? 'indet' : '';
-        if (!indet) bar.style.width = Math.max(0, Math.min(100, pct || 0)) + '%';
+  class ModConvertScreen extends MenuScreen {
+    constructor(game, parent, presetFile) {
+      super(game, 'AI 转换原版模组');
+      this.parent = parent || null;
+      this.titleY = 8;
+      this.pauses = false;
+      this.credits = null;
+      this.creditErr = '';
+      this.loadingCredits = false;
+      this.file = null; this.fileName = ''; this.jar = null;
+      this.loadingJar = false;
+      this.busy = false; this.progress = 0; this.busyStage = ''; this.stageTimer = null; this.startedAt = 0;
+      this.aiResult = null; this.converted = null; this.zipBytes = null; this.zipSize = 0; this.zipName = '';
+      this.saved = false; this.refunded = false;
+      this.msg = ''; this.msgColor = '#A0A0A0';
+      this.prompt = ''; this.editing = false; this.promptRect = null;
+      this.closed = false;
+      this.W = 460; this.left = 90;
+      this.widgets = [];
+      activeScreen = this;
+      this.refreshCredits();
+      if (presetFile) {
+        var self = this;
+        setTimeout(function () { if (!self.closed) self.pickFile(presetFile); }, 80);
       }
-      if (st && step) st.textContent = step;
     }
-    function resetResult() {
-      $('tmcConvResult').hidden = true; $('tmcConvResult').innerHTML = '';
-      $('tmcConvDownload').hidden = true; $('tmcConvReload').hidden = true; $('tmcConvAgain').hidden = true;
-      state.aiResult = null; state.converted = null; state.zipBytes = null; state.refunded = false;
+    close() {
+      this.closed = true;
+      this.stopStages();
+      this.editing = false;
+      try { this.game.ui.hideInput(); } catch (e) {}
+      if (fileInputEl && fileInputEl.parentNode) { try { fileInputEl.parentNode.removeChild(fileInputEl); } catch (e) {} fileInputEl = null; }
+      if (activeScreen === this) activeScreen = null;
     }
-    function renderJarInfo() {
-      var box = $('tmcConvJarInfo'), j = state.jar;
-      if (!j) { box.hidden = true; return; }
-      var s = j.summary || {};
-      box.hidden = false;
-      box.innerHTML = '<b>' + esc(j.name) + '</b> <span style="color:#7f9cb0">v' + esc(j.version || '?') + ' · ' + esc(j.loader) + (j.mcVersion ? ' ' + esc(j.mcVersion) : '') + '</span>' +
-        '<div class="kv"><span>ID <b>' + esc(j.id) + '</b></span><span>文件 <b>' + esc(fmtSize(j.fileSize)) + '</b></span><span>类 <b>' + (s.classes || 0) + '</b></span><span>贴图 <b>' + (j.textures ? j.textures.length : 0) + '</b></span><span>配方 <b>' + (s.recipes || 0) + '</b></span><span>语言 <b>' + (s.langKeys || 0) + '</b></span></div>' +
-        (j.author ? '<div class="kv"><span>作者 <b>' + esc(j.author) + '</b></span></div>' : '') +
-        (j.warnings && j.warnings.length ? '<div style="color:#ffd35c;margin-top:4px">' + j.warnings.map(esc).join('；') + '</div>' : '');
+    stopStages() {
+      if (this.stageTimer) { clearInterval(this.stageTimer); this.stageTimer = null; }
     }
-    function pickError(e) { say(e && e.message || String(e), 'err'); setProgress(false); $('tmcConvGo').disabled = !state.jar; }
-    function pickFile(file) {
-      if (state.busy) return;
-      resetResult(); say('');
-      if (!file) { state.file = null; state.jar = null; state.fileName = ''; $('tmcConvFile').textContent = '还没有选择文件'; renderJarInfo(); $('tmcConvGo').disabled = true; return; }
-      if (!/\.jar$/i.test(file.name)) { pickError(new Error('请选择原版模组 .jar 文件（不是 .tinymc）')); return; }
-      if (file.size > 30 * 1048576) { pickError(new Error('JAR 超过 30MB，暂时只支持中小型模组')); return; }
-      state.file = file; state.fileName = file.name; state.jar = null;
-      $('tmcConvFile').textContent = file.name + ' · ' + fmtSize(file.size);
-      $('tmcConvGo').disabled = true;
-      setProgress(true, 15, '正在解包 JAR…', false);
-      say('');
+    refreshCredits() {
+      if (this.closed) return;
+      this.loadingCredits = true;
+      var self = this;
+      getCredits().then(function (c) {
+        if (self.closed) return;
+        self.loadingCredits = false; self.creditErr = '';
+        self.applyCredits(c);
+      }).catch(function (e) {
+        if (self.closed) return;
+        self.loadingCredits = false;
+        self.creditErr = (e && e.message) || '读取积分失败';
+        self.layout();
+      });
+    }
+    applyCredits(c) {
+      if (!c || this.closed) return;
+      this.credits = c;
+      this.creditErr = '';
+      this.layout();
+    }
+    doSign() {
+      if (this.busy || this.loadingCredits || !this.credits || this.credits.signedToday) return;
+      var self = this;
+      this.loadingCredits = true; this.layout();
+      signIn().then(function (res) {
+        if (self.closed) return;
+        self.loadingCredits = false;
+        self.applyCredits(res);
+        self.msg = res.message || '签到成功'; self.msgColor = '#7FE08E';
+        self.layout();
+      }).catch(function (e) {
+        if (self.closed) return;
+        self.loadingCredits = false;
+        self.msg = (e && e.message) || '签到失败'; self.msgColor = '#FF7D7D';
+        self.refreshCredits(); self.layout();
+      });
+    }
+    resetResult() {
+      this.aiResult = null; this.converted = null; this.zipBytes = null; this.zipSize = 0; this.zipName = '';
+      this.saved = false; this.refunded = false;
+    }
+    pickFile(file) {
+      if (this.busy || this.loadingJar) return;
+      this.resetResult(); this.msg = ''; this.msgColor = '#A0A0A0';
+      if (!file) { this.jar = null; this.fileName = ''; this.layout(); return; }
+      if (!/\.jar$/i.test(file.name)) { this.msg = '请选择原版模组 .jar 文件（不是 .tinymc）'; this.msgColor = '#FF7D7D'; this.layout(); return; }
+      if (file.size > 30 * 1048576) { this.msg = 'JAR 超过 30MB，暂时只支持中小型模组'; this.msgColor = '#FF7D7D'; this.layout(); return; }
+      this.file = file; this.fileName = file.name; this.jar = null; this.loadingJar = true;
+      this.msg = '正在解包 JAR…'; this.msgColor = '#A0A0A0'; this.layout();
+      var self = this;
       readArrayBuffer(file).then(function (buf) {
+        if (self.closed) return;
         setTimeout(function () {
+          if (self.closed) return;
           try {
-            setProgress(true, 35, '正在读取模组信息 / 贴图 / 配方…', false);
-            var parsed = parseJarFile(buf, file.name);
-            state.jar = parsed;
-            renderJarInfo();
-            $('tmcConvGo').disabled = false;
-            setProgress(false);
-            say('解析完成，可以开始 AI 转换。', 'ok');
-          } catch (e) { pickError(e); }
-        }, 30);
-      }).catch(pickError);
+            self.jar = parseJarFile(buf, file.name);
+            self.loadingJar = false;
+            self.msg = '解析完成：' + self.jar.name + '（' + self.jar.loader + '），可以开始 AI 转换。';
+            self.msgColor = '#7FE08E';
+          } catch (e) {
+            self.jar = null; self.loadingJar = false;
+            self.msg = '解析失败：' + ((e && e.message) || e); self.msgColor = '#FF7D7D';
+          }
+          self.layout();
+        }, 20);
+      }).catch(function (e) {
+        if (self.closed) return;
+        self.loadingJar = false; self.msg = '读取文件失败：' + ((e && e.message) || e); self.msgColor = '#FF7D7D';
+        self.layout();
+      });
     }
-    state.pickFile = pickFile;
-    $('tmcConvPick').onclick = function () { if (!state.busy) fileInput.click(); };
-    fileInput.onchange = function () {
-      var f = fileInput.files && fileInput.files[0];
-      fileInput.value = '';
-      if (f) pickFile(f);
-    };
-
-    function renderResult(conv, refunded) {
-      var box = $('tmcConvResult'), c = conv.compat, dn = conv.dataNorm;
-      var levelText = { full: '完整适配', partial: '部分适配', data_only: '数据模组', incompatible: '无法直接转换' }[c.level] || '部分适配';
-      var html = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="tmc-conv-badge ' + c.level + '">' + levelText + '</span>' +
-        '<b style="font-size:13px">' + esc(conv.mod.name) + '</b><span style="color:#87a6ba">ID: ' + esc(conv.mod.id) + '</span>' +
-        (refunded ? '<span style="color:#7fe08e">未扣积分</span>' : '') + '</div>';
-      if (c.summary) html += '<div style="color:#c4dbe8;margin-top:5px">' + esc(c.summary) + '</div>';
-      html += '<div class="tmc-conv-stats"><span>方块 ' + dn.blocks.length + '</span><span>物品 ' + dn.items.length + '</span><span>配方 ' + dn.recipes.length + '</span><span>贴图 ' + dn.texturesUsed.length + '</span><span>玩法代码 ' + (conv.codeJs ? conv.codeJs.split(/\n/).length + ' 行' : '无') + '</span><span>置信度 ' + Math.round((c.confidence || 0) * 100) + '%</span><span>.tinymc ' + fmtSize(state.zipSize) + '</span></div>';
-      if (c.unsupported && c.unsupported.length) html += '<div style="color:#ffd35c;margin-top:6px">未转换 / 需要人工移植：</div><ul class="tmc-conv-list">' + c.unsupported.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
-      if (c.warnings && c.warnings.length) html += '<div style="color:#ffb3b3;margin-top:6px">提示：</div><ul class="tmc-conv-list">' + c.warnings.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
-      html += '<details style="margin-top:6px"><summary style="cursor:pointer;color:#8fd3e6;font-size:11px">查看生成的 data.js / code.js</summary><pre class="tmc-conv-pre">' + esc(conv.dataJs.slice(0, 9000)) + '</pre>';
-      if (conv.codeJs) html += '<pre class="tmc-conv-pre">' + esc(conv.codeJs.slice(0, 7000)) + '</pre>';
-      html += '</details>';
-      box.innerHTML = html; box.hidden = false;
-      try {
-        var bodyEl = box.parentNode;
-        if (bodyEl) bodyEl.scrollTop = Math.max(0, box.offsetTop - bodyEl.offsetTop - 6);
-      } catch (e) {}
-      $('tmcConvDownload').hidden = false; $('tmcConvReload').hidden = false; $('tmcConvAgain').hidden = false;
+    focusPrompt() {
+      if (this.busy || this.editing || !this.promptRect) return;
+      var r = this.promptRect, self = this, ui = this.game.ui;
+      this.editing = true;
+      ui.showInput(r.x + 2, r.y + 1, r.w - 4, r.h - 2, this.prompt, function (v) {
+        self.prompt = String(v || ''); self.editing = false; ui.hideInput(); self.layout();
+      }, {
+        onInput: function (v) { self.prompt = String(v || ''); },
+        onEsc: function () { self.editing = false; ui.hideInput(); self.layout(); },
+        max: 200
+      });
     }
-    $('tmcConvGo').onclick = function () {
-      if (state.busy) return;
-      if (!state.jar) { say('请先选择一个原版模组 .jar', 'err'); return; }
-      if (state.credits && state.credits.points != null && state.credits.points < (state.credits.costMod || COST_MOD)) {
-        say('积分不够啦（需要 ' + (state.credits.costMod || COST_MOD) + ' 积分，当前 ' + state.credits.points + ' 积分）。点右上角「签到」领积分。', 'warn'); return;
+    startConvert() {
+      if (this.busy || this.loadingJar || !this.jar) { this.msg = '请先选择一个原版模组 .jar'; this.msgColor = '#FFD24A'; this.layout(); return; }
+      var cost = (this.credits && this.credits.costMod) || COST_MOD;
+      if (this.credits && this.credits.points != null && this.credits.points < cost) {
+        this.msg = '积分不够啦（需要 ' + cost + ' 积分，当前 ' + this.credits.points + ' 积分），点右上角「签到」领积分';
+        this.msgColor = '#FFD24A'; this.layout(); return;
       }
-      state.busy = true; resetResult(); say('');
-      $('tmcConvGo').disabled = true; $('tmcConvPick').disabled = true; $('tmcConvDownload').hidden = true;
-      setProgress(true, 42, '正在上传模组资料，AI 正在分析并转换…', false);
-      var step = 42, tips = ['AI 正在识别物品 / 方块 / 工具 / 盔甲 / 食物…', 'AI 正在转换配方与矿石生成…', 'AI 正在生成 TinyMC 的 data.js 和简单玩法代码…'];
-      state.stepTimer = setInterval(function () {
-        step = Math.min(88, step + 3);
-        setProgress(true, step, tips[Math.floor((step - 42) / 16) % tips.length], false);
+      if (this.editing) { this.editing = false; try { this.game.ui.hideInput(); } catch (e) {} }
+      this.resetResult(); this.msg = ''; this.msgColor = '#A0A0A0';
+      this.busy = true; this.progress = 42; this.startedAt = performance.now();
+      this.busyStage = 'AI 正在分析模组资料并转换…';
+      var self = this, j = this.jar;
+      var tips = ['AI 正在识别物品 / 方块 / 工具 / 盔甲 / 食物…', 'AI 正在转换配方与矿石生成…', 'AI 正在生成 data.js 和简单玩法代码…'];
+      this.stopStages();
+      this.stageTimer = setInterval(function () {
+        if (self.closed || !self.busy) return;
+        self.progress = Math.min(88, self.progress + 3);
+        self.busyStage = tips[Math.floor((self.progress - 42) / 16) % tips.length];
       }, 900);
-      var j = state.jar;
+      this.layout();
       var payload = {
-        id: j.id, jarName: j.fileName, loader: j.loader, mod: { id: j.id, name: j.name, version: j.version, author: j.author, description: j.desc },
+        id: j.id, jarName: j.fileName, loader: j.loader,
+        mod: { id: j.id, name: j.name, version: j.version, author: j.author, description: j.desc },
         summary: j.summary, textures: j.textures, texturePaths: j.texturePaths, modelTextures: j.modelTextures,
         lang: j.lang, recipes: j.recipes, classStrings: j.classStrings, classFiles: j.classFiles,
-        instruction: ($('tmcConvPrompt') && $('tmcConvPrompt').value || '').trim()
+        instruction: this.prompt.trim()
       };
       convertRequest(payload).then(function (res) {
-        if (state.stepTimer) clearInterval(state.stepTimer);
-        setProgress(true, 92, '正在校验生成的数据并打包 .tinymc…', false);
-        if (res.credits) applyCredits(res.credits);
-        state.aiResult = res.result || {};
-        state.refunded = !!res.refunded;
-        return new Promise(function (resolve) { setTimeout(resolve, 60); });
-      }).then(function () {
+        if (self.closed) return;
+        self.stopStages();
+        if (res.credits) self.applyCredits(res.credits);
+        self.aiResult = res.result || {};
+        self.refunded = !!res.refunded;
+        self.progress = 92; self.busyStage = '正在校验数据并打包 .tinymc…';
+        self.layout();
+        return new Promise(function (resolve) { setTimeout(function () { resolve(true); }, 60); });
+      }).then(function (v) {
+        if (self.closed || v === undefined) return;
         try {
-          var conv = buildConverted(state.jar, state.aiResult, $('tmcConvPrompt') && $('tmcConvPrompt').value);
-          var zip = makeTinymcZip(conv, state.jar);
-          state.converted = conv; state.zipBytes = zip.bytes; state.zipSize = zip.size;
-          var saved = saveLocal(conv.mod);
-          setProgress(true, 100, saved ? '转换完成，已自动加入「我的模组」并生成 .tinymc' : '转换完成并生成 .tinymc（本地存储空间不足，未自动安装）', false);
-          renderResult(conv, state.refunded);
-          say(saved ? '已安装到我的模组：点「重新加载生效」后启用；也可以下载 .tinymc 保存或分享。' : '本地存储空间不足，没有自动安装；请下载 .tinymc 后清理贴图/旧模组再导入。', saved ? 'ok' : 'warn');
-          if (!conv.compat.compatible) say('这个模组没有可自动转换的数据或代码，未扣积分；可以查看「未转换」的原因。', 'warn');
+          var conv = buildConverted(j, self.aiResult, self.prompt);
+          var zip = makeTinymcZip(conv, j);
+          self.converted = conv; self.zipBytes = zip.bytes; self.zipSize = zip.size; self.zipName = conv.mod.id + '-ai.tinymc';
+          self.saved = saveLocal(conv.mod);
+          self.busy = false; self.progress = 100; self.busyStage = '';
+          self.msg = self.saved ? '已自动加入「我的模组」——点「重新加载生效」后启用' : '本地存储空间不足，未自动安装；请先下载 .tinymc';
+          self.msgColor = self.saved ? '#7FE08E' : '#FFD24A';
+          if (!conv.compat.compatible) { self.msg = '没有可自动转换的数据或代码，未扣积分'; self.msgColor = '#FFD24A'; }
         } catch (e) {
-          say('生成 .tinymc 失败：' + (e && e.message || e), 'err');
+          self.busy = false; self.stopStages();
+          self.msg = '生成 .tinymc 失败：' + ((e && e.message) || e); self.msgColor = '#FF7D7D';
         }
+        self.layout();
       }).catch(function (e) {
-        if (state.stepTimer) clearInterval(state.stepTimer);
-        setProgress(false);
-        var need = e && e.data && e.data.needSignin;
-        say((e && e.message || 'AI 转换失败') + (need ? '（每天签到可领 20 积分）' : ''), 'err');
-      }).then(function () {
-        state.busy = false;
-        $('tmcConvGo').disabled = !state.jar; $('tmcConvPick').disabled = false;
-      });
-    };
-    $('tmcConvDownload').onclick = function () {
-      if (!state.zipBytes || !state.converted) return;
-      downloadBytes(state.zipBytes, state.converted.mod.id + '-ai.tinymc');
-      say('已开始下载 ' + state.converted.mod.id + '-ai.tinymc', 'ok');
-    };
-    $('tmcConvReload').onclick = function () {
-      try { sessionStorage.setItem('tmc-resume-mod', 'mine'); } catch (e) {}
-      try { localStorage.setItem('tmc-resume-mod-ls', JSON.stringify({ v: 'mine', t: Date.now() })); } catch (e) {}
-      closeUI();
-      if (typeof tmcReloadPage === 'function') tmcReloadPage(); else location.reload();
-    };
-    function resetForm() {
-      resetResult(); say(''); setProgress(false);
-      state.file = null; state.jar = null; state.fileName = '';
-      $('tmcConvFile').textContent = '还没有选择文件'; $('tmcConvJarInfo').hidden = true;
-      $('tmcConvGo').disabled = true;
-      var pr = $('tmcConvPrompt'); if (pr) pr.value = '';
-    }
-    $('tmcConvAgain').onclick = resetForm;
-    $('tmcConvClose').onclick = closeUI;
-    $('tmcConvSign').onclick = function () {
-      var btn = $('tmcConvSign'); btn.disabled = true; btn.textContent = '签到中…';
-      signIn().then(function (res) {
-        applyCredits(res);
-        say(res.message || '签到成功', 'ok');
-      }).catch(function (e) {
-        say(e && e.message || '签到失败', 'err');
-        refreshCredits();
-      });
-    };
-    function refreshCredits() {
-      return getCredits().then(function (c) { applyCredits(c); }).catch(function (e) {
-        if (state && state.open) say(e && e.message || '读取积分失败', 'warn');
+        if (self.closed) return;
+        self.stopStages(); self.busy = false;
+        if (e && e.data && e.data.credits) self.applyCredits(e.data.credits);
+        self.msg = (e && e.message) || 'AI 转换失败'; self.msgColor = '#FF7D7D';
+        self.layout();
       });
     }
-    refreshCredits();
-    if (presetFile) setTimeout(function () { pickFile(presetFile); }, 60);
+    back() {
+      if (this.busy) { this.msg = 'AI 正在转换中，请稍等…'; this.msgColor = '#FFD24A'; this.layout(); return; }
+      this.editing = false;
+      try { this.game.ui.hideInput(); } catch (e) {}
+      var parent = this.parent || new ModsScreen(this.game, new TitleScreen(this.game));
+      this.game.ui.open(parent);
+    }
+    onEsc() { if (this.busy) return; this.back(); }
+    mouseDown(ui, mx, my, b) {
+      if (this.editing) { this.editing = false; try { ui.hideInput(); } catch (e) {} this.layout(); }
+      if (b === 0 && !this.busy && this.promptRect && ui.hit(this.promptRect, mx, my)) {
+        try { Sound.click(); } catch (e) {}
+        this.focusPrompt();
+        return;
+      }
+      super.mouseDown(ui, mx, my, b);
+    }
+    layout() {
+      if (this.closed) return;
+      var u = this.game.ui, cx = u.w / 2, W = Math.min(u.w - 28, 460), left = Math.floor(cx - W / 2);
+      this.W = W; this.left = left;
+      this.promptRect = { x: left, y: 86, w: W, h: 20 };
+      var ws = [];
+      this.widgets = ws;
+      if (this.credits && !this.credits.signedToday && !this.busy) {
+        ws.push({
+          x: left + W - 58, y: 15, w: 58, h: 16,
+          label: '签到 +' + (this.credits.signReward || 20), gold: true,
+          tip: ['每日签到领积分'],
+          onClick: () => this.doSign()
+        });
+      }
+      var by = u.h - 26;
+      if (this.converted) {
+        var bw = [104, 118, 76, 58], tot = bw[0] + bw[1] + bw[2] + bw[3] + 12, x = Math.floor(cx - tot / 2);
+        ws.push({
+          x: x, y: by, w: bw[0], h: 20, label: '下载 .tinymc', glowBlue: true,
+          tip: ['下载 AI 转换好的 .tinymc 模组包'],
+          onClick: () => {
+            if (this.zipBytes && this.zipName) {
+              downloadBytes(this.zipBytes, this.zipName);
+              this.msg = '已开始下载 ' + this.zipName; this.msgColor = '#7FE08E'; this.layout();
+            }
+          }
+        });
+        x += bw[0] + 4;
+        ws.push({
+          x: x, y: by, w: bw[1], h: 20, label: '重新加载生效', gold: true,
+          tip: ['重新加载页面并在世界里启用这个模组'],
+          onClick: () => {
+            try { sessionStorage.setItem('tmc-resume-mod', 'mine'); } catch (e) {}
+            try { localStorage.setItem('tmc-resume-mod-ls', JSON.stringify({ v: 'mine', t: Date.now() })); } catch (e) {}
+            try { this.game.ui.hideInput(); } catch (e) {}
+            if (typeof tmcReloadPage === 'function') tmcReloadPage(); else location.reload();
+          }
+        });
+        x += bw[1] + 4;
+        ws.push({
+          x: x, y: by, w: bw[2], h: 20, label: '再转一个',
+          onClick: () => {
+            this.resetResult(); this.jar = null; this.file = null; this.fileName = ''; this.msg = ''; this.msgColor = '#A0A0A0'; this.layout();
+          }
+        });
+        x += bw[2] + 4;
+        ws.push({ x: x, y: by, w: bw[3], h: 20, label: '返回', onClick: () => this.back() });
+      } else {
+        var bw2 = [124, 140, 70], tot2 = bw2[0] + bw2[1] + bw2[2] + 8, x2 = Math.floor(cx - tot2 / 2);
+        ws.push({
+          x: x2, y: by, w: bw2[0], h: 20, label: this.loadingJar ? '正在解包…' : '选择 .jar 文件',
+          enabled: !this.busy && !this.loadingJar,
+          tip: ['选择 Fabric / Forge / NeoForge 模组 jar'],
+          onClick: () => pickJarViaInput(this)
+        });
+        x2 += bw2[0] + 4;
+        ws.push({
+          x: x2, y: by, w: bw2[1], h: 20, label: this.busy ? 'AI 转换中…' : '开始 AI 转换', gold: true,
+          enabled: !this.busy && !this.loadingJar && !!this.jar,
+          tip: ['消耗 10 积分，AI 自动转换成 .tinymc 模组'],
+          onClick: () => this.startConvert()
+        });
+        x2 += bw2[1] + 4;
+        ws.push({ x: x2, y: by, w: bw2[2], h: 20, label: '返回', enabled: !this.busy, onClick: () => this.back() });
+      }
+    }
+    drawPanel(c, x, y, w, h) {
+      c.fillStyle = 'rgba(0,0,0,0.62)';
+      c.fillRect(x, y, w, h);
+      c.fillStyle = 'rgba(255,255,255,0.22)';
+      modFrame(c, x, y, w, h);
+    }
+    draw(ui) {
+      var c = ui.ctx, cx = ui.w / 2, W = Math.min(ui.w - 28, 460), left = Math.floor(cx - W / 2);
+      this.W = W; this.left = left;
+      if (ui.menuBackground) ui.menuBackground(); else ui.dim(0.5);
+      ui.dim(0.28);
+      Font.center(c, 'AI 转换原版模组', cx, 8, '#FFFFFF');
+      // 积分行
+      var creditTxt;
+      if (this.loadingCredits) creditTxt = '正在读取积分…';
+      else if (this.credits) creditTxt = '积分：' + this.credits.points + '  ·  每日签到 +' + (this.credits.signReward || 20) + '  ·  每次转换 ' + (this.credits.costMod || COST_MOD) + ' 积分' + (this.credits.signedToday ? '（今日已签到）' : '');
+      else creditTxt = this.creditErr || '还没有读取到积分';
+      Font.draw(c, clipText(creditTxt, W - (this.credits && !this.credits.signedToday ? 66 : 0)), left + 2, 20, '#C8D8E4');
 
-    state.keyHandler = function (e) {
-      if (!state || !state.open) return;
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeUI(); return; }
-      var tag = e.target && e.target.tagName;
-      if (tag !== 'INPUT' && tag !== 'TEXTAREA') e.stopPropagation();
-    };
-    state.keyupHandler = function (e) {
-      if (!state || !state.open) return;
-      var tag = e.target && e.target.tagName;
-      if (tag !== 'INPUT' && tag !== 'TEXTAREA') e.stopPropagation();
-    };
-    document.addEventListener('keydown', state.keyHandler, true);
-    document.addEventListener('keyup', state.keyupHandler, true);
-    root.addEventListener('wheel', function (e) { e.stopPropagation(); }, { passive: true });
-  }
-  function closeUI() {
-    if (!state) return;
-    state.open = false;
-    if (state.stepTimer) { clearInterval(state.stepTimer); state.stepTimer = null; }
-    if (state.root && state.root.parentNode) state.root.parentNode.removeChild(state.root);
-    if (state.keyHandler) document.removeEventListener('keydown', state.keyHandler, true);
-    if (state.keyupHandler) document.removeEventListener('keyup', state.keyupHandler, true);
-    state = null;
+      // JAR 文件卡片
+      var fy = 36, fh = 46;
+      this.drawPanel(c, left, fy, W, fh);
+      if (this.loadingJar) {
+        Font.draw(c, '正在解包 JAR…', left + 6, fy + 7, '#E0E0E0');
+        Font.draw(c, clipText(this.fileName, W - 14), left + 6, fy + 20, '#8FA6B8');
+      } else if (!this.jar) {
+        Font.draw(c, '还没有选择原版模组 JAR', left + 6, fy + 6, '#E0E0E0');
+        Font.draw(c, clipText('支持 Fabric / Quilt / Forge / NeoForge；只读取数据与 class 特征，不执行 Java 字节码', W - 14), left + 6, fy + 19, '#B8D4E4');
+        Font.draw(c, clipText('转换结果会打包成 .tinymc，可与朋友分享或重新导入', W - 14), left + 6, fy + 31, '#9AB4C6');
+      } else {
+        var j = this.jar, s = j.summary || {};
+        Font.draw(c, clipText((j.name || j.id) + (j.version ? ' v' + j.version : '') + '  ·  ' + j.loader + (j.mcVersion ? ' ' + j.mcVersion : '') + '  ·  ' + fmtSize(j.fileSize), W - 14), left + 6, fy + 5, '#FFFFFF');
+        Font.draw(c, clipText('ID ' + j.id + '  ·  类 ' + (s.classes || 0) + '  ·  贴图 ' + (j.textures ? j.textures.length : 0) + '  ·  配方 ' + (s.recipes || 0) + '  ·  模型 ' + (s.models || 0) + '  ·  语言 ' + (s.langKeys || 0), W - 14), left + 6, fy + 16, '#B8D4E4');
+        Font.draw(c, clipText(j.author ? '作者：' + j.author + (j.warnings && j.warnings.length ? '  ·  ' + j.warnings.join('；') : '') : (j.warnings && j.warnings.length ? j.warnings.join('；') : '解析完成，可以开始 AI 转换'), W - 14), left + 6, fy + 28, j.warnings && j.warnings.length ? '#FFD35C' : '#9AB4C6');
+      }
+
+      // 额外要求输入框
+      var pr = this.promptRect;
+      this.drawPanel(c, pr.x, pr.y, pr.w, pr.h);
+      if (!this.editing) {
+        var pTxt = this.prompt ? this.prompt : '额外要求（可选）：点这里输入，例如重点保留工具 / 矿石…';
+        Font.draw(c, clipText(pTxt, pr.w - 10), pr.x + 5, pr.y + 6, this.prompt ? '#E8F4FA' : '#A8BCCB');
+      }
+
+      // 状态 / 进度 / 结果
+      var py = 112, ph = Math.max(48, ui.h - 34 - py);
+      if (this.busy) {
+        this.drawPanel(c, left, py, W, 48);
+        var bx = left + 16, by2 = py + 14, bw = W - 62, bh = 8;
+        c.fillStyle = '#091422'; c.fillRect(bx, by2, bw, bh);
+        c.fillStyle = '#4dd0e1'; c.fillRect(bx, by2, Math.max(1, Math.round(bw * Math.max(0, Math.min(100, this.progress)) / 100)), bh);
+        c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(bx, by2, bw, 1); c.fillRect(bx, by2 + bh - 1, bw, 1); c.fillRect(bx, by2, 1, bh); c.fillRect(bx + bw - 1, by2, 1, bh);
+        Font.center(c, Math.floor(this.progress) + '%', left + W - 18, by2 + 1, '#A8F0F8');
+        Font.center(c, clipText(this.busyStage, W - 20), cx, py + 28, '#D7F1F8');
+        if (this.msg) Font.center(c, clipText(this.msg, W - 16), cx, py + 54, this.msgColor);
+      } else if (this.converted) {
+        var c0 = this.converted, comp = c0.compat, dn = c0.dataNorm, panelH = ph;
+        this.drawPanel(c, left, py, W, panelH);
+        var lv = comp.level, lvTxt = { full: '完整适配', partial: '部分适配', data_only: '数据模组', incompatible: '无法直接转换' }[lv] || '部分适配';
+        var lvCol = { full: '#87EF9B', partial: '#FFE072', data_only: '#9BD1FF', incompatible: '#FF9B9B' }[lv] || '#FFE072';
+        var ly = py + 6, lh = 10;
+        Font.draw(c, clipText('【' + lvTxt + '】' + c0.mod.name + '  ID: ' + c0.mod.id + '  置信度 ' + Math.round((comp.confidence || 0) * 100) + '%', W - 12), left + 6, ly, lvCol); ly += lh;
+        var sumLines = wrapCanvasText(comp.summary || c0.mod.desc || '', W - 12, 2);
+        for (var i = 0; i < sumLines.length && ly < py + panelH - 12; i++) { Font.draw(c, sumLines[i], left + 6, ly, '#D0E4F0'); ly += lh; }
+        if (ly < py + panelH - 12) {
+          Font.draw(c, clipText('方块 ' + dn.blocks.length + ' · 物品 ' + dn.items.length + ' · 配方 ' + dn.recipes.length + ' · 贴图 ' + dn.texturesUsed.length + ' · 玩法代码 ' + (c0.codeJs ? c0.codeJs.split(/\n/).length + ' 行' : '无') + ' · .tinymc ' + fmtSize(this.zipSize), W - 12), left + 6, ly, '#8FD3E6');
+          ly += lh;
+        }
+        if (comp.unsupported && comp.unsupported.length && ly < py + panelH - 12) {
+          var ul = wrapCanvasText('未转换：' + comp.unsupported.join('；'), W - 12, 2);
+          for (i = 0; i < ul.length && ly < py + panelH - 12; i++) { Font.draw(c, ul[i], left + 6, ly, '#FFD35C'); ly += lh; }
+        }
+        if (comp.warnings && comp.warnings.length && ly < py + panelH - 12) {
+          var wl = wrapCanvasText('提示：' + comp.warnings.join('；'), W - 12, 2);
+          for (i = 0; i < wl.length && ly < py + panelH - 12; i++) { Font.draw(c, wl[i], left + 6, ly, '#FFB3B3'); ly += lh; }
+        }
+        if (this.msg && ly < py + panelH - 6) Font.draw(c, clipText(this.msg, W - 12), left + 6, Math.min(ly, py + panelH - 10), this.msgColor);
+      } else {
+        if (this.msg) Font.center(c, clipText(this.msg, W - 12), cx, py + 4, this.msgColor);
+        var hy = py + (this.msg ? 20 : 4);
+        Font.center(c, '1. 选择 Fabric / Forge / NeoForge 的模组 .jar', cx, hy, '#E0ECF4'); hy += 12;
+        Font.center(c, '2. AI 自动解析并转换成 TinyMC 的 .tinymc 模组', cx, hy, '#E0ECF4'); hy += 12;
+        Font.center(c, '3. 自动安装到「我的模组」，也可以下载保存或分享', cx, hy, '#B8D0E0'); hy += 14;
+        Font.center(c, '原版 Java 逻辑 / Mixin / 实体 AI 不会执行，会在结果里列出来', cx, hy, '#A0B8CA');
+      }
+
+      for (var wi = 0; wi < this.widgets.length; wi++) {
+        var w = this.widgets[wi];
+        ui.button(w);
+      }
+      for (wi = 0; wi < this.widgets.length; wi++) {
+        var ww = this.widgets[wi];
+        if (ww.tip && ui.hit(ww)) ui.tooltip(ww.tip.map(function (t) { return { text: t }; }), ui.mouse.x, ui.mouse.y);
+      }
+    }
   }
 
+  function openModConvert(game, presetFile) {
+    var g = game || window.game || (typeof game !== 'undefined' ? game : null);
+    if (!g || !g.ui) { alert('游戏还在加载中，请稍后再试'); return null; }
+    var parent = g.ui.screen instanceof ModsScreen ? g.ui.screen : null;
+    var scr = new ModConvertScreen(g, parent, presetFile || null);
+    g.ui.open(scr);
+    return scr;
+  }
   window.TinyMCModConvert = {
-    open: function (game, presetFile) { openUI(game || (typeof window.game !== 'undefined' ? window.game : null), presetFile || null); },
-    openWithFile: function (game, file) { openUI(game || (typeof window.game !== 'undefined' ? window.game : null), file || null); },
-    close: closeUI,
+    open: function (game, presetFile) { return openModConvert(game, presetFile); },
+    openWithFile: function (game, file) { return openModConvert(game, file); },
+    close: function () { if (activeScreen) { try { activeScreen.game.ui.open(activeScreen.parent || new ModsScreen(activeScreen.game, new TitleScreen(activeScreen.game))); } catch (e) { activeScreen.close(); } } },
     parseJarFile: parseJarFile,
     buildConverted: buildConverted
   };
